@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  ArrowLeft,
   Bookmark,
   BookmarkCheck,
   ChevronRight,
@@ -60,6 +61,14 @@ import { PORTAL_LABELS, type ListingPortal } from './lib/listings';
 
 type AppTab = 'discover' | 'evaluate' | 'map' | 'saved' | 'compare';
 
+const TAB_BACK_LABELS: Record<AppTab, string> = {
+  discover: 'Discover',
+  evaluate: 'Evaluate',
+  map: 'Map',
+  saved: 'Saved',
+  compare: 'Compare',
+};
+
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string) || '';
 const LOCAL_SAVED_KEY = 'livable_index_saved_v1';
 const LOCAL_PREFS_KEY = 'livable_index_prefs_v1';
@@ -84,7 +93,14 @@ function writeLocalSaved(items: RentalEvaluation[]): void {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<AppTab>('discover');
+  const [tabHistory, setTabHistory] = useState<AppTab[]>(['discover']);
+  const activeTab: AppTab = tabHistory[tabHistory.length - 1] || 'discover';
+  const previousTab: AppTab | null =
+    tabHistory.length > 1
+      ? tabHistory[tabHistory.length - 2]
+      : activeTab === 'compare'
+      ? 'saved'
+      : null;
   const [quotaReached, setQuotaReached] = useState(false);
   const [resolvingListingId, setResolvingListingId] = useState<string | null>(null);
 
@@ -134,6 +150,96 @@ export default function App() {
     window.setTimeout(() => {
       setToast((curr) => (curr === msg ? null : curr));
     }, 3000);
+  }, []);
+
+  const overlayStateRef = useRef({
+    hasShare: false,
+    hasDetail: false,
+    hasWeights: false,
+  });
+  overlayStateRef.current = {
+    hasShare: shareMode !== null,
+    hasDetail: detailPillar !== null,
+    hasWeights: showCustomWeights,
+  };
+
+  const navigateToTab = useCallback((nextTab: AppTab, options?: { reset?: boolean }) => {
+    setTabHistory((prev) => {
+      const current = prev[prev.length - 1];
+      if (options?.reset) {
+        const nextStack: AppTab[] = nextTab === 'compare' ? ['saved', 'compare'] : [nextTab];
+        try {
+          window.history.replaceState({ livableTab: nextTab }, '');
+        } catch {
+          // Ignore sandboxed history errors
+        }
+        return nextStack;
+      }
+      if (current === nextTab) return prev;
+      try {
+        window.history.pushState({ livableTab: nextTab }, '');
+      } catch {
+        // Ignore sandboxed history errors
+      }
+      return [...prev.slice(-19), nextTab];
+    });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const handleMobileBack = useCallback(() => {
+    setTabHistory((prev) => {
+      if (prev.length > 1) return prev.slice(0, -1);
+      if (prev[0] === 'compare') return ['saved'];
+      return ['discover'];
+    });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  // Push a lightweight history entry whenever a modal/bottom sheet opens so hardware/swipe Back dismisses it first
+  const hadAnyOverlayRef = useRef(false);
+  useEffect(() => {
+    const anyOpen = shareMode !== null || detailPillar !== null || showCustomWeights;
+    if (anyOpen && !hadAnyOverlayRef.current) {
+      try {
+        window.history.pushState({ livableSheet: true, livableTab: activeTab }, '');
+      } catch {
+        // Ignore sandboxed history errors
+      }
+    }
+    hadAnyOverlayRef.current = anyOpen;
+  }, [shareMode, detailPillar, showCustomWeights, activeTab]);
+
+  // Seed initial history entry & support Android/iOS hardware/swipe Back button
+  useEffect(() => {
+    try {
+      window.history.replaceState({ livableTab: 'discover' }, '');
+    } catch {
+      // Ignore sandboxed history errors
+    }
+    const onPopState = () => {
+      const overlays = overlayStateRef.current;
+      if (overlays.hasShare) {
+        setShareMode(null);
+        return;
+      }
+      if (overlays.hasDetail) {
+        setDetailPillar(null);
+        return;
+      }
+      if (overlays.hasWeights) {
+        setShowCustomWeights(false);
+        return;
+      }
+      setTabHistory((prev) => {
+        if (prev.length > 1) return prev.slice(0, -1);
+        if (prev[0] === 'compare') return ['saved'];
+        if (prev[0] !== 'discover') return ['discover'];
+        return prev;
+      });
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   // Listen to global Tier 1 / Tier 2 Google Maps quota events
@@ -446,7 +552,7 @@ export default function App() {
         if (resp.status === 429 || data?.error?.status === 'RESOURCE_EXHAUSTED') {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
           setEvalError('Google Maps Platform daily quota reached.');
-          setActiveTab('evaluate');
+          navigateToTab('evaluate');
           return;
         }
         if (!resp.ok || typeof data.lat !== 'number' || typeof data.lng !== 'number') {
@@ -466,11 +572,11 @@ export default function App() {
             data?.error ||
               `Could not pinpoint "${payload.buildingName}" automatically. Search the tower or street name below — rent and sqm are already pre-filled.`
           );
-          setActiveTab('evaluate');
+          navigateToTab('evaluate');
           return;
         }
 
-        setActiveTab('evaluate');
+        navigateToTab('evaluate');
         await runLiveEvaluation(
           {
             placeId: data.placeId,
@@ -494,12 +600,12 @@ export default function App() {
         setEvalError(
           err instanceof Error ? err.message : 'Could not locate listing on Google Maps.'
         );
-        setActiveTab('evaluate');
+        navigateToTab('evaluate');
       } finally {
         setResolvingListingId(null);
       }
     },
-    [runLiveEvaluation]
+    [navigateToTab, runLiveEvaluation]
   );
 
   const handleSaveCurrent = useCallback(async () => {
@@ -657,12 +763,26 @@ export default function App() {
 
         {/* Clean 3-Zone Top App Bar (52px–56px height) */}
         <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200">
-          <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
-            {/* Zone 1: Single-element brand wordmark */}
+          <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4 lg:gap-8">
+            {/* Zone 1: Mobile contextual Back button (or brand wordmark at root) & Desktop brand wordmark */}
+            {previousTab ? (
+              <button
+                type="button"
+                onClick={handleMobileBack}
+                aria-label={`Back to ${TAB_BACK_LABELS[previousTab]}`}
+                className="lg:hidden min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900 hover:text-[#0F766E] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-5 h-5 shrink-0" aria-hidden="true" />
+                <span>{TAB_BACK_LABELS[previousTab]}</span>
+              </button>
+            ) : null}
+
             <button
               type="button"
-              onClick={() => setActiveTab('discover')}
-              className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={() => navigateToTab('discover', { reset: true })}
+              className={`${
+                previousTab ? 'hidden lg:inline-block' : 'inline-block'
+              } text-base sm:text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer`}
             >
               Livable Index
             </button>
@@ -684,7 +804,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setActiveTab(item.id)}
+                  onClick={() => navigateToTab(item.id, { reset: true })}
                   className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                     activeTab === item.id
                       ? 'border-[#0F766E] text-slate-900 font-semibold'
@@ -747,7 +867,7 @@ export default function App() {
                 persistPreferences(activePersona, customWeights, nextCbd);
               }}
               onScoreListing={handleScoreDiscoveredListing}
-              onJumpToManualEvaluate={() => setActiveTab('evaluate')}
+              onJumpToManualEvaluate={() => navigateToTab('evaluate')}
             />
           )}
 
@@ -1200,7 +1320,7 @@ export default function App() {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('evaluate')}
+                  onClick={() => navigateToTab('evaluate', { reset: true })}
                   className="min-h-[40px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Back to Scorecard
@@ -1210,7 +1330,7 @@ export default function App() {
               <MapExplorer
                 evaluation={activeEval}
                 onMapClickEvaluate={(lat, lng) => {
-                  setActiveTab('evaluate');
+                  navigateToTab('evaluate');
                   void runLiveEvaluation(
                     {
                       placeId: `pin_${lat.toFixed(4)}_${lng.toFixed(4)}`,
@@ -1243,7 +1363,7 @@ export default function App() {
                 {comparedUnits.length >= 2 && (
                   <button
                     type="button"
-                    onClick={() => setActiveTab('compare')}
+                    onClick={() => navigateToTab('compare')}
                     className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#0F766E] px-4 text-xs sm:text-sm font-semibold text-white hover:bg-[#115E59]"
                   >
                     <Columns2 className="w-4 h-4" aria-hidden="true" />
@@ -1316,7 +1436,7 @@ export default function App() {
                             type="button"
                             onClick={() => {
                               setActiveEval(unit);
-                              setActiveTab('evaluate');
+                              navigateToTab('evaluate');
                             }}
                             className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
                           >
@@ -1361,12 +1481,12 @@ export default function App() {
               personaLabel={activePersonaLabel}
               onSelectUnit={(unit) => {
                 setActiveEval(unit);
-                setActiveTab('evaluate');
+                navigateToTab('evaluate');
               }}
               onRemoveFromCompare={(id) =>
                 setCompareIds((prev) => prev.filter((item) => item !== id))
               }
-              onGoToSaved={() => setActiveTab('saved')}
+              onGoToSaved={() => navigateToTab('saved', { reset: true })}
               onShareComparison={() => setShareMode('compare')}
             />
           )}
@@ -1393,7 +1513,7 @@ export default function App() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => navigateToTab(tab.id, { reset: true })}
                   className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
                     active ? 'text-[#0F766E]' : 'text-slate-500 hover:text-slate-800'
                   }`}
