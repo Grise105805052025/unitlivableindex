@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
@@ -94,6 +94,8 @@ function writeLocalSaved(items: RentalEvaluation[]): void {
 
 export default function App() {
   const [tabHistory, setTabHistory] = useState<AppTab[]>(['discover']);
+  const tabHistoryRef = useRef<AppTab[]>(tabHistory);
+  tabHistoryRef.current = tabHistory;
   const activeTab: AppTab = tabHistory[tabHistory.length - 1] || 'discover';
   const [visitedTabs, setVisitedTabs] = useState<Record<AppTab, boolean>>({
     discover: true,
@@ -103,6 +105,11 @@ export default function App() {
     compare: false,
   });
   const tabScrollRef = useRef<Partial<Record<AppTab, number>>>({});
+  const pendingScrollYRef = useRef<number | null>(null);
+  const [navTransition, setNavTransition] = useState<{
+    kind: 'none' | 'push' | 'pop' | 'tab';
+    seq: number;
+  }>({ kind: 'none', seq: 0 });
   const previousTab: AppTab | null =
     tabHistory.length > 1
       ? tabHistory[tabHistory.length - 2]
@@ -114,6 +121,14 @@ export default function App() {
     lastBackLabelRef.current = TAB_BACK_LABELS[previousTab];
   }
   const showMobileBack = previousTab !== null;
+  const activePageMotionClass =
+    navTransition.kind === 'push'
+      ? 'animate-page-push'
+      : navTransition.kind === 'pop'
+      ? 'animate-page-pop'
+      : navTransition.kind === 'tab'
+      ? 'animate-tab-enter'
+      : '';
   const [quotaReached, setQuotaReached] = useState(false);
   const [resolvingListingId, setResolvingListingId] = useState<string | null>(null);
 
@@ -181,55 +196,88 @@ export default function App() {
     setVisitedTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
   }, [activeTab]);
 
-  const restoreScrollForTab = useCallback((targetTab: AppTab, forceTop = false) => {
-    const nextY = forceTop ? 0 : tabScrollRef.current[targetTab] ?? 0;
-    window.requestAnimationFrame(() => {
-      window.scrollTo({ top: nextY, behavior: 'auto' });
-    });
+  // Clear page transition animation class once settled so no lingering transform affects sticky/fixed layouts
+  useEffect(() => {
+    if (navTransition.kind === 'none') return;
+    const timer = window.setTimeout(() => {
+      setNavTransition((curr) =>
+        curr.seq === navTransition.seq ? { ...curr, kind: 'none' } : curr
+      );
+    }, 320);
+    return () => window.clearTimeout(timer);
+  }, [navTransition]);
+
+  // Restore scroll synchronously before the first animated frame paints
+  useLayoutEffect(() => {
+    if (pendingScrollYRef.current !== null) {
+      const targetY = pendingScrollYRef.current;
+      pendingScrollYRef.current = null;
+      window.scrollTo({ top: targetY, behavior: 'auto' });
+    }
+  }, [activeTab, navTransition.seq]);
+
+  const queueScrollForTab = useCallback((targetTab: AppTab, forceTop = false) => {
+    pendingScrollYRef.current = forceTop ? 0 : tabScrollRef.current[targetTab] ?? 0;
   }, []);
 
   const navigateToTab = useCallback(
     (nextTab: AppTab, options?: { reset?: boolean; scrollTop?: boolean }) => {
-      setTabHistory((prev) => {
-        const current = prev[prev.length - 1];
-        tabScrollRef.current[current] = window.scrollY;
-        if (options?.reset) {
-          const nextStack: AppTab[] = nextTab === 'compare' ? ['saved', 'compare'] : [nextTab];
-          try {
-            window.history.replaceState({ livableTab: nextTab }, '');
-          } catch {
-            // Ignore sandboxed history errors
-          }
-          restoreScrollForTab(nextTab, Boolean(options?.scrollTop));
-          return nextStack;
-        }
-        if (current === nextTab) {
-          if (options?.scrollTop) restoreScrollForTab(nextTab, true);
-          return prev;
-        }
+      const prev = tabHistoryRef.current;
+      const current = prev[prev.length - 1];
+      tabScrollRef.current[current] = window.scrollY;
+
+      if (options?.reset) {
+        const nextStack: AppTab[] = nextTab === 'compare' ? ['saved', 'compare'] : [nextTab];
         try {
-          window.history.pushState({ livableTab: nextTab }, '');
+          window.history.replaceState({ livableTab: nextTab }, '');
         } catch {
           // Ignore sandboxed history errors
         }
-        restoreScrollForTab(nextTab, Boolean(options?.scrollTop));
-        return [...prev.slice(-19), nextTab];
-      });
+        tabHistoryRef.current = nextStack;
+        setTabHistory(nextStack);
+        if (current !== nextTab) {
+          const kind: 'pop' | 'tab' = prev.length > 1 && prev[0] === nextTab ? 'pop' : 'tab';
+          queueScrollForTab(nextTab, Boolean(options?.scrollTop));
+          setNavTransition((curr) => ({ kind, seq: curr.seq + 1 }));
+        } else if (options?.scrollTop) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+
+      if (current === nextTab) {
+        if (options?.scrollTop) window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      const nextStack = [...prev.slice(-19), nextTab];
+      try {
+        window.history.pushState({ livableTab: nextTab }, '');
+      } catch {
+        // Ignore sandboxed history errors
+      }
+      queueScrollForTab(nextTab, Boolean(options?.scrollTop));
+      tabHistoryRef.current = nextStack;
+      setTabHistory(nextStack);
+      setNavTransition((curr) => ({ kind: 'push', seq: curr.seq + 1 }));
     },
-    [restoreScrollForTab]
+    [queueScrollForTab]
   );
 
   const handleMobileBack = useCallback(() => {
-    setTabHistory((prev) => {
-      const current = prev[prev.length - 1];
-      tabScrollRef.current[current] = window.scrollY;
-      const nextStack: AppTab[] =
-        prev.length > 1 ? prev.slice(0, -1) : prev[0] === 'compare' ? ['saved'] : ['discover'];
-      const targetTab = nextStack[nextStack.length - 1];
-      restoreScrollForTab(targetTab, false);
-      return nextStack;
-    });
-  }, [restoreScrollForTab]);
+    const prev = tabHistoryRef.current;
+    const current = prev[prev.length - 1];
+    tabScrollRef.current[current] = window.scrollY;
+    const nextStack: AppTab[] =
+      prev.length > 1 ? prev.slice(0, -1) : prev[0] === 'compare' ? ['saved'] : ['discover'];
+    const targetTab = nextStack[nextStack.length - 1];
+    tabHistoryRef.current = nextStack;
+    setTabHistory(nextStack);
+    if (targetTab !== current) {
+      queueScrollForTab(targetTab, false);
+      setNavTransition((curr) => ({ kind: 'pop', seq: curr.seq + 1 }));
+    }
+  }, [queueScrollForTab]);
 
   // Push a lightweight history entry whenever a modal/bottom sheet opens so hardware/swipe Back dismisses it first
   const hadAnyOverlayRef = useRef(false);
@@ -266,24 +314,28 @@ export default function App() {
         setShowCustomWeights(false);
         return;
       }
-      setTabHistory((prev) => {
-        const current = prev[prev.length - 1];
-        tabScrollRef.current[current] = window.scrollY;
-        const nextStack: AppTab[] =
-          prev.length > 1
-            ? prev.slice(0, -1)
-            : prev[0] === 'compare'
-            ? ['saved']
-            : prev[0] !== 'discover'
-            ? ['discover']
-            : prev;
-        restoreScrollForTab(nextStack[nextStack.length - 1], false);
-        return nextStack;
-      });
+      const prev = tabHistoryRef.current;
+      const current = prev[prev.length - 1];
+      tabScrollRef.current[current] = window.scrollY;
+      const nextStack: AppTab[] =
+        prev.length > 1
+          ? prev.slice(0, -1)
+          : prev[0] === 'compare'
+          ? ['saved']
+          : prev[0] !== 'discover'
+          ? ['discover']
+          : prev;
+      const targetTab = nextStack[nextStack.length - 1];
+      tabHistoryRef.current = nextStack;
+      setTabHistory(nextStack);
+      if (targetTab !== current) {
+        queueScrollForTab(targetTab, false);
+        setNavTransition((curr) => ({ kind: 'pop', seq: curr.seq + 1 }));
+      }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [restoreScrollForTab]);
+  }, [queueScrollForTab]);
 
   // Listen to global Tier 1 / Tier 2 Google Maps quota events
   useEffect(() => {
@@ -807,16 +859,16 @@ export default function App() {
         {/* Clean 3-Zone Top App Bar (52px–56px height) */}
         <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200">
           <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4 lg:gap-8">
-            {/* Zone 1: Smooth crossfade between UN?T logo and mobile contextual Back button */}
+            {/* Zone 1: Synchronized directional swap between UN?T logo and mobile contextual Back button */}
             <div className="relative h-11 min-w-[76px] flex items-center shrink-0">
               <button
                 type="button"
                 onClick={() => navigateToTab('discover', { reset: true })}
                 aria-label="UN?T Home"
-                className={`h-7 w-[68px] inline-flex items-center justify-center overflow-hidden shrink-0 cursor-pointer rounded-md transition-[opacity,transform] duration-400 ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] ${
+                className={`h-7 w-[68px] inline-flex items-center justify-center overflow-hidden shrink-0 cursor-pointer rounded-md transition-[opacity,transform] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] ${
                   showMobileBack
-                    ? 'opacity-0 -translate-x-1.5 pointer-events-none lg:opacity-100 lg:translate-x-0 lg:pointer-events-auto'
-                    : 'opacity-100 translate-x-0 pointer-events-auto'
+                    ? 'opacity-0 -translate-x-2.5 duration-150 ease-in pointer-events-none lg:opacity-100 lg:translate-x-0 lg:pointer-events-auto'
+                    : 'opacity-100 translate-x-0 duration-[260ms] delay-[40ms] ease-[cubic-bezier(0.22,1,0.36,1)] pointer-events-auto'
                 }`}
               >
                 <img
@@ -833,10 +885,10 @@ export default function App() {
                 aria-label={`Back to ${lastBackLabelRef.current}`}
                 aria-hidden={!showMobileBack}
                 tabIndex={showMobileBack ? 0 : -1}
-                className={`lg:hidden absolute left-0 top-1/2 -translate-y-1/2 min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900 hover:text-[#0F766E] whitespace-nowrap shrink-0 cursor-pointer transition-[opacity,transform] duration-400 ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] rounded-lg ${
+                className={`lg:hidden absolute left-0 top-1/2 -translate-y-1/2 min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900 hover:text-[#0F766E] whitespace-nowrap shrink-0 cursor-pointer transition-[opacity,transform] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] rounded-lg ${
                   showMobileBack
-                    ? 'opacity-100 translate-x-0 pointer-events-auto'
-                    : 'opacity-0 translate-x-1.5 pointer-events-none'
+                    ? 'opacity-100 translate-x-0 duration-[280ms] delay-[40ms] ease-[cubic-bezier(0.22,1,0.36,1)] pointer-events-auto'
+                    : 'opacity-0 translate-x-2.5 duration-150 ease-in pointer-events-none'
                 }`}
               >
                 <ArrowLeft className="w-5 h-5 shrink-0" aria-hidden="true" />
@@ -913,10 +965,13 @@ export default function App() {
         </header>
 
         {/* Main Responsive Content Workspace (lazy-mounted & kept alive to preserve tab state) */}
-        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-5 space-y-5">
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-5 space-y-5 overflow-x-clip">
           {/* DISCOVER LAUNCHPAD TAB */}
           {visitedTabs.discover && (
-            <div className={activeTab === 'discover' ? '' : 'hidden'} aria-hidden={activeTab !== 'discover'}>
+            <div
+              className={activeTab === 'discover' ? activePageMotionClass : 'hidden'}
+              aria-hidden={activeTab !== 'discover'}
+            >
               <DiscoverView
                 defaultCbdId={activeEval.targetCbdId}
                 resolvingListingId={resolvingListingId}
@@ -933,7 +988,9 @@ export default function App() {
           {/* EVALUATE TAB */}
           {visitedTabs.evaluate && (
             <div
-              className={`${activeTab === 'evaluate' ? 'grid' : 'hidden'} grid-cols-1 lg:grid-cols-12 gap-6 items-start`}
+              className={`${
+                activeTab === 'evaluate' ? `grid ${activePageMotionClass}` : 'hidden'
+              } grid-cols-1 lg:grid-cols-12 gap-6 items-start`}
               aria-hidden={activeTab !== 'evaluate'}
             >
               {/* Left / Primary Evaluation Column */}
@@ -1373,7 +1430,7 @@ export default function App() {
           {/* FULL MAP TAB */}
           {visitedTabs.map && (
             <div
-              className={`${activeTab === 'map' ? 'space-y-4' : 'hidden'}`}
+              className={activeTab === 'map' ? `space-y-4 ${activePageMotionClass}` : 'hidden'}
               aria-hidden={activeTab !== 'map'}
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1418,7 +1475,7 @@ export default function App() {
           {/* SAVED SHORTLIST TAB */}
           {visitedTabs.saved && (
             <div
-              className={`${activeTab === 'saved' ? 'space-y-5' : 'hidden'}`}
+              className={activeTab === 'saved' ? `space-y-5 ${activePageMotionClass}` : 'hidden'}
               aria-hidden={activeTab !== 'saved'}
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1545,7 +1602,10 @@ export default function App() {
 
           {/* COMPARE TAB */}
           {visitedTabs.compare && (
-            <div className={activeTab === 'compare' ? '' : 'hidden'} aria-hidden={activeTab !== 'compare'}>
+            <div
+              className={activeTab === 'compare' ? activePageMotionClass : 'hidden'}
+              aria-hidden={activeTab !== 'compare'}
+            >
               <CompareView
                 units={comparedUnits}
                 weights={activeWeights}

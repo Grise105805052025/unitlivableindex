@@ -31,6 +31,66 @@
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+@keyframes page-push-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(28px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes page-pop-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(-24px, 0, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes tab-fade-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 4px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fab-pop-in {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.animate-page-push {
+  animation: page-push-in 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-page-pop {
+  animation: page-pop-in 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.animate-tab-enter {
+  animation: tab-fade-in 160ms ease-out both;
+}
+
+.animate-fab-enter {
+  animation: fab-pop-in 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Check,
@@ -685,30 +686,33 @@ export const CompareView: React.FC<CompareViewProps> = ({
       )}
 
       {/* Bottom-Right Floating Action Button to switch Standard <-> Story Mode */}
-      {isActive && (
-        <button
-          type="button"
-          onClick={toggleDisplayMode}
-          aria-label={
-            displayMode === 'standard'
-              ? 'Switch to Story Mode card deck'
-              : 'Switch to Standard comparison view'
-          }
-          className="fixed right-4 bottom-20 lg:bottom-6 lg:right-6 z-30 min-h-[48px] inline-flex items-center gap-2 rounded-full bg-slate-900 px-4 text-xs font-semibold text-white shadow-lg shadow-slate-900/20 hover:bg-slate-800 active:scale-[0.98] whitespace-nowrap transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] focus-visible:ring-offset-2"
-        >
-          {displayMode === 'standard' ? (
-            <>
-              <GalleryHorizontalEnd className="w-4 h-4 shrink-0 text-teal-300" aria-hidden="true" />
-              <span>Story Mode</span>
-            </>
-          ) : (
-            <>
-              <LayoutList className="w-4 h-4 shrink-0 text-teal-300" aria-hidden="true" />
-              <span>Standard</span>
-            </>
-          )}
-        </button>
-      )}
+      {isActive &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <button
+            type="button"
+            onClick={toggleDisplayMode}
+            aria-label={
+              displayMode === 'standard'
+                ? 'Switch to Story Mode card deck'
+                : 'Switch to Standard comparison view'
+            }
+            className="animate-fab-enter fixed right-4 bottom-20 lg:bottom-6 lg:right-6 z-30 min-h-[48px] inline-flex items-center gap-2 rounded-full bg-slate-900 px-4 text-xs font-semibold text-white shadow-lg shadow-slate-900/20 hover:bg-slate-800 active:scale-[0.98] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] focus-visible:ring-offset-2"
+          >
+            {displayMode === 'standard' ? (
+              <>
+                <GalleryHorizontalEnd className="w-4 h-4 shrink-0 text-teal-300" aria-hidden="true" />
+                <span>Story Mode</span>
+              </>
+            ) : (
+              <>
+                <LayoutList className="w-4 h-4 shrink-0 text-teal-300" aria-hidden="true" />
+                <span>Standard</span>
+              </>
+            )}
+          </button>,
+          document.body
+        )}
     </div>
   );
 };
