@@ -1,0 +1,6 @@
+{
+  "name": "Livable Index",
+  "description": "Transparent 0–100 rental evaluation app for Metro Manila combining live Google Maps walkability and commute traffic tax, hazard and utility resilience, and building review sentiment.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

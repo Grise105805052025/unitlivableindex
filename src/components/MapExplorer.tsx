@@ -1,0 +1,376 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AdvancedMarker,
+  Map as GoogleMap,
+  Pin,
+  useMap,
+  useMapsLibrary,
+} from '@vis.gl/react-google-maps';
+import { ExternalLink, Footprints, Navigation, X } from 'lucide-react';
+import type { NearbyPlaceItem, RentalEvaluation } from '../lib/scoring';
+
+interface MapExplorerProps {
+  evaluation: RentalEvaluation;
+  onMapClickEvaluate?: (lat: number, lng: number) => void;
+  compact?: boolean;
+}
+
+type LayerCategory = 'all' | 'transit' | 'grocery' | 'pharmacy' | 'convenience' | 'laundry' | 'park';
+
+const CATEGORY_COLORS: Record<string, { bg: string; glyph: string; label: string }> = {
+  transit: { bg: '#0369A1', glyph: 'T', label: 'Transit' },
+  grocery: { bg: '#059669', glyph: 'G', label: 'Grocery' },
+  pharmacy: { bg: '#DC2626', glyph: '+', label: 'Pharmacy' },
+  convenience: { bg: '#D97706', glyph: '24', label: '24/7 Store' },
+  laundry: { bg: '#4F46E5', glyph: 'L', label: 'Laundry' },
+  park: { bg: '#15803D', glyph: 'P', label: 'Park' },
+};
+
+function WalkRadiusAndRouteOverlay({
+  centerLat,
+  centerLng,
+  transitTarget,
+  showTransitRoute,
+  onRouteMetrics,
+}: {
+  centerLat: number;
+  centerLng: number;
+  transitTarget: NearbyPlaceItem | null;
+  showTransitRoute: boolean;
+  onRouteMetrics: (info: { distanceMeters: number; durationMinutes: number } | null) => void;
+}) {
+  const map = useMap();
+  const mapsLib = useMapsLibrary('maps');
+  const routesLib = useMapsLibrary('routes');
+
+  const circleRef = useRef<google.maps.Circle | null>(null);
+  const polylinesRef = useRef<google.maps.Polyline[]>([]);
+  const lastRouteKeyRef = useRef<string | null>(null);
+  const onRouteMetricsRef = useRef(onRouteMetrics);
+
+  useEffect(() => {
+    onRouteMetricsRef.current = onRouteMetrics;
+  });
+
+  // Pan map smoothly when center changes
+  useEffect(() => {
+    if (!map) return;
+    map.panTo({ lat: centerLat, lng: centerLng });
+  }, [map, centerLat, centerLng]);
+
+  // 1 km (~15-min walk) Circle overlay stored strictly in useRef
+  useEffect(() => {
+    if (!map || !mapsLib) return;
+    if (!circleRef.current) {
+      circleRef.current = new mapsLib.Circle({
+        map,
+        center: { lat: centerLat, lng: centerLng },
+        radius: 1000,
+        strokeColor: '#0F766E',
+        strokeOpacity: 0.55,
+        strokeWeight: 1.5,
+        fillColor: '#0F766E',
+        fillOpacity: 0.06,
+        clickable: false,
+      });
+    } else {
+      circleRef.current.setCenter({ lat: centerLat, lng: centerLng });
+      circleRef.current.setMap(map);
+    }
+
+    return () => {
+      if (circleRef.current) {
+        circleRef.current.setMap(null);
+      }
+    };
+  }, [map, mapsLib, centerLat, centerLng]);
+
+  // On-demand walking route to nearest transit hub using modern Route.computeRoutes()
+  const targetLat = transitTarget?.lat ?? null;
+  const targetLng = transitTarget?.lng ?? null;
+
+  useEffect(() => {
+    if (!showTransitRoute || targetLat === null || targetLng === null) {
+      polylinesRef.current.forEach((p) => p.setMap(null));
+      polylinesRef.current = [];
+      lastRouteKeyRef.current = null;
+      onRouteMetricsRef.current(null);
+      return;
+    }
+    if (!map || !routesLib) return;
+
+    const routeKey = `${centerLat.toFixed(5)},${centerLng.toFixed(5)}->${targetLat.toFixed(5)},${targetLng.toFixed(5)}`;
+    if (lastRouteKeyRef.current === routeKey) return;
+
+    let cancelled = false;
+    lastRouteKeyRef.current = routeKey;
+
+    polylinesRef.current.forEach((p) => p.setMap(null));
+    polylinesRef.current = [];
+
+    routesLib.Route.computeRoutes({
+      origin: { lat: centerLat, lng: centerLng },
+      destination: { lat: targetLat, lng: targetLng },
+      travelMode: 'WALKING',
+      fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
+    })
+      .then(({ routes }) => {
+        if (cancelled) return;
+        const primary = routes?.[0];
+        if (!primary) return;
+        const lines = primary.createPolylines();
+        lines.forEach((pl: google.maps.Polyline) => {
+          pl.setOptions({
+            strokeColor: '#0F766E',
+            strokeWeight: 5,
+            strokeOpacity: 0.9,
+          });
+          pl.setMap(map);
+        });
+        polylinesRef.current = lines;
+        if (primary.viewport) {
+          map.fitBounds(primary.viewport);
+        }
+        onRouteMetricsRef.current({
+          distanceMeters: primary.distanceMeters ?? 0,
+          durationMinutes: Math.max(1, Math.round((primary.durationMillis ?? 0) / 60000)),
+        });
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (msg.includes('RESOURCE_EXHAUSTED') || msg.includes('OVER_QUERY_LIMIT') || msg.includes('429')) {
+          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+        }
+        console.error('Walking route computation failed:', err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [map, routesLib, centerLat, centerLng, targetLat, targetLng, showTransitRoute]);
+
+  useEffect(() => {
+    return () => {
+      polylinesRef.current.forEach((p) => p.setMap(null));
+      polylinesRef.current = [];
+      if (circleRef.current) {
+        circleRef.current.setMap(null);
+        circleRef.current = null;
+      }
+    };
+  }, []);
+
+  return null;
+}
+
+export const MapExplorer: React.FC<MapExplorerProps> = ({
+  evaluation,
+  onMapClickEvaluate,
+  compact = false,
+}) => {
+  const [activeLayer, setActiveLayer] = useState<LayerCategory>('all');
+  const [selectedPlace, setSelectedPlace] = useState<NearbyPlaceItem | null>(null);
+  const [showTransitRoute, setShowTransitRoute] = useState(false);
+  const [routeMetrics, setRouteMetrics] = useState<{ distanceMeters: number; durationMinutes: number } | null>(null);
+  const [pinMode, setPinMode] = useState(false);
+
+  const nearbyPlaces = evaluation.rawSignals.nearbyPlaces || [];
+  const filteredPlaces = useMemo(
+    () =>
+      activeLayer === 'all'
+        ? nearbyPlaces
+        : nearbyPlaces.filter((p) => p.category === activeLayer),
+    [nearbyPlaces, activeLayer]
+  );
+
+  const nearestTransit = useMemo(() => {
+    const stops = nearbyPlaces.filter((p) => p.category === 'transit');
+    return stops.sort((a, b) => a.distanceMeters - b.distanceMeters)[0] || null;
+  }, [nearbyPlaces]);
+
+  useEffect(() => {
+    setSelectedPlace(null);
+    setShowTransitRoute(false);
+    setRouteMetrics(null);
+  }, [evaluation.id, evaluation.lat, evaluation.lng]);
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col">
+      {/* Layer filter toolbar */}
+      <div className="px-3.5 py-2.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-1 overflow-x-auto py-0.5">
+          {(
+            [
+              { id: 'all', label: 'All (1 km)' },
+              { id: 'transit', label: 'Transit' },
+              { id: 'grocery', label: 'Grocery' },
+              { id: 'pharmacy', label: 'Pharmacy' },
+              { id: 'convenience', label: '24/7' },
+              { id: 'laundry', label: 'Laundry' },
+              { id: 'park', label: 'Parks' },
+            ] as Array<{ id: LayerCategory; label: string }>
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setActiveLayer(tab.id)}
+              className={`min-h-[36px] px-3 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 transition-colors ${
+                activeLayer === tab.id
+                  ? 'bg-[#0F766E] text-white'
+                  : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {nearestTransit && (
+            <button
+              type="button"
+              onClick={() => setShowTransitRoute((prev) => !prev)}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                showTransitRoute
+                  ? 'bg-slate-900 text-white'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Footprints className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{showTransitRoute ? 'Hide Walk Route' : 'Walk to Transit'}</span>
+            </button>
+          )}
+          {onMapClickEvaluate && (
+            <button
+              type="button"
+              onClick={() => setPinMode((prev) => !prev)}
+              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium whitespace-nowrap transition-colors ${
+                pinMode
+                  ? 'bg-amber-600 text-white'
+                  : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{pinMode ? 'Tap Map to Score' : 'Drop Pin'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Explicit sized map container (CF2) */}
+      <div
+        className={`relative w-full ${
+          compact ? 'h-[360px] lg:h-[520px]' : 'h-[calc(100vh-15rem)] min-h-[420px] lg:h-[620px]'
+        }`}
+      >
+        <GoogleMap
+          mapId="DEMO_MAP_ID"
+          defaultCenter={{ lat: evaluation.lat, lng: evaluation.lng }}
+          defaultZoom={15}
+          gestureHandling="greedy"
+          disableDefaultUI={false}
+          streetViewControl={false}
+          mapTypeControl={false}
+          internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+          onClick={(ev) => {
+            if (!pinMode || !onMapClickEvaluate || !ev.detail.latLng) return;
+            setPinMode(false);
+            onMapClickEvaluate(ev.detail.latLng.lat, ev.detail.latLng.lng);
+          }}
+        >
+          <WalkRadiusAndRouteOverlay
+            centerLat={evaluation.lat}
+            centerLng={evaluation.lng}
+            transitTarget={nearestTransit}
+            showTransitRoute={showTransitRoute}
+            onRouteMetrics={setRouteMetrics}
+          />
+
+          {/* Evaluated Rental Unit Marker */}
+          <AdvancedMarker
+            position={{ lat: evaluation.lat, lng: evaluation.lng }}
+            title={evaluation.buildingName}
+            zIndex={20}
+          >
+            <Pin background="#0F766E" borderColor="#FFFFFF" glyphColor="#FFFFFF" scale={1.15} />
+          </AdvancedMarker>
+
+          {/* Filtered Nearby Anchors */}
+          {filteredPlaces.map((place) => {
+            const meta = CATEGORY_COLORS[place.category] || { bg: '#475569', glyph: '•', label: place.category };
+            return (
+              <AdvancedMarker
+                key={place.id}
+                position={{ lat: place.lat, lng: place.lng }}
+                title={place.name}
+                onClick={() => setSelectedPlace(place)}
+              >
+                <div
+                  className="w-7 h-7 rounded-full border-2 border-white shadow-md flex items-center justify-center text-[10px] font-bold text-white cursor-pointer hover:scale-110 transition-transform"
+                  style={{ backgroundColor: meta.bg }}
+                >
+                  {meta.glyph}
+                </div>
+              </AdvancedMarker>
+            );
+          })}
+        </GoogleMap>
+
+        {/* Walking route summary chip */}
+        {routeMetrics && nearestTransit && (
+          <div className="absolute top-3 left-3 right-14 sm:right-auto bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl px-3.5 py-2 shadow-sm text-xs text-slate-700">
+            <span className="font-semibold text-slate-900">Walk to {nearestTransit.name}:</span>{' '}
+            <span className="font-mono tabular-nums font-semibold text-[#0F766E]">
+              {routeMetrics.durationMinutes} min ({(routeMetrics.distanceMeters / 1000).toFixed(2)} km)
+            </span>
+          </div>
+        )}
+
+        {/* Selected anchor preview sheet inside map */}
+        {selectedPlace && (
+          <div className="absolute bottom-3 left-3 right-3 sm:max-w-sm bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-3.5 shadow-lg flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <div className="text-[11px] font-medium text-slate-500 capitalize">
+                {CATEGORY_COLORS[selectedPlace.category]?.label || selectedPlace.category}
+                {selectedPlace.isOpen247 ? ' · Open 24/7' : ''}
+                {selectedPlace.priceLevel ? ` · ${'$'.repeat(selectedPlace.priceLevel)}` : ''}
+              </div>
+              <div className="text-sm font-bold text-slate-900 truncate">{selectedPlace.name}</div>
+              <div className="text-xs font-mono tabular-nums text-slate-600">
+                {selectedPlace.distanceMeters} m · ~{selectedPlace.walkMinutes ?? Math.max(1, Math.round(selectedPlace.distanceMeters / 78))} min walk
+              </div>
+              {selectedPlace.googleMapsUri && (
+                <a
+                  href={selectedPlace.googleMapsUri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E] hover:underline pt-0.5"
+                >
+                  <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                  <span>Open in Google Maps</span>
+                </a>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedPlace(null)}
+              aria-label="Close place preview"
+              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Subtle legend footer */}
+      <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+        <span>1 km dashed circle represents ~15-minute walkability radius.</span>
+        <span className="font-mono tabular-nums text-slate-500">
+          {filteredPlaces.length} nearby places shown
+        </span>
+      </div>
+    </div>
+  );
+};

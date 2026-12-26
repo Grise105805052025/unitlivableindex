@@ -1,0 +1,863 @@
+import 'dotenv/config';
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { GoogleGenAI } from '@google/genai';
+import { METRO_MANILA_CBDS, estimateAreaMedianRate } from './src/lib/benchmarks';
+import type {
+  AffordabilityTier,
+  CbdId,
+  Citation,
+  FaultProximityTier,
+  FloodRiskTier,
+  NearbyPlaceItem,
+  RawEvaluationSignals,
+  ReviewSignal,
+} from './src/lib/scoring';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+app.use(express.json({ limit: '1mb' }));
+
+const PORT = Number(process.env.PORT || 3000);
+
+function getGeminiClient(): GoogleGenAI {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured on the server.');
+  }
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+}
+
+function getMapsApiKey(): string {
+  return process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY || '';
+}
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return Math.round(R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+function parsePriceLevel(level?: string): number | null {
+  switch (level) {
+    case 'PRICE_LEVEL_FREE':
+    case 'PRICE_LEVEL_INEXPENSIVE':
+      return 1;
+    case 'PRICE_LEVEL_MODERATE':
+      return 2;
+    case 'PRICE_LEVEL_EXPENSIVE':
+    case 'PRICE_LEVEL_VERY_EXPENSIVE':
+      return 3;
+    default:
+      return null;
+  }
+}
+
+function isLikelyOpen247(regularOpeningHours?: {
+  periods?: Array<{ open?: { day?: number; hour?: number; minute?: number }; close?: unknown }>;
+  weekdayDescriptions?: string[];
+}): boolean {
+  if (!regularOpeningHours) return false;
+  const descs = regularOpeningHours.weekdayDescriptions || [];
+  if (descs.some((d) => d.toLowerCase().includes('open 24 hours'))) return true;
+  if (regularOpeningHours.periods?.length === 1 && !regularOpeningHours.periods[0].close) {
+    return true;
+  }
+  return false;
+}
+
+function nextWeekdayTimeIso(targetDayOfWeek: number, hourPht: number, minutePht: number): string {
+  // Compute strictly future target weekday in Asia/Manila (UTC+8)
+  const now = new Date();
+  const phtOffsetMs = 8 * 60 * 60 * 1000;
+  const nowPht = new Date(now.getTime() + phtOffsetMs);
+  const currentDay = nowPht.getUTCDay();
+  let daysAhead = (targetDayOfWeek - currentDay + 7) % 7;
+  if (daysAhead === 0) daysAhead = 7;
+  const targetPht = new Date(
+    Date.UTC(
+      nowPht.getUTCFullYear(),
+      nowPht.getUTCMonth(),
+      nowPht.getUTCDate() + daysAhead,
+      hourPht,
+      minutePht,
+      0
+    )
+  );
+  // Convert back from PHT pseudo-UTC to real UTC ISO string
+  return new Date(targetPht.getTime() - phtOffsetMs).toISOString();
+}
+
+function parseDurationSeconds(dur?: string): number | null {
+  if (!dur) return null;
+  const match = dur.match(/^(\d+(?:\.\d+)?)s$/);
+  return match ? Number(match[1]) : null;
+}
+
+// Short in-memory server cache (15 min) to conserve Maps/Gemini quota on repeat clicks
+const evalCache = new Map<string, { expiresAt: number; data: unknown }>();
+
+function getCached<T>(key: string): T | null {
+  const entry = evalCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    evalCache.delete(key);
+    return null;
+  }
+  return entry.data as T;
+}
+
+function setCached(key: string, data: unknown): void {
+  if (evalCache.size > 80) {
+    const firstKey = evalCache.keys().next().value;
+    if (firstKey) evalCache.delete(firstKey);
+  }
+  evalCache.set(key, { expiresAt: Date.now() + 15 * 60 * 1000, data });
+}
+
+interface PlacesNewResult {
+  id?: string;
+  displayName?: { text?: string };
+  formattedAddress?: string;
+  location?: { latitude?: number; longitude?: number };
+  types?: string[];
+  priceLevel?: string;
+  regularOpeningHours?: {
+    periods?: Array<{ open?: { day?: number; hour?: number; minute?: number }; close?: unknown }>;
+    weekdayDescriptions?: string[];
+  };
+  rating?: number;
+  userRatingCount?: number;
+  reviews?: Array<{
+    rating?: number;
+    relativePublishTimeDescription?: string;
+    publishTime?: string;
+    text?: { text?: string };
+    authorAttribution?: { displayName?: string };
+  }>;
+  googleMapsUri?: string;
+  addressComponents?: Array<{ longText?: string; types?: string[] }>;
+}
+
+const RED_FLAG_PATTERNS: Array<{ key: string; regex: RegExp }> = [
+  { key: 'elevator', regex: /\b(elevator|elevators|lift|queue|waiting|slow lift)\b/i },
+  { key: 'pest', regex: /\b(ipis|cockroach|cockroaches|ants|pest|pests|rats|bugs)\b/i },
+  { key: 'maintenance', regex: /\b(leak|leaking|broken|maintenance|mold|smell|sewage|pipe)\b/i },
+  { key: 'admin', regex: /\b(admin|pmo|management|rude staff|unresponsive)\b/i },
+  { key: 'airbnb', regex: /\b(airbnb|staycation|transient|tourists|crowded lobby)\b/i },
+  { key: 'outage', regex: /\b(brownout|blackout|water interruption|no water|power outage)\b/i },
+  { key: 'noise', regex: /\b(thin walls|loud|noisy|noise|construction|karaoke|barking)\b/i },
+  { key: 'rider', regex: /\b(grab|rider|delivery|lobby drop|strict security|guard)\b/i },
+];
+
+const GREEN_FLAG_PATTERNS: Array<{ label: string; regex: RegExp }> = [
+  { label: 'Clean & well-maintained', regex: /\b(clean|well-maintained|spotless|tidy)\b/i },
+  { label: 'Quiet atmosphere', regex: /\b(quiet|peaceful|calm)\b/i },
+  { label: 'Accessible location', regex: /\b(accessible|convenient|walkable|near mrt|near mall)\b/i },
+  { label: 'Helpful security & staff', regex: /\b(good security|safe|friendly guards|helpful staff|polite)\b/i },
+];
+
+function analyzeReviewsDeterministically(reviews: PlacesNewResult['reviews'] = [], overallRating?: number) {
+  const nowMs = Date.now();
+  const oneYearMs = 365 * 24 * 60 * 60 * 1000;
+  let weightedSum = 0;
+  let weightTotal = 0;
+  let redFlagReviewCount = 0;
+  const redFlagBreakdown: Record<string, number> = {};
+  const greenFlagCounts: Record<string, number> = {};
+  const sampleReviews: ReviewSignal[] = [];
+
+  for (const rev of reviews) {
+    const rating = typeof rev.rating === 'number' ? rev.rating : overallRating || 0;
+    const publishMs = rev.publishTime ? Date.parse(rev.publishTime) : NaN;
+    const within12Months = !Number.isNaN(publishMs)
+      ? nowMs - publishMs <= oneYearMs
+      : (rev.relativePublishTimeDescription || '').toLowerCase().includes('month') ||
+        (rev.relativePublishTimeDescription || '').toLowerCase().includes('week') ||
+        (rev.relativePublishTimeDescription || '').toLowerCase().includes('day');
+    const weight = within12Months ? 2 : 1;
+    if (rating > 0) {
+      weightedSum += rating * weight;
+      weightTotal += weight;
+    }
+
+    const text = rev.text?.text || '';
+    const redMatched: string[] = [];
+    for (const pat of RED_FLAG_PATTERNS) {
+      if (pat.regex.test(text)) {
+        redMatched.push(pat.key);
+        redFlagBreakdown[pat.key] = (redFlagBreakdown[pat.key] || 0) + 1;
+      }
+    }
+    if (redMatched.length > 0) {
+      redFlagReviewCount += 1;
+    }
+
+    const greenMatched: string[] = [];
+    for (const pat of GREEN_FLAG_PATTERNS) {
+      if (pat.regex.test(text)) {
+        greenMatched.push(pat.label);
+        greenFlagCounts[pat.label] = (greenFlagCounts[pat.label] || 0) + 1;
+      }
+    }
+
+    sampleReviews.push({
+      author: rev.authorAttribution?.displayName || 'Google Reviewer',
+      rating,
+      relativeTime: rev.relativePublishTimeDescription || '',
+      publishedWithin12Months: within12Months,
+      text: text.slice(0, 320),
+      redFlagsMatched: redMatched,
+      greenFlagsMatched: greenMatched,
+    });
+  }
+
+  const recencyWeightedRating =
+    weightTotal > 0 ? Number((weightedSum / weightTotal).toFixed(2)) : overallRating ?? null;
+  const redFlagReviewPct =
+    reviews.length > 0 ? Math.round((redFlagReviewCount / reviews.length) * 100) : null;
+  const greenFlagHighlights = Object.entries(greenFlagCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([label]) => label);
+
+  return {
+    recencyWeightedRating,
+    redFlagReviewPct,
+    redFlagBreakdown,
+    greenFlagHighlights,
+    airbnbDensityWarning: (redFlagBreakdown.airbnb || 0) >= 1,
+    riderFrictionWarning: (redFlagBreakdown.rider || 0) >= 1,
+    sampleReviews,
+  };
+}
+
+app.post('/api/maps/evaluate-location', async (req, res) => {
+  try {
+    const apiKey = getMapsApiKey();
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Google Maps API key is not configured on the server.',
+        status: 'CONFIG_MISSING',
+      });
+      return;
+    }
+
+    const { placeId, lat, lng, targetCbdId = 'ayala', buildingName = '', address = '' } = req.body as {
+      placeId?: string;
+      lat: number;
+      lng: number;
+      targetCbdId?: CbdId;
+      buildingName?: string;
+      address?: string;
+    };
+
+    if (typeof lat !== 'number' || typeof lng !== 'number' || Number.isNaN(lat) || Number.isNaN(lng)) {
+      res.status(400).json({ error: 'Valid latitude and longitude coordinates are required.' });
+      return;
+    }
+
+    const cacheKey = `maps:${placeId || `${lat.toFixed(4)},${lng.toFixed(4)}`}:${targetCbdId}`;
+    const cached = getCached(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    const cbd = METRO_MANILA_CBDS.find((c) => c.id === targetCbdId) || METRO_MANILA_CBDS[0];
+    let quotaExceeded = false;
+
+    const checkQuota = (status: number, bodyText: string) => {
+      if (status === 429 || bodyText.includes('RESOURCE_EXHAUSTED') || bodyText.includes('OVER_QUERY_LIMIT')) {
+        quotaExceeded = true;
+      }
+    };
+
+    // 1. Place Details (if real Google Place ID)
+    let placeDetails: PlacesNewResult | null = null;
+    if (placeId && !placeId.startsWith('benchmark_') && !placeId.startsWith('pin_')) {
+      const detailResp = await fetch(
+        `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`,
+        {
+          headers: {
+            'X-Goog-Api-Key': apiKey,
+            'X-Goog-FieldMask':
+              'id,displayName,formattedAddress,location,rating,userRatingCount,reviews,googleMapsUri,addressComponents',
+          },
+        }
+      );
+      const detailText = await detailResp.text();
+      checkQuota(detailResp.status, detailText);
+      if (detailResp.ok) {
+        placeDetails = JSON.parse(detailText) as PlacesNewResult;
+      }
+    }
+
+    if (quotaExceeded) {
+      res.status(429).json({
+        error: { status: 'RESOURCE_EXHAUSTED', message: 'Google Maps Platform quota reached.' },
+      });
+      return;
+    }
+
+    // 2. Nearby Search (1 km) for 15-min walk anchors, transit hubs, parks
+    const nearby1kmPromise = fetch('https://places.googleapis.com/v1/places:searchNearby', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask':
+          'places.id,places.displayName,places.location,places.types,places.priceLevel,places.regularOpeningHours,places.formattedAddress,places.googleMapsUri',
+      },
+      body: JSON.stringify({
+        includedTypes: [
+          'supermarket',
+          'grocery_store',
+          'pharmacy',
+          'convenience_store',
+          'laundry',
+          'transit_station',
+          'subway_station',
+          'light_rail_station',
+          'bus_station',
+          'park',
+        ],
+        maxResultCount: 20,
+        rankPreference: 'DISTANCE',
+        locationRestriction: {
+          circle: {
+            center: { latitude: lat, longitude: lng },
+            radius: 1000.0,
+          },
+        },
+      }),
+    });
+
+    // 3. Nearby Search (2 km) for delivery/logistics hubs & budget food density
+    const nearby2kmPromise = fetch('https://places.googleapis.com/v1/places:searchNearby', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask':
+          'places.id,places.displayName,places.location,places.types,places.priceLevel,places.regularOpeningHours',
+      },
+      body: JSON.stringify({
+        includedTypes: [
+          'restaurant',
+          'fast_food_restaurant',
+          'hardware_store',
+          'courier_service',
+          'post_office',
+        ],
+        maxResultCount: 20,
+        locationRestriction: {
+          circle: {
+            center: { latitude: lat, longitude: lng },
+            radius: 2000.0,
+          },
+        },
+      }),
+    });
+
+    // 4. Routes API — Peak (Tuesday 8:15 AM PHT) & Off-Peak (Sunday 2:00 AM PHT) to Target CBD
+    const peakDeparture = nextWeekdayTimeIso(2, 8, 15);
+    const offPeakDeparture = nextWeekdayTimeIso(0, 2, 0);
+
+    const routePayload = (departureTime: string) =>
+      JSON.stringify({
+        origin: { location: { latLng: { latitude: lat, longitude: lng } } },
+        destination: { location: { latLng: { latitude: cbd.lat, longitude: cbd.lng } } },
+        travelMode: 'DRIVE',
+        routingPreference: 'TRAFFIC_AWARE',
+        departureTime,
+      });
+
+    const peakRoutePromise = fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters',
+      },
+      body: routePayload(peakDeparture),
+    });
+
+    const offPeakRoutePromise = fetch('https://routes.googleapis.com/directions/v2:computeRoutes', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask': 'routes.duration,routes.distanceMeters',
+      },
+      body: routePayload(offPeakDeparture),
+    });
+
+    const [nearby1Resp, nearby2Resp, peakResp, offPeakResp] = await Promise.all([
+      nearby1kmPromise,
+      nearby2kmPromise,
+      peakRoutePromise,
+      offPeakRoutePromise,
+    ]);
+
+    const [nearby1Text, nearby2Text, peakText, offPeakText] = await Promise.all([
+      nearby1Resp.text(),
+      nearby2Resp.text(),
+      peakResp.text(),
+      offPeakResp.text(),
+    ]);
+
+    checkQuota(nearby1Resp.status, nearby1Text);
+    checkQuota(nearby2Resp.status, nearby2Text);
+    checkQuota(peakResp.status, peakText);
+    checkQuota(offPeakResp.status, offPeakText);
+
+    if (quotaExceeded) {
+      res.status(429).json({
+        error: { status: 'RESOURCE_EXHAUSTED', message: 'Google Maps Platform quota reached.' },
+      });
+      return;
+    }
+
+    const nearby1Places: PlacesNewResult[] = nearby1Resp.ok
+      ? (JSON.parse(nearby1Text).places || [])
+      : [];
+    const nearby2Places: PlacesNewResult[] = nearby2Resp.ok
+      ? (JSON.parse(nearby2Text).places || [])
+      : [];
+
+    const mappedPlaces: NearbyPlaceItem[] = [];
+    const transitStops: NearbyPlaceItem[] = [];
+    let hasGrocery15Min = false;
+    let hasPharmacy15Min = false;
+    let hasConvenience15Min = false;
+    let hasLaundryWater15Min = false;
+    let hasParkWithin1km = false;
+    let open247Within500m = 0;
+    const priceLevels: number[] = [];
+
+    for (const p of nearby1Places) {
+      const pLat = p.location?.latitude;
+      const pLng = p.location?.longitude;
+      if (typeof pLat !== 'number' || typeof pLng !== 'number') continue;
+      const dist = haversineMeters(lat, lng, pLat, pLng);
+      const walkMin = Math.max(1, Math.round(dist / 78)); // ~4.7 km/h metro walking pace
+      const types = p.types || [];
+      const open247 = isLikelyOpen247(p.regularOpeningHours);
+      const priceLevel = parsePriceLevel(p.priceLevel);
+
+      if (open247 && dist <= 500) {
+        open247Within500m += 1;
+      }
+
+      let category: NearbyPlaceItem['category'] | null = null;
+      if (types.some((t) => ['subway_station', 'light_rail_station', 'transit_station', 'bus_station'].includes(t))) {
+        category = 'transit';
+      } else if (types.some((t) => ['supermarket', 'grocery_store'].includes(t))) {
+        category = 'grocery';
+        if (dist <= 1000) hasGrocery15Min = true;
+        if (priceLevel) priceLevels.push(priceLevel);
+      } else if (types.includes('pharmacy')) {
+        category = 'pharmacy';
+        if (dist <= 1000) hasPharmacy15Min = true;
+      } else if (types.includes('convenience_store')) {
+        category = 'convenience';
+        if (dist <= 1000) hasConvenience15Min = true;
+      } else if (types.includes('laundry')) {
+        category = 'laundry';
+        if (dist <= 1000) hasLaundryWater15Min = true;
+      } else if (types.includes('park')) {
+        category = 'park';
+        if (dist <= 1000) hasParkWithin1km = true;
+      }
+
+      if (category) {
+        const item: NearbyPlaceItem = {
+          id: p.id || `${category}_${dist}_${mappedPlaces.length}`,
+          name: p.displayName?.text || category,
+          category,
+          lat: pLat,
+          lng: pLng,
+          distanceMeters: dist,
+          walkMinutes: walkMin,
+          priceLevel,
+          isOpen247: open247,
+          address: p.formattedAddress,
+          googleMapsUri: p.googleMapsUri,
+        };
+        mappedPlaces.push(item);
+        if (category === 'transit') {
+          transitStops.push(item);
+        }
+      }
+    }
+
+    for (const p of nearby2Places) {
+      const pl = parsePriceLevel(p.priceLevel);
+      if (pl) priceLevels.push(pl);
+      const pLat = p.location?.latitude;
+      const pLng = p.location?.longitude;
+      if (typeof pLat === 'number' && typeof pLng === 'number') {
+        const dist = haversineMeters(lat, lng, pLat, pLng);
+        if (isLikelyOpen247(p.regularOpeningHours) && dist <= 500) {
+          open247Within500m += 1;
+        }
+      }
+    }
+
+    transitStops.sort((a, b) => a.distanceMeters - b.distanceMeters);
+    const nearestTransit = transitStops[0] || null;
+    const distinctTransitNames = Array.from(new Set(transitStops.map((t) => t.name))).slice(0, 5);
+
+    const avgPrice =
+      priceLevels.length > 0
+        ? priceLevels.reduce((sum, v) => sum + v, 0) / priceLevels.length
+        : null;
+    const groceryAffordabilityTier: AffordabilityTier =
+      avgPrice === null ? 2 : avgPrice <= 1.45 ? 1 : avgPrice <= 2.3 ? 2 : 3;
+
+    // Parse routes durations
+    const peakData = peakResp.ok ? JSON.parse(peakText) : null;
+    const offPeakData = offPeakResp.ok ? JSON.parse(offPeakText) : null;
+    const peakSec = parseDurationSeconds(peakData?.routes?.[0]?.duration);
+    const offPeakSec = parseDurationSeconds(offPeakData?.routes?.[0]?.duration);
+    const peakCommuteMinutes = peakSec !== null ? Math.max(1, Math.round(peakSec / 60)) : null;
+    const offPeakCommuteMinutes = offPeakSec !== null ? Math.max(1, Math.round(offPeakSec / 60)) : null;
+
+    // Extract barangay / locality
+    const addrComp = placeDetails?.addressComponents || [];
+    const sublocality =
+      addrComp.find((c) => c.types?.includes('sublocality_level_1') || c.types?.includes('neighborhood'))
+        ?.longText || '';
+    const locality =
+      addrComp.find((c) => c.types?.includes('locality'))?.longText || '';
+    const resolvedBarangay = [sublocality, locality].filter(Boolean).join(', ') || address.split(',').slice(-3, -1).join(',').trim() || 'Metro Manila';
+    const resolvedAddress = placeDetails?.formattedAddress || address || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+    const resolvedName = placeDetails?.displayName?.text || buildingName || resolvedAddress.split(',')[0];
+
+    // Reviews analysis
+    const reviewStats = analyzeReviewsDeterministically(placeDetails?.reviews || [], placeDetails?.rating);
+
+    const signals: Partial<RawEvaluationSignals> = {
+      nearestTransitName: nearestTransit?.name || null,
+      nearestTransitDistanceKm:
+        nearestTransit !== null ? Number((nearestTransit.distanceMeters / 1000).toFixed(2)) : null,
+      transitLinesWithin1km: distinctTransitNames.length,
+      transitLineNames: distinctTransitNames,
+      peakCommuteMinutes,
+      offPeakCommuteMinutes,
+      open247Within500m,
+      hasGrocery15Min,
+      hasPharmacy15Min,
+      hasConvenience15Min,
+      hasLaundryWater15Min,
+      groceryAffordabilityTier,
+      deliveryHubsWithin2km: nearby2Places.length,
+      hasParkWithin1km,
+      distanceToHighwayOrMrtMeters: nearestTransit ? nearestTransit.distanceMeters : null,
+      nearestNoiseSource: nearestTransit ? nearestTransit.name : null,
+      nearbyPlaces: mappedPlaces.slice(0, 18),
+      googleRating: typeof placeDetails?.rating === 'number' ? placeDetails.rating : null,
+      recencyWeightedRating: reviewStats.recencyWeightedRating,
+      reviewCount: typeof placeDetails?.userRatingCount === 'number' ? placeDetails.userRatingCount : 0,
+      redFlagReviewPct: reviewStats.redFlagReviewPct,
+      redFlagBreakdown: reviewStats.redFlagBreakdown,
+      greenFlagHighlights: reviewStats.greenFlagHighlights,
+      airbnbDensityWarning: reviewStats.airbnbDensityWarning,
+      riderFrictionWarning: reviewStats.riderFrictionWarning,
+      sampleReviews: reviewStats.sampleReviews,
+      googleMapsPlaceUri: placeDetails?.googleMapsUri || null,
+    };
+
+    const result = {
+      buildingName: resolvedName,
+      address: resolvedAddress,
+      barangay: resolvedBarangay,
+      estimatedMedianPhpPerSqm: estimateAreaMedianRate(`${resolvedBarangay} ${resolvedAddress}`, targetCbdId),
+      signals,
+    };
+
+    setCached(cacheKey, result);
+    res.json(result);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to evaluate location with Google Maps.';
+    console.warn(`[maps] /api/maps/evaluate-location failed: ${msg}`);
+    res.status(500).json({ error: msg });
+  }
+});
+
+function extractJsonObject(rawText: string): Record<string, unknown> {
+  const cleaned = rawText
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
+    .trim();
+  try {
+    return JSON.parse(cleaned) as Record<string, unknown>;
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      return JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>;
+    }
+    throw new Error('Model returned an unreadable response format.');
+  }
+}
+
+function parseGeminiError(err: unknown): {
+  status: number;
+  code: 'QUOTA_EXCEEDED' | 'AUTH_ERROR' | 'UPSTREAM_ERROR';
+  message: string;
+} {
+  const e = err as {
+    status?: number;
+    statusCode?: number;
+    message?: string;
+    data$?: {
+      httpMeta?: { response?: { status?: number } };
+      error?: { code?: number; status?: string; message?: string };
+    };
+  };
+
+  const rawStatus =
+    e?.statusCode ??
+    e?.status ??
+    e?.data$?.error?.code ??
+    e?.data$?.httpMeta?.response?.status ??
+    0;
+  const rawMessage = e?.data$?.error?.message || e?.message || 'Gemini intelligence request failed.';
+  const upper = `${e?.data$?.error?.status || ''} ${rawMessage}`.toUpperCase();
+
+  if (
+    rawStatus === 429 ||
+    upper.includes('RESOURCE_EXHAUSTED') ||
+    upper.includes('EXCEEDED YOUR CURRENT QUOTA') ||
+    upper.includes('RATE LIMIT')
+  ) {
+    return {
+      status: 429,
+      code: 'QUOTA_EXCEEDED',
+      message:
+        'Gemini API quota or rate limit was reached for hazard & ISP search. Live Google Maps pillars are still scored below — retry shortly, enter field notes manually in Pillar S3, or configure a billing-enabled GEMINI_API_KEY in Settings > Secrets.',
+    };
+  }
+
+  if (
+    rawStatus === 401 ||
+    rawStatus === 403 ||
+    upper.includes('API_KEY') ||
+    upper.includes('PERMISSION_DENIED') ||
+    upper.includes('UNAUTHENTICATED')
+  ) {
+    return {
+      status: rawStatus === 401 || rawStatus === 403 ? rawStatus : 403,
+      code: 'AUTH_ERROR',
+      message:
+        'Gemini API key is missing, invalid, or lacks permission. Check GEMINI_API_KEY in Settings > Secrets.',
+    };
+  }
+
+  return {
+    status: rawStatus >= 400 && rawStatus < 600 ? rawStatus : 502,
+    code: 'UPSTREAM_ERROR',
+    message:
+      rawMessage.length > 220 ? `${rawMessage.slice(0, 220)}...` : rawMessage,
+  };
+}
+
+app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
+  try {
+    const { buildingName, address, barangay, lat, lng, sampleReviews = [] } = req.body as {
+      buildingName: string;
+      address: string;
+      barangay: string;
+      lat: number;
+      lng: number;
+      sampleReviews?: ReviewSignal[];
+    };
+
+    if (!buildingName && !address) {
+      res.status(400).json({ error: 'buildingName or address is required.', code: 'UPSTREAM_ERROR' });
+      return;
+    }
+
+    const cacheKey = `intel:${buildingName}:${barangay}:${lat?.toFixed(3)},${lng?.toFixed(3)}`;
+    const cached = getCached(cacheKey);
+    if (cached) {
+      res.json(cached);
+      return;
+    }
+
+    const ai = getGeminiClient();
+
+    const reviewsBlock =
+      sampleReviews.length > 0
+        ? sampleReviews
+            .map(
+              (r, i) =>
+                `Review ${i + 1} (${r.rating} stars, ${r.relativeTime || 'recent'}): ${r.text}`
+            )
+            .join('\n')
+        : 'No individual review texts available.';
+
+    // Single Google Search-grounded call (cuts Gemini API quota consumption in half)
+    const prompt = `Research this exact Metro Manila residential location using Google Search and analyze the provided Google Reviews snippets.
+
+Location:
+- Building / Place: ${buildingName}
+- Address: ${address}
+- Barangay / City: ${barangay}
+- Coordinates: ${lat}, ${lng}
+
+Actual Google Reviews:
+${reviewsBlock}
+
+Verify using Google Search:
+1. UP Project NOAH flood hazard susceptibility for this barangay/street ("low", "medium", "high", or "unknown").
+2. PHIVOLCS FaultFinder proximity to the West Valley Fault or nearest active fault ("gt_1km", "200m_to_1km", "lt_200m", or "unknown").
+3. Recent Meralco power interruptions or Maynilad / Manila Water recurring outage advisories (integer 0 to 4).
+4. Confirmed Fiber ISP providers serving this condo/street (e.g., "PLDT Home Fibr", "Converge ICT", "Globe GFiber").
+5. Road chokepoints / one-way / U-turn artery friction getting onto EDSA, C5, Commonwealth, or nearest main road.
+6. Upcoming nearby condo construction, pile-driving, mall, or subway station works in recent news.
+7. One-sentence resident sentiment summary strictly grounded in the provided Google Reviews (or empty string if none).
+
+Do not fabricate facts; use "unknown" or empty array if uncertain.
+Return ONLY a single raw JSON object (no markdown fences, no extra prose) with these exact keys:
+{
+  "floodRiskTier": "low" | "medium" | "high" | "unknown",
+  "floodSummary": string,
+  "faultProximityTier": "gt_1km" | "200m_to_1km" | "lt_200m" | "unknown",
+  "faultSummary": string,
+  "utilityOutageClusters": number,
+  "utilitySummary": string,
+  "fiberProviders": string[],
+  "chokepointSummary": string,
+  "constructionAdvisory": string,
+  "sentimentSummary": string
+}`;
+
+    const groundedInteraction = await ai.interactions.create({
+      model: 'gemini-helium',
+      input: prompt,
+      tools: [{ type: 'google_search' }],
+      generation_config: { thinking_level: 'low' },
+      store: false,
+    });
+
+    // Extract real url_citation annotations from the search-grounded response
+    const citationMap = new Map<string, Citation>();
+    for (const step of groundedInteraction.steps ?? []) {
+      if (step.type === 'model_output') {
+        for (const block of step.content ?? []) {
+          if (block.type === 'text') {
+            for (const ann of block.annotations ?? []) {
+              if (ann.type === 'url_citation' && ann.url && !citationMap.has(ann.url)) {
+                try {
+                  citationMap.set(ann.url, {
+                    title: ann.title || new URL(ann.url).hostname,
+                    url: ann.url,
+                  });
+                } catch {
+                  // Ignore malformed URLs
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    const hazardCitations = Array.from(citationMap.values()).slice(0, 6);
+
+    const parsed = extractJsonObject(groundedInteraction.output_text || '{}') as {
+      floodRiskTier?: FloodRiskTier;
+      floodSummary?: string;
+      faultProximityTier?: FaultProximityTier;
+      faultSummary?: string;
+      utilityOutageClusters?: number;
+      utilitySummary?: string;
+      fiberProviders?: string[];
+      chokepointSummary?: string;
+      constructionAdvisory?: string;
+      sentimentSummary?: string;
+    };
+
+    const validFlood: FloodRiskTier[] = ['low', 'medium', 'high', 'unknown'];
+    const validFault: FaultProximityTier[] = ['gt_1km', '200m_to_1km', 'lt_200m', 'unknown'];
+
+    const result = {
+      floodRiskTier: validFlood.includes(parsed.floodRiskTier as FloodRiskTier)
+        ? (parsed.floodRiskTier as FloodRiskTier)
+        : 'unknown',
+      floodSummary: parsed.floodSummary || 'Check UP Project NOAH flood map for street-level verification.',
+      faultProximityTier: validFault.includes(parsed.faultProximityTier as FaultProximityTier)
+        ? (parsed.faultProximityTier as FaultProximityTier)
+        : 'unknown',
+      faultSummary: parsed.faultSummary || 'Verify exact distance on PHIVOLCS FaultFinder.',
+      utilityOutageClusters:
+        typeof parsed.utilityOutageClusters === 'number' && !Number.isNaN(parsed.utilityOutageClusters)
+          ? Math.max(0, Math.min(4, Math.round(parsed.utilityOutageClusters)))
+          : 0,
+      utilitySummary: parsed.utilitySummary || 'No chronic outage pattern reported in recent advisories.',
+      fiberProviders: Array.isArray(parsed.fiberProviders)
+        ? parsed.fiberProviders.filter((v): v is string => typeof v === 'string').slice(0, 5)
+        : [],
+      fiberChecked: true,
+      chokepointSummary: parsed.chokepointSummary || 'Standard Metro Manila side-street access.',
+      constructionAdvisory: parsed.constructionAdvisory || 'No major pile-driving advisories detected.',
+      sentimentSummary: parsed.sentimentSummary || null,
+      hazardCitations,
+    };
+
+    setCached(cacheKey, result);
+    res.json(result);
+  } catch (err) {
+    const parsedErr = parseGeminiError(err);
+    console.warn(`[intelligence] Gemini request failed (${parsedErr.status} ${parsedErr.code}): ${parsedErr.message}`);
+    res.status(parsedErr.status).json({
+      error: parsedErr.message,
+      code: parsedErr.code,
+    });
+  }
+});
+
+async function startServer() {
+  const httpServer = http.createServer(app);
+
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: {
+        middlewareMode: true,
+        hmr: process.env.DISABLE_HMR !== 'true',
+        ws: { server: httpServer },
+      },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  httpServer.listen(PORT, '0.0.0.0', () => {
+    console.log(`Livable Index server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+void startServer();

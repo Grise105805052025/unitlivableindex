@@ -1,0 +1,140 @@
+{
+  "entities": {
+    "UserPreference": {
+      "title": "UserPreference",
+      "description": "Stores a user's active persona preset, custom normalized pillar weights, and preferred work CBD destination.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "activePersona": {
+          "type": "string",
+          "enum": ["balanced", "wfh", "commuter", "budget", "custom"],
+          "maxLength": 24
+        },
+        "defaultCbdId": {
+          "type": "string",
+          "enum": ["bgc", "ayala", "ortigas", "eastwood", "qc_vertis", "alabang", "bay_area"],
+          "maxLength": 32
+        },
+        "customWeights": {
+          "type": "object",
+          "description": "Map of normalized pillar weights w1..w5 summing to 1.0."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "activePersona", "defaultCbdId", "customWeights", "createdAt", "updatedAt"]
+    },
+    "SavedEvaluation": {
+      "title": "SavedEvaluation",
+      "description": "A bookmarked rental evaluation snapshot including unit pricing, raw verified pillar metrics, field overrides, and personal viewing notes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "placeId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "buildingName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "address": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "barangay": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lng": {
+          "type": "number"
+        },
+        "monthlyRentPhp": {
+          "type": "number"
+        },
+        "floorAreaSqm": {
+          "type": "number"
+        },
+        "areaMedianPricePerSqm": {
+          "type": "number"
+        },
+        "targetCbdId": {
+          "type": "string",
+          "enum": ["bgc", "ayala", "ortigas", "eastwood", "qc_vertis", "alabang", "bay_area"],
+          "maxLength": 32
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "rawSignals": {
+          "type": "object",
+          "description": "Structured map of verified Google Maps and search-grounded metrics across pillars S1..S5."
+        },
+        "overrides": {
+          "type": "object",
+          "description": "Structured map of user field-visit overrides or missing-data flags."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "placeId",
+        "buildingName",
+        "address",
+        "barangay",
+        "lat",
+        "lng",
+        "monthlyRentPhp",
+        "floorAreaSqm",
+        "areaMedianPricePerSqm",
+        "targetCbdId",
+        "notes",
+        "rawSignals",
+        "overrides",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/userPreferences/{userId}": {
+      "schema": { "$ref": "#/entities/UserPreference" },
+      "description": "Per-user weighting persona and default commute CBD preferences."
+    },
+    "/evaluations/{evaluationId}": {
+      "schema": { "$ref": "#/entities/SavedEvaluation" },
+      "description": "User-owned saved rental unit evaluations for shortlisting and side-by-side comparison."
+    }
+  }
+}

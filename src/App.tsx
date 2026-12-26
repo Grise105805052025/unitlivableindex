@@ -1,0 +1,1278 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { APIProvider } from '@vis.gl/react-google-maps';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import {
+  Bookmark,
+  BookmarkCheck,
+  ChevronRight,
+  Cloud,
+  Columns2,
+  Compass,
+  Loader2,
+  LogIn,
+  LogOut,
+  Map as MapIcon,
+  RefreshCw,
+  SlidersHorizontal,
+  Trash2,
+} from 'lucide-react';
+import {
+  computeLivableScorecard,
+  getScoreTier,
+  PERSONA_PRESETS,
+  type CbdId,
+  type FieldOverrides,
+  type PersonaId,
+  type PillarWeights,
+  type RawEvaluationSignals,
+  type RentalEvaluation,
+} from './lib/scoring';
+import {
+  estimateAreaMedianRate,
+  getCbdById,
+  METRO_MANILA_BENCHMARKS,
+  METRO_MANILA_CBDS,
+} from './lib/benchmarks';
+import {
+  auth,
+  deleteEvaluationFromCloud,
+  loadSavedEvaluations,
+  loadUserPreferences,
+  saveEvaluationToCloud,
+  saveUserPreferences,
+  signInWithGoogle,
+  signOutUser,
+} from './lib/firebase';
+import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
+import { PlaceSearchInput, type SelectedLocation } from './components/PlaceSearchInput';
+import { getTierColorClasses, ScoreGauge } from './components/ScoreGauge';
+import { PillarDetailSheet } from './components/PillarDetailSheet';
+import { CustomWeightsSheet } from './components/CustomWeightsSheet';
+import { MapExplorer } from './components/MapExplorer';
+import { CompareView } from './components/CompareView';
+
+type AppTab = 'evaluate' | 'map' | 'saved' | 'compare';
+
+const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string) || '';
+const LOCAL_SAVED_KEY = 'livable_index_saved_v1';
+const LOCAL_PREFS_KEY = 'livable_index_prefs_v1';
+
+function readLocalSaved(): RentalEvaluation[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_SAVED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalSaved(items: RentalEvaluation[]): void {
+  try {
+    localStorage.setItem(LOCAL_SAVED_KEY, JSON.stringify(items));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<AppTab>('evaluate');
+  const [quotaReached, setQuotaReached] = useState(false);
+
+  // Auth & Firebase sync state
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [syncingCloud, setSyncingCloud] = useState(false);
+
+  // Persona & weights state
+  const [activePersona, setActivePersona] = useState<PersonaId>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LOCAL_PREFS_KEY) || '{}');
+      return (saved.activePersona as PersonaId) || 'balanced';
+    } catch {
+      return 'balanced';
+    }
+  });
+  const [customWeights, setCustomWeights] = useState<PillarWeights>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LOCAL_PREFS_KEY) || '{}');
+      return saved.customWeights || PERSONA_PRESETS.balanced.weights;
+    } catch {
+      return PERSONA_PRESETS.balanced.weights;
+    }
+  });
+  const [showCustomWeights, setShowCustomWeights] = useState(false);
+
+  // Active rental evaluation & saved list
+  const [activeEval, setActiveEval] = useState<RentalEvaluation>(METRO_MANILA_BENCHMARKS[0]);
+  const [savedUnits, setSavedUnits] = useState<RentalEvaluation[]>(() => readLocalSaved());
+  const [compareIds, setCompareIds] = useState<string[]>([
+    METRO_MANILA_BENCHMARKS[0].id,
+    METRO_MANILA_BENCHMARKS[1].id,
+  ]);
+
+  // Evaluation progress & feedback state
+  const [evalStage, setEvalStage] = useState<string | null>(null);
+  const [evalError, setEvalError] = useState<string | null>(null);
+  const [intelWarning, setIntelWarning] = useState<{ message: string; code?: string } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  const [detailPillar, setDetailPillar] = useState<'S1' | 'S2' | 'S3' | 'S4' | 'S5' | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => {
+      setToast((curr) => (curr === msg ? null : curr));
+    }, 3000);
+  }, []);
+
+  // Listen to global Tier 1 / Tier 2 Google Maps quota events
+  useEffect(() => {
+    const handler = () => setQuotaReached(true);
+    window.addEventListener('gmp-quota-exceeded', handler);
+    return () => window.removeEventListener('gmp-quota-exceeded', handler);
+  }, []);
+
+  // Subscribe to Firebase Auth & hydrate cloud data once authenticated
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    let active = true;
+    setSyncingCloud(true);
+    Promise.all([loadSavedEvaluations(user.uid), loadUserPreferences(user.uid)])
+      .then(([cloudUnits, prefs]) => {
+        if (!active) return;
+        if (cloudUnits.length > 0) {
+          setSavedUnits((prev) => {
+            const byId: Record<string, RentalEvaluation> = {};
+            for (const item of prev) byId[item.id] = item;
+            for (const item of cloudUnits) byId[item.id] = item;
+            const merged = Object.values(byId).sort((a, b) =>
+              (b.updatedAt || '').localeCompare(a.updatedAt || '')
+            );
+            writeLocalSaved(merged);
+            return merged;
+          });
+        }
+        if (prefs) {
+          setActivePersona(prefs.activePersona);
+          setCustomWeights(prefs.customWeights);
+        }
+      })
+      .catch((err) => {
+        console.error('Failed to sync cloud evaluations:', err);
+      })
+      .finally(() => {
+        if (active) setSyncingCloud(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authReady, user]);
+
+  // Persist local preferences
+  const persistPreferences = useCallback(
+    (persona: PersonaId, weights: PillarWeights, cbdId: CbdId) => {
+      try {
+        localStorage.setItem(
+          LOCAL_PREFS_KEY,
+          JSON.stringify({ activePersona: persona, customWeights: weights, defaultCbdId: cbdId })
+        );
+      } catch {
+        // Ignore storage error
+      }
+      if (user) {
+        void saveUserPreferences(user.uid, {
+          activePersona: persona,
+          customWeights: weights,
+          defaultCbdId: cbdId,
+        }).catch((err) => console.error('Cloud preference save failed:', err));
+      }
+    },
+    [user]
+  );
+
+  const activeWeights: PillarWeights =
+    activePersona === 'custom'
+      ? customWeights
+      : PERSONA_PRESETS[activePersona].weights;
+
+  const activePersonaLabel =
+    activePersona === 'custom' ? 'Custom Weights' : PERSONA_PRESETS[activePersona].label;
+
+  const scorecard = useMemo(
+    () => computeLivableScorecard(activeEval, activeWeights),
+    [activeEval, activeWeights]
+  );
+
+  const runHazardIntelligence = useCallback(
+    async (targetEval: RentalEvaluation): Promise<boolean> => {
+      setIntelWarning(null);
+      setEvalStage('Checking UP NOAH flood, PHIVOLCS fault, utility & review signals...');
+      try {
+        const intelResp = await fetch('/api/intelligence/hazards-and-sentiment', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            buildingName: targetEval.buildingName,
+            address: targetEval.address,
+            barangay: targetEval.barangay,
+            lat: targetEval.lat,
+            lng: targetEval.lng,
+            sampleReviews: targetEval.rawSignals.sampleReviews || [],
+          }),
+        });
+
+        const intelJson = await intelResp.json().catch(() => ({}));
+        if (!intelResp.ok) {
+          setIntelWarning({
+            code: intelJson?.code,
+            message:
+              intelJson?.error ||
+              'Hazard and ISP search could not complete right now. You can retry or enter field notes manually in Pillar S3.',
+          });
+          setEvalStage(null);
+          return false;
+        }
+
+        setActiveEval((curr) => ({
+          ...curr,
+          rawSignals: {
+            ...curr.rawSignals,
+            floodRiskTier: intelJson.floodRiskTier ?? curr.rawSignals.floodRiskTier,
+            floodSummary: intelJson.floodSummary ?? curr.rawSignals.floodSummary,
+            faultProximityTier: intelJson.faultProximityTier ?? curr.rawSignals.faultProximityTier,
+            faultSummary: intelJson.faultSummary ?? curr.rawSignals.faultSummary,
+            utilityOutageClusters:
+              intelJson.utilityOutageClusters ?? curr.rawSignals.utilityOutageClusters,
+            utilitySummary: intelJson.utilitySummary ?? curr.rawSignals.utilitySummary,
+            fiberProviders: intelJson.fiberProviders ?? curr.rawSignals.fiberProviders,
+            fiberChecked: Boolean(intelJson.fiberChecked),
+            chokepointSummary: intelJson.chokepointSummary ?? curr.rawSignals.chokepointSummary,
+            constructionAdvisory:
+              intelJson.constructionAdvisory ?? curr.rawSignals.constructionAdvisory,
+            sentimentSummary: intelJson.sentimentSummary ?? curr.rawSignals.sentimentSummary,
+            hazardCitations: intelJson.hazardCitations ?? curr.rawSignals.hazardCitations,
+          },
+        }));
+        setEvalStage(null);
+        return true;
+      } catch (err) {
+        setEvalStage(null);
+        setIntelWarning({
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Network error while running hazard & ISP intelligence.',
+        });
+        return false;
+      }
+    },
+    []
+  );
+
+  // Run full two-stage live evaluation (Google Maps Places/Routes + Gemini Search Grounding)
+  const runLiveEvaluation = useCallback(
+    async (
+      loc: SelectedLocation,
+      rentPhp: number,
+      sqm: number,
+      cbdId: CbdId
+    ) => {
+      setEvalError(null);
+      setIntelWarning(null);
+      setEvalStage('Checking Google Maps Places & rush-hour Traffic Tax...');
+
+      try {
+        const mapsResp = await fetch('/api/maps/evaluate-location', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            placeId: loc.placeId,
+            lat: loc.lat,
+            lng: loc.lng,
+            buildingName: loc.buildingName,
+            address: loc.address,
+            targetCbdId: cbdId,
+          }),
+        });
+
+        const mapsJson = await mapsResp.json();
+        if (mapsResp.status === 429 || mapsJson?.error?.status === 'RESOURCE_EXHAUSTED') {
+          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+          throw new Error('Google Maps Platform daily quota reached.');
+        }
+        if (!mapsResp.ok) {
+          throw new Error(mapsJson?.error || 'Could not retrieve Google Maps location metrics.');
+        }
+
+        const baseSignals: RawEvaluationSignals = {
+          nearestTransitName: null,
+          nearestTransitDistanceKm: null,
+          transitLinesWithin1km: 0,
+          transitLineNames: [],
+          peakCommuteMinutes: null,
+          offPeakCommuteMinutes: null,
+          chokepointSummary: null,
+          fiberProviders: [],
+          fiberChecked: false,
+          floodRiskTier: 'unknown',
+          floodSummary: null,
+          faultProximityTier: 'unknown',
+          faultSummary: null,
+          utilityOutageClusters: null,
+          utilitySummary: null,
+          open247Within500m: 0,
+          constructionAdvisory: null,
+          hazardCitations: [],
+          hasGrocery15Min: false,
+          hasPharmacy15Min: false,
+          hasConvenience15Min: false,
+          hasLaundryWater15Min: false,
+          groceryAffordabilityTier: null,
+          deliveryHubsWithin2km: 0,
+          hasParkWithin1km: false,
+          distanceToHighwayOrMrtMeters: null,
+          nearestNoiseSource: null,
+          nearbyPlaces: [],
+          googleRating: null,
+          recencyWeightedRating: null,
+          reviewCount: 0,
+          redFlagReviewPct: null,
+          redFlagBreakdown: {},
+          greenFlagHighlights: [],
+          airbnbDensityWarning: false,
+          riderFrictionWarning: false,
+          sentimentSummary: null,
+          sampleReviews: [],
+          ...(mapsJson.signals || {}),
+        };
+
+        const partialEval: RentalEvaluation = {
+          id: `eval_${loc.placeId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || Date.now()}`,
+          placeId: loc.placeId,
+          buildingName: mapsJson.buildingName || loc.buildingName,
+          address: mapsJson.address || loc.address,
+          barangay: mapsJson.barangay || 'Metro Manila',
+          lat: loc.lat,
+          lng: loc.lng,
+          monthlyRentPhp: rentPhp,
+          floorAreaSqm: sqm,
+          areaMedianPricePerSqm:
+            mapsJson.estimatedMedianPhpPerSqm ||
+            estimateAreaMedianRate(mapsJson.address || loc.address, cbdId),
+          targetCbdId: cbdId,
+          notes: '',
+          rawSignals: baseSignals,
+          overrides: {},
+          isBenchmark: false,
+          updatedAt: new Date().toISOString(),
+        };
+
+        setActiveEval(partialEval);
+
+        // Stage 2: Gemini Google Search grounded hazard, utility, ISP & review sentiment check
+        const intelOk = await runHazardIntelligence(partialEval);
+        showToast(
+          intelOk
+            ? `Scored ${partialEval.buildingName}`
+            : `Maps pillars scored for ${partialEval.buildingName}`
+        );
+      } catch (err) {
+        setEvalStage(null);
+        setEvalError(err instanceof Error ? err.message : 'Evaluation failed.');
+      }
+    },
+    [runHazardIntelligence, showToast]
+  );
+
+  const handleSaveCurrent = useCallback(async () => {
+    const toSave: RentalEvaluation = {
+      ...activeEval,
+      id: activeEval.isBenchmark
+        ? `saved_${activeEval.id}_${Date.now()}`
+        : activeEval.id || `eval_${Date.now()}`,
+      isBenchmark: false,
+      updatedAt: new Date().toISOString(),
+      createdAt: activeEval.createdAt || new Date().toISOString(),
+    };
+
+    setActiveEval(toSave);
+    setSavedUnits((prev) => {
+      const filtered = prev.filter((item) => item.id !== toSave.id);
+      const next = [toSave, ...filtered];
+      writeLocalSaved(next);
+      return next;
+    });
+
+    if (user) {
+      setSyncingCloud(true);
+      try {
+        await saveEvaluationToCloud(user.uid, toSave);
+        showToast('Saved to cloud shortlist');
+      } catch (err) {
+        console.error('Cloud save error:', err);
+        showToast('Saved locally (cloud sync failed)');
+      } finally {
+        setSyncingCloud(false);
+      }
+    } else {
+      showToast('Saved to device shortlist');
+    }
+  }, [activeEval, user, showToast]);
+
+  const handleDeleteSaved = useCallback(
+    async (id: string) => {
+      setSavedUnits((prev) => {
+        const next = prev.filter((item) => item.id !== id);
+        writeLocalSaved(next);
+        return next;
+      });
+      setCompareIds((prev) => prev.filter((cid) => cid !== id));
+
+      if (user) {
+        try {
+          await deleteEvaluationFromCloud(id);
+        } catch (err) {
+          console.error('Cloud delete error:', err);
+        }
+      }
+      showToast('Removed from shortlist');
+    },
+    [user, showToast]
+  );
+
+  const isCurrentSaved = savedUnits.some((u) => u.id === activeEval.id);
+
+  // Pool of selectable units for comparison (saved units + benchmarks)
+  const allComparablePool = useMemo(() => {
+    const seen = new Set<string>();
+    const list: RentalEvaluation[] = [];
+    for (const u of [...savedUnits, ...METRO_MANILA_BENCHMARKS]) {
+      if (!seen.has(u.id)) {
+        seen.add(u.id);
+        list.push(u);
+      }
+    }
+    return list;
+  }, [savedUnits]);
+
+  const comparedUnits = useMemo(
+    () =>
+      compareIds
+        .map((id) => allComparablePool.find((u) => u.id === id))
+        .filter((u): u is RentalEvaluation => Boolean(u)),
+    [compareIds, allComparablePool]
+  );
+
+  const toggleCompareId = (id: string) => {
+    setCompareIds((prev) => {
+      if (prev.includes(id)) return prev.filter((x) => x !== id);
+      if (prev.length >= 3) {
+        showToast('Compare supports up to 3 units at once');
+        return prev;
+      }
+      return [...prev, id];
+    });
+  };
+
+  const handleGoogleSignIn = async () => {
+    try {
+      await signInWithGoogle();
+      showToast('Signed in — cloud sync enabled');
+    } catch (err) {
+      console.error('Sign-in failed:', err);
+      showToast('Sign-in canceled or blocked');
+    }
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOutUser();
+      showToast('Signed out');
+    } catch (err) {
+      console.error('Sign-out failed:', err);
+    }
+  };
+
+  const pillarList = [
+    scorecard.pillars.S1,
+    scorecard.pillars.S2,
+    scorecard.pillars.S3,
+    scorecard.pillars.S4,
+    scorecard.pillars.S5,
+  ];
+
+  const cbdObj = getCbdById(activeEval.targetCbdId);
+
+  return (
+    <APIProvider apiKey={MAPS_API_KEY} language="en" region="PH">
+      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col pb-20 lg:pb-8">
+        {/* Mandatory Case A Google Maps Quota Banner */}
+        {quotaReached && (
+          <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+            <span>
+              Google Maps Platform quota reached. If you are the app owner, visit{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-amber-950 hover:text-amber-800"
+              >
+                maps developer site
+              </a>{' '}
+              for instructions to update your account.
+            </span>
+          </div>
+        )}
+
+        <OfflineIndicator />
+
+        {/* Clean 3-Zone Top App Bar (52px–56px height) */}
+        <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200">
+          <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
+            {/* Zone 1: Single-element brand wordmark */}
+            <button
+              type="button"
+              onClick={() => setActiveTab('evaluate')}
+              className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Livable Index
+            </button>
+
+            {/* Zone 2: Desktop single-line text nav links */}
+            <nav
+              aria-label="Primary navigation"
+              className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600"
+            >
+              {(
+                [
+                  { id: 'evaluate', label: 'Evaluate' },
+                  { id: 'map', label: 'Map Explorer' },
+                  { id: 'saved', label: `Shortlist (${savedUnits.length})` },
+                  { id: 'compare', label: `Compare (${comparedUnits.length})` },
+                ] as Array<{ id: AppTab; label: string }>
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                    activeTab === item.id
+                      ? 'border-[#0F766E] text-slate-900 font-semibold'
+                      : 'border-transparent hover:text-slate-900'
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+
+            {/* Zone 3: Primary action area (PWA Install + Cloud Sync Auth) */}
+            <div className="flex items-center gap-2 shrink-0">
+              <PWAInstallButton />
+              {user ? (
+                <button
+                  type="button"
+                  onClick={() => void handleSignOut()}
+                  title={`Signed in as ${user.email || 'Google user'}`}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                >
+                  {syncingCloud ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F766E]" aria-hidden="true" />
+                  ) : (
+                    <Cloud className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
+                  )}
+                  <span className="hidden sm:inline max-w-[110px] truncate">
+                    {user.displayName?.split(' ')[0] || 'Synced'}
+                  </span>
+                  <LogOut className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void handleGoogleSignIn()}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                >
+                  <LogIn className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
+                  <span>Sync</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </header>
+
+        {/* Main Responsive Content Workspace */}
+        <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-5 space-y-5">
+          {/* EVALUATE TAB */}
+          {activeTab === 'evaluate' && (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left / Primary Evaluation Column */}
+              <div className="lg:col-span-7 space-y-5">
+                {/* Search & Unit Parameters Card */}
+                <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
+                  <div className="space-y-1">
+                    <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
+                      Evaluate a Metro Manila Rental
+                    </h1>
+                    <p className="text-xs sm:text-sm text-slate-600">
+                      Transparent 0–100 scoring across rent value, rush-hour Traffic Tax, flood & fault hazards, 15-min walkability, and building reviews.
+                    </p>
+                  </div>
+
+                  <PlaceSearchInput
+                    disabled={Boolean(evalStage)}
+                    onSelect={(loc) => {
+                      void runLiveEvaluation(
+                        loc,
+                        activeEval.monthlyRentPhp,
+                        activeEval.floorAreaSqm,
+                        activeEval.targetCbdId
+                      );
+                    }}
+                  />
+
+                  {/* Unit Inputs Grid */}
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-slate-500">Monthly Rent (PHP)</span>
+                      <input
+                        type="number"
+                        min={1000}
+                        step={500}
+                        value={activeEval.monthlyRentPhp}
+                        onChange={(e) =>
+                          setActiveEval((curr) => ({
+                            ...curr,
+                            monthlyRentPhp: Math.max(0, Number(e.target.value) || 0),
+                          }))
+                        }
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-slate-500">Floor Area (sqm)</span>
+                      <input
+                        type="number"
+                        min={6}
+                        step={1}
+                        value={activeEval.floorAreaSqm}
+                        onChange={(e) =>
+                          setActiveEval((curr) => ({
+                            ...curr,
+                            floorAreaSqm: Math.max(1, Number(e.target.value) || 1),
+                          }))
+                        }
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-slate-500">Area Median (/sqm)</span>
+                      <input
+                        type="number"
+                        min={100}
+                        step={20}
+                        value={activeEval.areaMedianPricePerSqm}
+                        onChange={(e) =>
+                          setActiveEval((curr) => ({
+                            ...curr,
+                            areaMedianPricePerSqm: Math.max(100, Number(e.target.value) || 100),
+                          }))
+                        }
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-slate-500">Target Work CBD</span>
+                      <select
+                        value={activeEval.targetCbdId}
+                        onChange={(e) => {
+                          const nextCbd = e.target.value as CbdId;
+                          setActiveEval((curr) => ({ ...curr, targetCbdId: nextCbd }));
+                          persistPreferences(activePersona, customWeights, nextCbd);
+                        }}
+                        className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-semibold text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
+                      >
+                        {METRO_MANILA_CBDS.map((cbd) => (
+                          <option key={cbd.id} value={cbd.id}>
+                            {cbd.shortName}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  {/* Quick-Start Benchmarks + Re-run Live Check */}
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[11px] font-medium text-slate-500 mr-1">Benchmarks:</span>
+                      {METRO_MANILA_BENCHMARKS.map((bm) => (
+                        <button
+                          key={bm.id}
+                          type="button"
+                          onClick={() => {
+                            setActiveEval(bm);
+                            setEvalError(null);
+                            setIntelWarning(null);
+                          }}
+                          className={`min-h-[34px] px-2.5 rounded-lg text-xs font-medium transition-colors ${
+                            activeEval.id === bm.id
+                              ? 'bg-slate-900 text-white'
+                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                          }`}
+                        >
+                          {bm.buildingName.split(' (')[0]}
+                        </button>
+                      ))}
+                    </div>
+
+                    {!activeEval.isBenchmark && (
+                      <button
+                        type="button"
+                        disabled={Boolean(evalStage)}
+                        onClick={() =>
+                          void runLiveEvaluation(
+                            {
+                              placeId: activeEval.placeId,
+                              buildingName: activeEval.buildingName,
+                              address: activeEval.address,
+                              lat: activeEval.lat,
+                              lng: activeEval.lng,
+                            },
+                            activeEval.monthlyRentPhp,
+                            activeEval.floorAreaSqm,
+                            activeEval.targetCbdId
+                          )
+                        }
+                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold text-[#0F766E] hover:bg-teal-50 disabled:opacity-50"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Refresh Live Commute</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {evalStage && (
+                    <div className="flex items-center gap-2.5 rounded-xl bg-teal-50/80 border border-teal-200/80 px-3.5 py-2.5 text-xs font-medium text-teal-900">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#0F766E] shrink-0" aria-hidden="true" />
+                      <span>{evalStage}</span>
+                    </div>
+                  )}
+
+                  {evalError && (
+                    <div
+                      role="alert"
+                      className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-800"
+                    >
+                      {evalError}
+                    </div>
+                  )}
+
+                  {intelWarning && (
+                    <div
+                      role="status"
+                      className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-3 text-xs text-amber-900 space-y-2.5"
+                    >
+                      <p className="leading-relaxed">{intelWarning.message}</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={Boolean(evalStage)}
+                          onClick={() => {
+                            void runHazardIntelligence(activeEval).then((ok) => {
+                              if (ok) showToast('Updated flood, fault & ISP signals');
+                            });
+                          }}
+                          className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-3 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Retry Hazard Check</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDetailPillar('S3')}
+                          className="min-h-[34px] inline-flex items-center rounded-lg border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100/60"
+                        >
+                          Enter S3 Manually
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Persona Weighting Segmented Control */}
+                <section className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-semibold text-slate-700">Lifestyle Weighting Persona</div>
+                    <button
+                      type="button"
+                      onClick={() => setShowCustomWeights(true)}
+                      className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold text-[#0F766E] hover:bg-teal-50"
+                    >
+                      <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
+                      <span>Custom Sliders</span>
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-4 gap-1 bg-slate-100 p-1 rounded-xl">
+                    {Object.values(PERSONA_PRESETS).map((preset) => (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => {
+                          setActivePersona(preset.id);
+                          persistPreferences(preset.id, customWeights, activeEval.targetCbdId);
+                        }}
+                        className={`min-h-[40px] rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                          activePersona === preset.id
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {preset.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-xs text-slate-500">
+                    {activePersona === 'custom'
+                      ? `Custom weights active: Value ${Math.round(activeWeights.w1 * 100)}% · Mobility ${Math.round(activeWeights.w2 * 100)}% · Hazards ${Math.round(activeWeights.w3 * 100)}% · Amenities ${Math.round(activeWeights.w4 * 100)}% · Sentiment ${Math.round(activeWeights.w5 * 100)}%`
+                      : PERSONA_PRESETS[activePersona].description}
+                  </p>
+                </section>
+
+                {/* Composite Scorecard & 5-Pillar Interactive List */}
+                <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="p-5 space-y-4 border-b border-slate-100">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="text-xs text-slate-500">
+                          {activeEval.barangay}
+                          {activeEval.isBenchmark ? ' · Sample Benchmark' : ' · Live Evaluation'}
+                        </div>
+                        <h2 className="text-lg sm:text-xl font-bold text-slate-900 mt-0.5 leading-snug">
+                          {activeEval.buildingName}
+                        </h2>
+                        <div className="text-xs text-slate-500 truncate mt-0.5">{activeEval.address}</div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleSaveCurrent()}
+                        className={`min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                          isCurrentSaved
+                            ? 'bg-teal-50 text-[#0F766E] border border-teal-200 hover:bg-teal-100'
+                            : 'bg-[#0F766E] text-white hover:bg-[#115E59]'
+                        }`}
+                      >
+                        {isCurrentSaved ? (
+                          <>
+                            <BookmarkCheck className="w-4 h-4" aria-hidden="true" />
+                            <span>Saved</span>
+                          </>
+                        ) : (
+                          <>
+                            <Bookmark className="w-4 h-4" aria-hidden="true" />
+                            <span>Save Unit</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
+                      <ScoreGauge
+                        score={scorecard.livableIndex}
+                        tier={scorecard.tier}
+                        confidence={scorecard.confidence}
+                        availablePillars={scorecard.availablePillarCount}
+                      />
+
+                      {/* Clean unboxed telemetry summary */}
+                      <div className="grid grid-cols-2 gap-x-5 gap-y-2.5 text-xs border-t sm:border-t-0 sm:border-l border-slate-100 pt-3 sm:pt-0 sm:pl-5">
+                        <div>
+                          <div className="text-slate-500">Unit Rate</div>
+                          <div className="font-mono font-bold tabular-nums text-slate-900 text-sm">
+                            PHP {scorecard.pricePerSqm.toLocaleString()}/sqm
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">Traffic Tax ({cbdObj.shortName})</div>
+                          <div className="font-mono font-bold tabular-nums text-slate-900 text-sm">
+                            {scorecard.trafficTaxMultiplier !== null
+                              ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush`
+                              : 'Not measured'}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">Flood / Fault</div>
+                          <div className="font-semibold text-slate-900 capitalize">
+                            {activeEval.overrides?.floodRiskTier ?? activeEval.rawSignals.floodRiskTier} ·{' '}
+                            {(activeEval.overrides?.faultProximityTier ?? activeEval.rawSignals.faultProximityTier).replace(/_/g, ' ')}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">Fiber ISPs</div>
+                          <div className="font-mono font-bold tabular-nums text-slate-900 text-sm">
+                            {(activeEval.overrides?.fiberProviders ?? activeEval.rawSignals.fiberProviders).length} confirmed
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Interactive 5-Pillar Rows */}
+                  <div className="divide-y divide-slate-100">
+                    {pillarList.map((pillar) => {
+                      const tier = getScoreTier(pillar.score);
+                      const colors = getTierColorClasses(tier);
+                      return (
+                        <button
+                          key={pillar.key}
+                          type="button"
+                          onClick={() => setDetailPillar(pillar.key)}
+                          className="w-full min-h-[68px] px-5 py-3.5 text-left flex items-center justify-between gap-4 hover:bg-slate-50 active:bg-slate-100/80 transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                              <span className="text-sm font-bold text-slate-900">
+                                {pillar.key}. {pillar.title}
+                              </span>
+                              <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                                Weight {Math.round(pillar.effectiveWeight * 100)}%
+                                {pillar.status === 'overridden' ? ' · Edited' : ''}
+                                {pillar.status === 'missing' ? ' · Excluded' : ''}
+                              </span>
+                            </div>
+                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-all duration-300 ${colors.bar}`}
+                                style={{ width: `${pillar.score ?? 0}%` }}
+                              />
+                            </div>
+                            <div className="text-xs text-slate-500 truncate">{pillar.formulaNote}</div>
+                          </div>
+
+                          <div className="flex items-center gap-2 shrink-0">
+                            <div className="text-right">
+                              <div className="text-base font-mono font-bold tabular-nums text-slate-900">
+                                {pillar.score !== null ? pillar.score : '—'}
+                              </div>
+                              <div className={`text-[11px] font-semibold ${colors.text}`}>{tier}</div>
+                            </div>
+                            <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Personal Viewing Notes */}
+                  <div className="p-4 sm:p-5 bg-slate-50/70 border-t border-slate-100 space-y-2">
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-semibold text-slate-700">
+                        Property Viewing Notes (saved with unit)
+                      </span>
+                      <textarea
+                        rows={2}
+                        value={activeEval.notes}
+                        onChange={(e) =>
+                          setActiveEval((curr) => ({ ...curr, notes: e.target.value.slice(0, 2000) }))
+                        }
+                        placeholder="e.g., Unit 14B facing east, strong mobile signal, elevator wait ~2 mins at 6 PM..."
+                        className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#0F766E] focus:outline-none"
+                      />
+                    </label>
+                  </div>
+                </section>
+              </div>
+
+              {/* Right Column on Desktop: Embedded Live Map Explorer */}
+              <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-20">
+                <MapExplorer
+                  evaluation={activeEval}
+                  compact
+                  onMapClickEvaluate={(lat, lng) => {
+                    void runLiveEvaluation(
+                      {
+                        placeId: `pin_${lat.toFixed(4)}_${lng.toFixed(4)}`,
+                        buildingName: `Pinned Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+                        address: `${lat.toFixed(5)}, ${lng.toFixed(5)}, Metro Manila`,
+                        lat,
+                        lng,
+                      },
+                      activeEval.monthlyRentPhp,
+                      activeEval.floorAreaSqm,
+                      activeEval.targetCbdId
+                    );
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* FULL MAP TAB */}
+          {activeTab === 'map' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-lg font-bold text-slate-900">{activeEval.buildingName}</h1>
+                  <p className="text-xs text-slate-500">
+                    {activeEval.address} · Livable Index{' '}
+                    <strong className="font-mono text-slate-900">{scorecard.livableIndex}/100</strong>
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('evaluate')}
+                  className="min-h-[40px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Back to Scorecard
+                </button>
+              </div>
+
+              <MapExplorer
+                evaluation={activeEval}
+                onMapClickEvaluate={(lat, lng) => {
+                  setActiveTab('evaluate');
+                  void runLiveEvaluation(
+                    {
+                      placeId: `pin_${lat.toFixed(4)}_${lng.toFixed(4)}`,
+                      buildingName: `Pinned Location (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+                      address: `${lat.toFixed(5)}, ${lng.toFixed(5)}, Metro Manila`,
+                      lat,
+                      lng,
+                    },
+                    activeEval.monthlyRentPhp,
+                    activeEval.floorAreaSqm,
+                    activeEval.targetCbdId
+                  );
+                }}
+              />
+            </div>
+          )}
+
+          {/* SAVED SHORTLIST TAB */}
+          {activeTab === 'saved' && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h1 className="text-lg sm:text-xl font-bold text-slate-900">Saved Rentals & Benchmarks</h1>
+                  <p className="text-xs text-slate-500">
+                    {user
+                      ? `Synced to your Google account · ${savedUnits.length} saved unit${savedUnits.length === 1 ? '' : 's'}`
+                      : `Stored locally on this device · Sign in to sync across Android and desktop`}
+                  </p>
+                </div>
+                {comparedUnits.length >= 2 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('compare')}
+                    className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#0F766E] px-4 text-xs sm:text-sm font-semibold text-white hover:bg-[#115E59]"
+                  >
+                    <Columns2 className="w-4 h-4" aria-hidden="true" />
+                    <span>Compare Selected ({comparedUnits.length})</span>
+                  </button>
+                )}
+              </div>
+
+              {savedUnits.length === 0 && (
+                <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2">
+                  <div className="text-sm font-bold text-slate-900">No saved units yet</div>
+                  <p className="text-xs text-slate-500 max-w-md mx-auto">
+                    Search any condo in the Evaluate tab and tap <strong>Save Unit</strong> to build your viewing shortlist. Meanwhile, you can compare the Metro Manila benchmarks below.
+                  </p>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {allComparablePool.map((unit) => {
+                  const sc = computeLivableScorecard(unit, activeWeights);
+                  const colors = getTierColorClasses(sc.tier);
+                  const selectedForCompare = compareIds.includes(unit.id);
+                  const isSaved = savedUnits.some((s) => s.id === unit.id);
+                  return (
+                    <div
+                      key={unit.id}
+                      className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col justify-between gap-4"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-[11px] text-slate-500">
+                              {unit.barangay} · {isSaved ? 'Saved' : 'Benchmark'}
+                            </div>
+                            <h3 className="text-base font-bold text-slate-900 leading-snug mt-0.5">
+                              {unit.buildingName}
+                            </h3>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <div className="text-2xl font-mono font-bold tabular-nums text-slate-900">
+                              {sc.livableIndex}
+                            </div>
+                            <div className={`text-[11px] font-semibold ${colors.text}`}>{sc.tier}</div>
+                          </div>
+                        </div>
+
+                        <div className="text-xs font-mono tabular-nums text-slate-600">
+                          PHP {unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm · PHP {sc.pricePerSqm}/sqm
+                        </div>
+
+                        <div className="grid grid-cols-5 gap-1 pt-1 text-center font-mono text-[11px] tabular-nums">
+                          {(['S1', 'S2', 'S3', 'S4', 'S5'] as const).map((k) => (
+                            <div key={k} className="bg-slate-50 rounded-lg py-1.5 border border-slate-100">
+                              <div className="text-[10px] text-slate-400">{k}</div>
+                              <div className="font-bold text-slate-800">
+                                {sc.pillars[k].score ?? '—'}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {unit.notes && (
+                          <p className="text-xs text-slate-500 line-clamp-2 pt-1">{unit.notes}</p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveEval(unit);
+                              setActiveTab('evaluate');
+                            }}
+                            className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                          >
+                            Open
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleCompareId(unit.id)}
+                            className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                              selectedForCompare
+                                ? 'bg-teal-50 border-[#0F766E] text-[#0F766E]'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            {selectedForCompare ? 'In Compare' : 'Compare'}
+                          </button>
+                        </div>
+
+                        {isSaved && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteSaved(unit.id)}
+                            aria-label={`Delete ${unit.buildingName}`}
+                            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* COMPARE TAB */}
+          {activeTab === 'compare' && (
+            <CompareView
+              units={comparedUnits}
+              weights={activeWeights}
+              personaLabel={activePersonaLabel}
+              onSelectUnit={(unit) => {
+                setActiveEval(unit);
+                setActiveTab('evaluate');
+              }}
+              onRemoveFromCompare={(id) =>
+                setCompareIds((prev) => prev.filter((item) => item !== id))
+              }
+              onGoToSaved={() => setActiveTab('saved')}
+            />
+          )}
+        </main>
+
+        {/* Mobile Fixed Bottom Navigation Bar (Android Thumb-Zone Pattern) */}
+        <nav
+          aria-label="Mobile navigation"
+          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
+        >
+          <div className="grid grid-cols-4 h-16 items-center">
+            {(
+              [
+                { id: 'evaluate', label: 'Evaluate', icon: Compass },
+                { id: 'map', label: 'Map', icon: MapIcon },
+                { id: 'saved', label: `Saved (${savedUnits.length})`, icon: Bookmark },
+                { id: 'compare', label: 'Compare', icon: Columns2 },
+              ] as const
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                    active ? 'text-[#0F766E]' : 'text-slate-500 hover:text-slate-800'
+                  }`}
+                >
+                  <Icon className="w-5 h-5" aria-hidden="true" />
+                  <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
+                    {tab.label}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+
+        {/* Pillar Audit & Field Override Bottom Sheet */}
+        {detailPillar && (
+          <PillarDetailSheet
+            pillarKey={detailPillar}
+            evaluation={activeEval}
+            scorecard={scorecard}
+            onUpdateOverrides={(nextOverrides: FieldOverrides) =>
+              setActiveEval((curr) => ({ ...curr, overrides: nextOverrides }))
+            }
+            onUpdateUnitFields={(patch) =>
+              setActiveEval((curr) => ({ ...curr, ...patch }))
+            }
+            onClose={() => setDetailPillar(null)}
+          />
+        )}
+
+        {/* Custom Weighting Bottom Sheet */}
+        {showCustomWeights && (
+          <CustomWeightsSheet
+            initialWeights={activeWeights}
+            onApply={(w) => {
+              setCustomWeights(w);
+              setActivePersona('custom');
+              persistPreferences('custom', w, activeEval.targetCbdId);
+              showToast('Custom weights applied');
+            }}
+            onClose={() => setShowCustomWeights(false)}
+          />
+        )}
+
+        {/* Non-blocking Confirmation Toast */}
+        {toast && (
+          <div
+            role="status"
+            className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium whitespace-nowrap"
+          >
+            {toast}
+          </div>
+        )}
+      </div>
+    </APIProvider>
+  );
+}

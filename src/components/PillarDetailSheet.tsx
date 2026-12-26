@@ -1,0 +1,685 @@
+import React from 'react';
+import { ExternalLink, RotateCcw, X } from 'lucide-react';
+import type {
+  AffordabilityTier,
+  ComputedScorecard,
+  FaultProximityTier,
+  FieldOverrides,
+  FloodRiskTier,
+  PillarScoreResult,
+  RentalEvaluation,
+} from '../lib/scoring';
+import { getScoreTier } from '../lib/scoring';
+import { getTierColorClasses } from './ScoreGauge';
+
+interface PillarDetailSheetProps {
+  pillarKey: 'S1' | 'S2' | 'S3' | 'S4' | 'S5';
+  evaluation: RentalEvaluation;
+  scorecard: ComputedScorecard;
+  onUpdateOverrides: (next: FieldOverrides) => void;
+  onUpdateUnitFields: (patch: Partial<Pick<RentalEvaluation, 'monthlyRentPhp' | 'floorAreaSqm' | 'areaMedianPricePerSqm'>>) => void;
+  onClose: () => void;
+}
+
+const FIBER_OPTIONS = ['PLDT Home Fibr', 'Converge ICT', 'Globe GFiber', 'Sky Fiber'];
+
+export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
+  pillarKey,
+  evaluation,
+  scorecard,
+  onUpdateOverrides,
+  onUpdateUnitFields,
+  onClose,
+}) => {
+  const pillar: PillarScoreResult = scorecard.pillars[pillarKey];
+  const sig = evaluation.rawSignals;
+  const ov = evaluation.overrides || {};
+  const isExcluded = Boolean(ov.excludePillars?.[pillarKey]);
+  const tier = getScoreTier(pillar.score);
+  const colors = getTierColorClasses(tier);
+
+  const patchOverride = (partial: Partial<FieldOverrides>) => {
+    onUpdateOverrides({ ...ov, ...partial });
+  };
+
+  const toggleExcludePillar = () => {
+    patchOverride({
+      excludePillars: {
+        ...(ov.excludePillars || {}),
+        [pillarKey]: !isExcluded,
+      },
+    });
+  };
+
+  const resetPillarOverrides = () => {
+    const next: FieldOverrides = {
+      ...ov,
+      excludePillars: { ...(ov.excludePillars || {}), [pillarKey]: false },
+    };
+    if (pillarKey === 'S2') {
+      delete next.nearestTransitDistanceKm;
+      delete next.transitLinesWithin1km;
+      delete next.peakCommuteMinutes;
+      delete next.offPeakCommuteMinutes;
+      delete next.fiberProviders;
+    } else if (pillarKey === 'S3') {
+      delete next.floodRiskTier;
+      delete next.faultProximityTier;
+      delete next.utilityOutageClusters;
+      delete next.open247Within500m;
+    } else if (pillarKey === 'S4') {
+      delete next.hasGrocery15Min;
+      delete next.hasPharmacy15Min;
+      delete next.hasConvenience15Min;
+      delete next.hasLaundryWater15Min;
+      delete next.groceryAffordabilityTier;
+      delete next.deliveryHubsWithin2km;
+      delete next.hasParkWithin1km;
+      delete next.distanceToHighwayOrMrtMeters;
+    } else if (pillarKey === 'S5') {
+      delete next.recencyWeightedRating;
+      delete next.reviewCount;
+      delete next.redFlagReviewPct;
+    }
+    onUpdateOverrides(next);
+  };
+
+  const activeFibers = ov.fiberProviders ?? sig.fiberProviders;
+
+  const toggleFiber = (provider: string) => {
+    const exists = activeFibers.includes(provider);
+    const updated = exists
+      ? activeFibers.filter((p) => p !== provider)
+      : [...activeFibers, provider];
+    patchOverride({ fiberProviders: updated });
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/50 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="w-full sm:max-w-xl max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="pt-3 pb-2 px-5 border-b border-slate-100 shrink-0">
+          <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="text-xs font-medium text-slate-500">
+                Pillar {pillar.key} · Effective weight{' '}
+                <span className="font-mono tabular-nums text-slate-800">
+                  {Math.round(pillar.effectiveWeight * 100)}%
+                </span>
+              </div>
+              <h2 className="text-lg font-bold text-slate-900 mt-0.5">{pillar.title}</h2>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="text-right">
+                <div className="text-xl font-mono font-bold tabular-nums text-slate-900">
+                  {pillar.score !== null ? pillar.score : '—'}
+                </div>
+                <div className={`text-[11px] font-semibold ${colors.text}`}>{tier}</div>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close pillar detail sheet"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <div className="overflow-y-auto px-5 py-4 space-y-5 flex-1">
+          {/* Transparent formula breakdown */}
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
+            <div className="text-xs font-semibold text-slate-700">Formula Breakdown</div>
+            <p className="text-xs font-mono text-slate-600 leading-relaxed tabular-nums">
+              {pillar.formulaNote}
+            </p>
+          </div>
+
+          {/* Missing data re-normalization toggle */}
+          <div className="flex items-center justify-between gap-3 py-2 border-b border-slate-100">
+            <div>
+              <div className="text-sm font-semibold text-slate-900">Exclude as Missing Data</div>
+              <div className="text-xs text-slate-500">
+                Dynamically re-normalizes remaining pillar weights instead of scoring 0.
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={isExcluded}
+              onClick={toggleExcludePillar}
+              className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                isExcluded
+                  ? 'bg-amber-600 text-white hover:bg-amber-700'
+                  : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+              }`}
+            >
+              {isExcluded ? 'Excluded' : 'Included'}
+            </button>
+          </div>
+
+          {/* Pillar-specific controls & evidence */}
+          {pillarKey === 'S1' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Monthly Rent (PHP)</span>
+                  <input
+                    type="number"
+                    min={1000}
+                    step={500}
+                    value={evaluation.monthlyRentPhp}
+                    onChange={(e) =>
+                      onUpdateUnitFields({ monthlyRentPhp: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Floor Area (sqm)</span>
+                  <input
+                    type="number"
+                    min={6}
+                    step={1}
+                    value={evaluation.floorAreaSqm}
+                    onChange={(e) =>
+                      onUpdateUnitFields({ floorAreaSqm: Math.max(1, Number(e.target.value) || 1) })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Area Median (PHP/sqm)</span>
+                  <input
+                    type="number"
+                    min={100}
+                    step={20}
+                    value={evaluation.areaMedianPricePerSqm}
+                    onChange={(e) =>
+                      onUpdateUnitFields({
+                        areaMedianPricePerSqm: Math.max(100, Number(e.target.value) || 100),
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+              </div>
+              <p className="text-xs text-slate-500">
+                Units priced 30%+ below the barangay median score <span className="font-mono">100</span>; units 30%+ above median score <span className="font-mono">0</span>.
+              </p>
+            </div>
+          )}
+
+          {pillarKey === 'S2' && (
+            <div className="space-y-4">
+              {sig.nearestTransitName && (
+                <div className="text-xs text-slate-600">
+                  Nearest hub detected: <strong className="text-slate-900">{sig.nearestTransitName}</strong>
+                  {sig.transitLineNames.length > 1 && ` · Also nearby: ${sig.transitLineNames.slice(1).join(', ')}`}
+                </div>
+              )}
+              {sig.chokepointSummary && (
+                <div className="text-xs text-slate-600 bg-slate-50 rounded-xl p-3 border border-slate-200/70">
+                  <strong className="text-slate-800">Artery & Chokepoint Note:</strong> {sig.chokepointSummary}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Transit Walk Distance (km)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5}
+                    step={0.05}
+                    value={ov.nearestTransitDistanceKm ?? sig.nearestTransitDistanceKm ?? ''}
+                    onChange={(e) =>
+                      patchOverride({
+                        nearestTransitDistanceKm: e.target.value === '' ? null : Math.max(0, Number(e.target.value)),
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Transit Lines (&le; 1 km)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10}
+                    step={1}
+                    value={ov.transitLinesWithin1km ?? sig.transitLinesWithin1km}
+                    onChange={(e) =>
+                      patchOverride({ transitLinesWithin1km: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Peak Rush Commute (min)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={240}
+                    value={ov.peakCommuteMinutes ?? sig.peakCommuteMinutes ?? ''}
+                    onChange={(e) =>
+                      patchOverride({
+                        peakCommuteMinutes: e.target.value === '' ? null : Math.max(1, Number(e.target.value)),
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Off-Peak Commute (min)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={180}
+                    value={ov.offPeakCommuteMinutes ?? sig.offPeakCommuteMinutes ?? ''}
+                    onChange={(e) =>
+                      patchOverride({
+                        offPeakCommuteMinutes: e.target.value === '' ? null : Math.max(1, Number(e.target.value)),
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-700">
+                  Confirmed Fiber ISPs (0=0 pts · 1=40 · 2=75 · 3+=100)
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {FIBER_OPTIONS.map((isp) => {
+                    const checked = activeFibers.includes(isp);
+                    return (
+                      <button
+                        key={isp}
+                        type="button"
+                        onClick={() => toggleFiber(isp)}
+                        className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium text-left transition-colors ${
+                          checked
+                            ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {isp}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {pillarKey === 'S3' && (
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-700">UP / Project NOAH Flood Susceptibility</div>
+                <div className="grid grid-cols-4 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                  {(['low', 'medium', 'high', 'unknown'] as FloodRiskTier[]).map((level) => {
+                    const current = ov.floodRiskTier ?? sig.floodRiskTier;
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        onClick={() => patchOverride({ floodRiskTier: level })}
+                        className={`min-h-[40px] rounded-lg text-xs font-medium capitalize transition-colors ${
+                          current === level
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {level}
+                      </button>
+                    );
+                  })}
+                </div>
+                {sig.floodSummary && <p className="text-xs text-slate-600">{sig.floodSummary}</p>}
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-700">PHIVOLCS Active Fault Distance</div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                  {(
+                    [
+                      { id: 'gt_1km', label: '> 1 km (-0)' },
+                      { id: '200m_to_1km', label: '200m–1km (-15)' },
+                      { id: 'lt_200m', label: '< 200m (-35)' },
+                      { id: 'unknown', label: 'Unknown' },
+                    ] as Array<{ id: FaultProximityTier; label: string }>
+                  ).map((item) => {
+                    const current = ov.faultProximityTier ?? sig.faultProximityTier;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => patchOverride({ faultProximityTier: item.id })}
+                        className={`min-h-[40px] rounded-lg text-xs font-medium px-2 transition-colors ${
+                          current === item.id
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {sig.faultSummary && <p className="text-xs text-slate-600">{sig.faultSummary}</p>}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Utility Outage Clusters (-5 ea, max -20)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={4}
+                    value={ov.utilityOutageClusters ?? sig.utilityOutageClusters ?? 0}
+                    onChange={(e) =>
+                      patchOverride({
+                        utilityOutageClusters: Math.min(4, Math.max(0, Number(e.target.value) || 0)),
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">24/7 Venues within 500m (+10 if 3+)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={30}
+                    value={ov.open247Within500m ?? sig.open247Within500m}
+                    onChange={(e) =>
+                      patchOverride({ open247Within500m: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+              </div>
+
+              {sig.utilitySummary && (
+                <div className="text-xs text-slate-600">
+                  <strong className="text-slate-800">Meralco / Water Note:</strong> {sig.utilitySummary}
+                </div>
+              )}
+              {sig.constructionAdvisory && (
+                <div className="text-xs text-slate-600">
+                  <strong className="text-slate-800">Development / Construction Watch:</strong> {sig.constructionAdvisory}
+                </div>
+              )}
+
+              {sig.hazardCitations.length > 0 && (
+                <div className="space-y-1.5 pt-2 border-t border-slate-100">
+                  <div className="text-xs font-semibold text-slate-700">Verification Sources</div>
+                  <div className="space-y-1">
+                    {sig.hazardCitations.map((c) => (
+                      <a
+                        key={c.url}
+                        href={c.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex items-center gap-1.5 text-xs text-[#0F766E] hover:underline truncate"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{c.title}</span>
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {pillarKey === 'S4' && (
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-700">
+                  15-Minute Walkable Core Anchors (15 pts each)
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { key: 'hasGrocery15Min', label: 'Grocery / Supermarket', val: ov.hasGrocery15Min ?? sig.hasGrocery15Min },
+                      { key: 'hasPharmacy15Min', label: 'Pharmacy / Clinic', val: ov.hasPharmacy15Min ?? sig.hasPharmacy15Min },
+                      { key: 'hasConvenience15Min', label: 'Convenience Store', val: ov.hasConvenience15Min ?? sig.hasConvenience15Min },
+                      { key: 'hasLaundryWater15Min', label: 'Laundry / Water Station', val: ov.hasLaundryWater15Min ?? sig.hasLaundryWater15Min },
+                    ] as const
+                  ).map((anchor) => (
+                    <button
+                      key={anchor.key}
+                      type="button"
+                      onClick={() => patchOverride({ [anchor.key]: !anchor.val })}
+                      className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium text-left transition-colors ${
+                        anchor.val
+                          ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {anchor.label} · {anchor.val ? '+15' : '0'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-700">Grocery & Errand Affordability Tier</div>
+                <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                  {(
+                    [
+                      { tier: 1 as AffordabilityTier, label: '$ Budget (+20)' },
+                      { tier: 2 as AffordabilityTier, label: '$$ Mid (+12)' },
+                      { tier: 3 as AffordabilityTier, label: '$$$+ Boutique (+5)' },
+                    ]
+                  ).map((item) => {
+                    const current = ov.groceryAffordabilityTier ?? sig.groceryAffordabilityTier ?? 2;
+                    return (
+                      <button
+                        key={String(item.tier)}
+                        type="button"
+                        onClick={() => patchOverride({ groceryAffordabilityTier: item.tier })}
+                        className={`min-h-[40px] rounded-lg text-xs font-medium transition-colors ${
+                          current === item.tier
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Delivery Hubs within 2 km</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={50}
+                    value={ov.deliveryHubsWithin2km ?? sig.deliveryHubsWithin2km}
+                    onChange={(e) =>
+                      patchOverride({ deliveryHubsWithin2km: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Highway / MRT Distance (m)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={5000}
+                    value={ov.distanceToHighwayOrMrtMeters ?? sig.distanceToHighwayOrMrtMeters ?? ''}
+                    onChange={(e) =>
+                      patchOverride({
+                        distanceToHighwayOrMrtMeters: e.target.value === '' ? null : Math.max(0, Number(e.target.value)),
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => patchOverride({ hasParkWithin1km: !(ov.hasParkWithin1km ?? sig.hasParkWithin1km) })}
+                className={`w-full min-h-[44px] px-3.5 rounded-xl border text-xs font-medium text-left transition-colors ${
+                  ov.hasParkWithin1km ?? sig.hasParkWithin1km
+                    ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                    : 'bg-white border-slate-200 text-slate-600'
+                }`}
+              >
+                Park / Jogging Path within 1 km: <strong>{(ov.hasParkWithin1km ?? sig.hasParkWithin1km) ? 'Yes' : 'No'}</strong>
+              </button>
+            </div>
+          )}
+
+          {pillarKey === 'S5' && (
+            <div className="space-y-4">
+              {sig.sentimentSummary && (
+                <p className="text-xs text-slate-600 bg-slate-50 border border-slate-200/70 rounded-xl p-3">
+                  {sig.sentimentSummary}
+                </p>
+              )}
+
+              {(sig.airbnbDensityWarning || sig.riderFrictionWarning) && (
+                <div className="text-xs text-orange-800 bg-orange-50 border border-orange-200 rounded-xl p-3 space-y-1">
+                  {sig.airbnbDensityWarning && (
+                    <div><strong>Airbnb / Transient Density Flag:</strong> Reviews mention staycation crowds or lobby congestion.</div>
+                  )}
+                  {sig.riderFrictionWarning && (
+                    <div><strong>Delivery & Rider Friction Flag:</strong> Reviews note strict lobby drop-off or courier waits.</div>
+                  )}
+                </div>
+              )}
+
+              <div className="grid grid-cols-3 gap-3">
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Recency Rating (1–5)</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={5}
+                    step={0.1}
+                    value={ov.recencyWeightedRating ?? sig.recencyWeightedRating ?? sig.googleRating ?? ''}
+                    onChange={(e) =>
+                      patchOverride({
+                        recencyWeightedRating: e.target.value === '' ? null : Math.min(5, Math.max(1, Number(e.target.value))),
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Review Count</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000}
+                    value={ov.reviewCount ?? sig.reviewCount}
+                    onChange={(e) =>
+                      patchOverride({ reviewCount: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Red-Flag %</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={ov.redFlagReviewPct ?? sig.redFlagReviewPct ?? 0}
+                    onChange={(e) =>
+                      patchOverride({ redFlagReviewPct: Math.min(100, Math.max(0, Number(e.target.value) || 0)) })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+              </div>
+
+              {Object.keys(sig.redFlagBreakdown).length > 0 && (
+                <div className="text-xs text-slate-600">
+                  <strong className="text-slate-800">Matched Red-Flag Keywords:</strong>{' '}
+                  {Object.entries(sig.redFlagBreakdown)
+                    .map(([k, count]) => `${k} (${count})`)
+                    .join(' · ')}
+                </div>
+              )}
+
+              {sig.greenFlagHighlights.length > 0 && (
+                <div className="text-xs text-emerald-800">
+                  <strong>Green-Flag Signals:</strong> {sig.greenFlagHighlights.join(' · ')}
+                </div>
+              )}
+
+              {sig.sampleReviews.length > 0 && (
+                <div className="space-y-2 pt-2 border-t border-slate-100">
+                  <div className="text-xs font-semibold text-slate-700">Recent Google Reviews Sampled</div>
+                  <div className="space-y-2">
+                    {sig.sampleReviews.map((rev, idx) => (
+                      <div key={idx} className="rounded-xl border border-slate-200 p-3 space-y-1">
+                        <div className="flex items-center justify-between text-xs text-slate-500">
+                          <span className="font-semibold text-slate-800">{rev.author || 'Reviewer'}</span>
+                          <span className="font-mono tabular-nums">
+                            {rev.rating}/5 · {rev.relativeTime || 'recent'}
+                            {rev.publishedWithin12Months ? ' · 2x weight' : ''}
+                          </span>
+                        </div>
+                        <p className="text-xs text-slate-600 leading-relaxed">{rev.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {sig.googleMapsPlaceUri && (
+                <a
+                  href={sig.googleMapsPlaceUri}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F766E] hover:underline"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Read all reviews on Google Maps</span>
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="px-5 py-3.5 border-t border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0 pb-safe">
+          <button
+            type="button"
+            onClick={resetPillarOverrides}
+            className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+            <span>Reset Verified Data</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] px-5 rounded-xl bg-[#0F766E] text-white text-sm font-semibold hover:bg-[#115E59] transition-colors"
+          >
+            Done
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,296 @@
+import { initializeApp } from 'firebase/app';
+import {
+  getAuth,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut as firebaseSignOut,
+  type User,
+} from 'firebase/auth';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocFromServer,
+  getDocs,
+  getFirestore,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
+import type { CbdId, PersonaId, PillarWeights, RentalEvaluation } from './scoring';
+
+const app = initializeApp(firebaseConfig);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const auth = getAuth(app);
+const googleProvider = new GoogleAuthProvider();
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
+
+export async function signInWithGoogle(): Promise<User> {
+  const result = await signInWithPopup(auth, googleProvider);
+  return result.user;
+}
+
+export async function signOutUser(): Promise<void> {
+  await firebaseSignOut(auth);
+}
+
+function sanitizeDocId(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+  return cleaned || `eval_${Date.now()}`;
+}
+
+function truncateString(val: string | undefined | null, maxLen: number): string {
+  if (!val) return '';
+  return String(val).slice(0, maxLen);
+}
+
+function stripUndefined<T>(obj: T): T {
+  return JSON.parse(JSON.stringify(obj)) as T;
+}
+
+export interface UserPreferencesPayload {
+  activePersona: PersonaId;
+  defaultCbdId: CbdId;
+  customWeights: PillarWeights;
+}
+
+export async function loadUserPreferences(uid: string): Promise<UserPreferencesPayload | null> {
+  const docId = sanitizeDocId(uid);
+  const path = `userPreferences/${docId}`;
+  try {
+    const snap = await getDoc(doc(db, 'userPreferences', docId));
+    if (!snap.exists()) return null;
+    const data = snap.data();
+    return {
+      activePersona: (data.activePersona as PersonaId) || 'balanced',
+      defaultCbdId: (data.defaultCbdId as CbdId) || 'ayala',
+      customWeights: (data.customWeights as PillarWeights) || {
+        w1: 0.25,
+        w2: 0.25,
+        w3: 0.2,
+        w4: 0.15,
+        w5: 0.15,
+      },
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, path);
+  }
+}
+
+export async function saveUserPreferences(
+  uid: string,
+  prefs: UserPreferencesPayload
+): Promise<void> {
+  const docId = sanitizeDocId(uid);
+  const path = `userPreferences/${docId}`;
+  const ref = doc(db, 'userPreferences', docId);
+  try {
+    const existing = await getDoc(ref);
+    const weights: PillarWeights = {
+      w1: Math.min(1, Math.max(0, Number(prefs.customWeights.w1) || 0)),
+      w2: Math.min(1, Math.max(0, Number(prefs.customWeights.w2) || 0)),
+      w3: Math.min(1, Math.max(0, Number(prefs.customWeights.w3) || 0)),
+      w4: Math.min(1, Math.max(0, Number(prefs.customWeights.w4) || 0)),
+      w5: Math.min(1, Math.max(0, Number(prefs.customWeights.w5) || 0)),
+    };
+    if (!existing.exists()) {
+      await setDoc(ref, {
+        ownerId: uid,
+        activePersona: prefs.activePersona,
+        defaultCbdId: prefs.defaultCbdId,
+        customWeights: weights,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        activePersona: prefs.activePersona,
+        defaultCbdId: prefs.defaultCbdId,
+        customWeights: weights,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function loadSavedEvaluations(uid: string): Promise<RentalEvaluation[]> {
+  const path = 'evaluations';
+  try {
+    const q = query(collection(db, path), where('ownerId', '==', uid), limit(50));
+    const snapshot = await getDocs(q);
+    return snapshot.docs
+      .map((d) => {
+        const data = d.data();
+        const created = data.createdAt instanceof Timestamp ? data.createdAt.toDate().toISOString() : undefined;
+        const updated = data.updatedAt instanceof Timestamp ? data.updatedAt.toDate().toISOString() : undefined;
+        return {
+          id: d.id,
+          placeId: String(data.placeId || d.id),
+          buildingName: String(data.buildingName || 'Unnamed Building'),
+          address: String(data.address || ''),
+          barangay: String(data.barangay || ''),
+          lat: Number(data.lat || 14.5547),
+          lng: Number(data.lng || 121.0244),
+          monthlyRentPhp: Number(data.monthlyRentPhp || 20000),
+          floorAreaSqm: Number(data.floorAreaSqm || 28),
+          areaMedianPricePerSqm: Number(data.areaMedianPricePerSqm || 850),
+          targetCbdId: (data.targetCbdId as CbdId) || 'ayala',
+          notes: String(data.notes || ''),
+          rawSignals: data.rawSignals,
+          overrides: data.overrides || {},
+          createdAt: created,
+          updatedAt: updated,
+        } as RentalEvaluation;
+      })
+      .sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveEvaluationToCloud(
+  uid: string,
+  evaluation: RentalEvaluation
+): Promise<RentalEvaluation> {
+  const docId = sanitizeDocId(evaluation.id || `eval_${Date.now()}`);
+  const path = `evaluations/${docId}`;
+  const ref = doc(db, 'evaluations', docId);
+
+  const sanitizedRawSignals = stripUndefined({
+    ...evaluation.rawSignals,
+    nearbyPlaces: (evaluation.rawSignals.nearbyPlaces || []).slice(0, 20),
+    sampleReviews: (evaluation.rawSignals.sampleReviews || []).slice(0, 6),
+    hazardCitations: (evaluation.rawSignals.hazardCitations || []).slice(0, 8),
+  });
+  const sanitizedOverrides = stripUndefined(evaluation.overrides || {});
+
+  const payload = {
+    ownerId: uid,
+    placeId: truncateString(evaluation.placeId || docId, 256),
+    buildingName: truncateString(evaluation.buildingName || 'Rental Unit', 160),
+    address: truncateString(evaluation.address || 'Metro Manila', 300),
+    barangay: truncateString(evaluation.barangay || '', 120),
+    lat: Math.min(90, Math.max(-90, Number(evaluation.lat) || 14.5547)),
+    lng: Math.min(180, Math.max(-180, Number(evaluation.lng) || 121.0244)),
+    monthlyRentPhp: Math.min(5000000, Math.max(1, Number(evaluation.monthlyRentPhp) || 20000)),
+    floorAreaSqm: Math.min(5000, Math.max(1, Number(evaluation.floorAreaSqm) || 28)),
+    areaMedianPricePerSqm: Math.min(100000, Math.max(1, Number(evaluation.areaMedianPricePerSqm) || 850)),
+    targetCbdId: evaluation.targetCbdId,
+    notes: truncateString(evaluation.notes || '', 2000),
+    rawSignals: sanitizedRawSignals,
+    overrides: sanitizedOverrides,
+  };
+
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        buildingName: payload.buildingName,
+        address: payload.address,
+        barangay: payload.barangay,
+        monthlyRentPhp: payload.monthlyRentPhp,
+        floorAreaSqm: payload.floorAreaSqm,
+        areaMedianPricePerSqm: payload.areaMedianPricePerSqm,
+        targetCbdId: payload.targetCbdId,
+        notes: payload.notes,
+        rawSignals: payload.rawSignals,
+        overrides: payload.overrides,
+        updatedAt: serverTimestamp(),
+      });
+    }
+    return {
+      ...evaluation,
+      id: docId,
+      updatedAt: new Date().toISOString(),
+      createdAt: evaluation.createdAt || new Date().toISOString(),
+    };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteEvaluationFromCloud(evaluationId: string): Promise<void> {
+  const docId = sanitizeDocId(evaluationId);
+  const path = `evaluations/${docId}`;
+  try {
+    await deleteDoc(doc(db, 'evaluations', docId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}

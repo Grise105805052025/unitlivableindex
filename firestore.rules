@@ -1,0 +1,148 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidPersona(p) {
+      return p is string && p.size() <= 24 && p in ['balanced', 'wfh', 'commuter', 'budget', 'custom'];
+    }
+
+    function isValidCbd(cbd) {
+      return cbd is string && cbd.size() <= 32 && cbd in ['bgc', 'ayala', 'ortigas', 'eastwood', 'qc_vertis', 'alabang', 'bay_area'];
+    }
+
+    function isValidWeightsMap(w) {
+      return w is map
+        && w.keys().hasAll(['w1', 'w2', 'w3', 'w4', 'w5'])
+        && w.keys().hasOnly(['w1', 'w2', 'w3', 'w4', 'w5'])
+        && w.w1 is number && w.w1 >= 0 && w.w1 <= 1
+        && w.w2 is number && w.w2 >= 0 && w.w2 <= 1
+        && w.w3 is number && w.w3 >= 0 && w.w3 <= 1
+        && w.w4 is number && w.w4 >= 0 && w.w4 <= 1
+        && w.w5 is number && w.w5 >= 0 && w.w5 <= 1;
+    }
+
+    function isValidUserPreference(data) {
+      return data.keys().hasAll(['ownerId', 'activePersona', 'defaultCbdId', 'customWeights', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'activePersona', 'defaultCbdId', 'customWeights', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidPersona(data.activePersona)
+        && isValidCbd(data.defaultCbdId)
+        && isValidWeightsMap(data.customWeights)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedEvaluation(data) {
+      return data.keys().hasAll([
+          'ownerId', 'placeId', 'buildingName', 'address', 'barangay',
+          'lat', 'lng', 'monthlyRentPhp', 'floorAreaSqm', 'areaMedianPricePerSqm',
+          'targetCbdId', 'notes', 'rawSignals', 'overrides', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'placeId', 'buildingName', 'address', 'barangay',
+          'lat', 'lng', 'monthlyRentPhp', 'floorAreaSqm', 'areaMedianPricePerSqm',
+          'targetCbdId', 'notes', 'rawSignals', 'overrides', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.placeId is string && data.placeId.size() >= 1 && data.placeId.size() <= 256
+        && data.buildingName is string && data.buildingName.size() >= 1 && data.buildingName.size() <= 160
+        && data.address is string && data.address.size() >= 1 && data.address.size() <= 300
+        && data.barangay is string && data.barangay.size() <= 120
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && data.monthlyRentPhp is number && data.monthlyRentPhp > 0 && data.monthlyRentPhp <= 5000000
+        && data.floorAreaSqm is number && data.floorAreaSqm > 0 && data.floorAreaSqm <= 5000
+        && data.areaMedianPricePerSqm is number && data.areaMedianPricePerSqm > 0 && data.areaMedianPricePerSqm <= 100000
+        && isValidCbd(data.targetCbdId)
+        && data.notes is string && data.notes.size() <= 2000
+        && data.rawSignals is map && data.rawSignals.size() <= 32
+        && data.overrides is map && data.overrides.size() <= 32
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /userPreferences/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && userId == request.auth.uid;
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserPreference(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserPreference(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['activePersona', 'defaultCbdId', 'customWeights', 'updatedAt']);
+      allow delete: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && existing().ownerId == request.auth.uid;
+    }
+
+    match /evaluations/{evaluationId} {
+      allow get: if isSignedIn()
+        && isValidId(evaluationId)
+        && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn()
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(evaluationId)
+        && isValidSavedEvaluation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(evaluationId)
+        && isValidSavedEvaluation(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Update viewing notes or field overrides
+          incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'overrides', 'updatedAt']) ||
+          // Action 2: Update unit pricing, area median, or target CBD
+          incoming().diff(existing()).affectedKeys().hasOnly(['monthlyRentPhp', 'floorAreaSqm', 'areaMedianPricePerSqm', 'targetCbdId', 'overrides', 'notes', 'updatedAt']) ||
+          // Action 3: Refresh live verified signals
+          incoming().diff(existing()).affectedKeys().hasOnly(['rawSignals', 'barangay', 'address', 'buildingName', 'overrides', 'notes', 'monthlyRentPhp', 'floorAreaSqm', 'areaMedianPricePerSqm', 'targetCbdId', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(evaluationId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}
