@@ -22,6 +22,7 @@ export interface ComparedRow {
 interface CompareStoryDeckProps {
   rows: ComparedRow[];
   personaLabel: string;
+  isActive?: boolean;
   onSelectUnit: (unit: RentalEvaluation) => void;
   onShareComparison: () => void;
 }
@@ -57,6 +58,7 @@ interface StorySlide {
 export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
   rows,
   personaLabel,
+  isActive = true,
   onSelectUnit,
   onShareComparison,
 }) => {
@@ -536,8 +538,26 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
     }
   }, [activeIndex, slides.length]);
 
-  // Support left/right keyboard navigation on desktop
+  const activeIndexRef = useRef(activeIndex);
+  activeIndexRef.current = activeIndex;
+
+  // Re-sync horizontal scroll position only when a kept-alive Compare tab becomes visible again
   useEffect(() => {
+    if (!isActive) return;
+    const raf = window.requestAnimationFrame(() => {
+      const container = scrollerRef.current;
+      if (!container || container.clientWidth === 0) return;
+      container.scrollTo({
+        left: activeIndexRef.current * container.clientWidth,
+        behavior: 'auto',
+      });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isActive]);
+
+  // Support left/right keyboard navigation on desktop only when Compare tab is active
+  useEffect(() => {
+    if (!isActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (
@@ -556,7 +576,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, scrollToSlide]);
+  }, [isActive, activeIndex, scrollToSlide]);
 
   const currentSlide = slides[activeIndex] || slides[0];
 

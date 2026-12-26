@@ -13,6 +13,7 @@ interface MapExplorerProps {
   evaluation: RentalEvaluation;
   onMapClickEvaluate?: (lat: number, lng: number) => void;
   compact?: boolean;
+  isActive?: boolean;
 }
 
 type LayerCategory = 'all' | 'transit' | 'grocery' | 'pharmacy' | 'convenience' | 'laundry' | 'park';
@@ -31,12 +32,14 @@ function WalkRadiusAndRouteOverlay({
   centerLng,
   transitTarget,
   showTransitRoute,
+  isActive = true,
   onRouteMetrics,
 }: {
   centerLat: number;
   centerLng: number;
   transitTarget: NearbyPlaceItem | null;
   showTransitRoute: boolean;
+  isActive?: boolean;
   onRouteMetrics: (info: { distanceMeters: number; durationMinutes: number } | null) => void;
 }) {
   const map = useMap();
@@ -52,11 +55,17 @@ function WalkRadiusAndRouteOverlay({
     onRouteMetricsRef.current = onRouteMetrics;
   });
 
-  // Pan map smoothly when center changes
+  // Refresh map viewport tiles cleanly when a kept-alive tab becomes visible again
   useEffect(() => {
-    if (!map) return;
-    map.panTo({ lat: centerLat, lng: centerLng });
-  }, [map, centerLat, centerLng]);
+    if (!map || !isActive) return;
+    const raf = window.requestAnimationFrame(() => {
+      if (window.google?.maps?.event) {
+        window.google.maps.event.trigger(map, 'resize');
+      }
+      map.panTo({ lat: centerLat, lng: centerLng });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [map, isActive, centerLat, centerLng]);
 
   // 1 km (~15-min walk) Circle overlay stored strictly in useRef
   useEffect(() => {
@@ -168,6 +177,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
   evaluation,
   onMapClickEvaluate,
   compact = false,
+  isActive = true,
 }) => {
   const [activeLayer, setActiveLayer] = useState<LayerCategory>('all');
   const [selectedPlace, setSelectedPlace] = useState<NearbyPlaceItem | null>(null);
@@ -284,6 +294,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
             centerLng={evaluation.lng}
             transitTarget={nearestTransit}
             showTransitRoute={showTransitRoute}
+            isActive={isActive}
             onRouteMetrics={setRouteMetrics}
           />
 

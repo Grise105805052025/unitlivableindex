@@ -95,6 +95,14 @@ function writeLocalSaved(items: RentalEvaluation[]): void {
 export default function App() {
   const [tabHistory, setTabHistory] = useState<AppTab[]>(['discover']);
   const activeTab: AppTab = tabHistory[tabHistory.length - 1] || 'discover';
+  const [visitedTabs, setVisitedTabs] = useState<Record<AppTab, boolean>>({
+    discover: true,
+    evaluate: false,
+    map: false,
+    saved: false,
+    compare: false,
+  });
+  const tabScrollRef = useRef<Partial<Record<AppTab, number>>>({});
   const previousTab: AppTab | null =
     tabHistory.length > 1
       ? tabHistory[tabHistory.length - 2]
@@ -163,37 +171,60 @@ export default function App() {
     hasWeights: showCustomWeights,
   };
 
-  const navigateToTab = useCallback((nextTab: AppTab, options?: { reset?: boolean }) => {
-    setTabHistory((prev) => {
-      const current = prev[prev.length - 1];
-      if (options?.reset) {
-        const nextStack: AppTab[] = nextTab === 'compare' ? ['saved', 'compare'] : [nextTab];
+  // Lazily mark visited tabs as mounted so their local UI state stays preserved across tab switches
+  useEffect(() => {
+    setVisitedTabs((prev) => (prev[activeTab] ? prev : { ...prev, [activeTab]: true }));
+  }, [activeTab]);
+
+  const restoreScrollForTab = useCallback((targetTab: AppTab, forceTop = false) => {
+    const nextY = forceTop ? 0 : tabScrollRef.current[targetTab] ?? 0;
+    window.requestAnimationFrame(() => {
+      window.scrollTo({ top: nextY, behavior: 'auto' });
+    });
+  }, []);
+
+  const navigateToTab = useCallback(
+    (nextTab: AppTab, options?: { reset?: boolean; scrollTop?: boolean }) => {
+      setTabHistory((prev) => {
+        const current = prev[prev.length - 1];
+        tabScrollRef.current[current] = window.scrollY;
+        if (options?.reset) {
+          const nextStack: AppTab[] = nextTab === 'compare' ? ['saved', 'compare'] : [nextTab];
+          try {
+            window.history.replaceState({ livableTab: nextTab }, '');
+          } catch {
+            // Ignore sandboxed history errors
+          }
+          restoreScrollForTab(nextTab, Boolean(options?.scrollTop));
+          return nextStack;
+        }
+        if (current === nextTab) {
+          if (options?.scrollTop) restoreScrollForTab(nextTab, true);
+          return prev;
+        }
         try {
-          window.history.replaceState({ livableTab: nextTab }, '');
+          window.history.pushState({ livableTab: nextTab }, '');
         } catch {
           // Ignore sandboxed history errors
         }
-        return nextStack;
-      }
-      if (current === nextTab) return prev;
-      try {
-        window.history.pushState({ livableTab: nextTab }, '');
-      } catch {
-        // Ignore sandboxed history errors
-      }
-      return [...prev.slice(-19), nextTab];
-    });
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, []);
+        restoreScrollForTab(nextTab, Boolean(options?.scrollTop));
+        return [...prev.slice(-19), nextTab];
+      });
+    },
+    [restoreScrollForTab]
+  );
 
   const handleMobileBack = useCallback(() => {
     setTabHistory((prev) => {
-      if (prev.length > 1) return prev.slice(0, -1);
-      if (prev[0] === 'compare') return ['saved'];
-      return ['discover'];
+      const current = prev[prev.length - 1];
+      tabScrollRef.current[current] = window.scrollY;
+      const nextStack: AppTab[] =
+        prev.length > 1 ? prev.slice(0, -1) : prev[0] === 'compare' ? ['saved'] : ['discover'];
+      const targetTab = nextStack[nextStack.length - 1];
+      restoreScrollForTab(targetTab, false);
+      return nextStack;
     });
-    window.scrollTo({ top: 0, behavior: 'auto' });
-  }, []);
+  }, [restoreScrollForTab]);
 
   // Push a lightweight history entry whenever a modal/bottom sheet opens so hardware/swipe Back dismisses it first
   const hadAnyOverlayRef = useRef(false);
@@ -231,16 +262,23 @@ export default function App() {
         return;
       }
       setTabHistory((prev) => {
-        if (prev.length > 1) return prev.slice(0, -1);
-        if (prev[0] === 'compare') return ['saved'];
-        if (prev[0] !== 'discover') return ['discover'];
-        return prev;
+        const current = prev[prev.length - 1];
+        tabScrollRef.current[current] = window.scrollY;
+        const nextStack: AppTab[] =
+          prev.length > 1
+            ? prev.slice(0, -1)
+            : prev[0] === 'compare'
+            ? ['saved']
+            : prev[0] !== 'discover'
+            ? ['discover']
+            : prev;
+        restoreScrollForTab(nextStack[nextStack.length - 1], false);
+        return nextStack;
       });
-      window.scrollTo({ top: 0, behavior: 'auto' });
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, []);
+  }, [restoreScrollForTab]);
 
   // Listen to global Tier 1 / Tier 2 Google Maps quota events
   useEffect(() => {
@@ -552,7 +590,7 @@ export default function App() {
         if (resp.status === 429 || data?.error?.status === 'RESOURCE_EXHAUSTED') {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
           setEvalError('Google Maps Platform daily quota reached.');
-          navigateToTab('evaluate');
+          navigateToTab('evaluate', { scrollTop: true });
           return;
         }
         if (!resp.ok || typeof data.lat !== 'number' || typeof data.lng !== 'number') {
@@ -572,11 +610,11 @@ export default function App() {
             data?.error ||
               `Could not pinpoint "${payload.buildingName}" automatically. Search the tower or street name below — rent and sqm are already pre-filled.`
           );
-          navigateToTab('evaluate');
+          navigateToTab('evaluate', { scrollTop: true });
           return;
         }
 
-        navigateToTab('evaluate');
+        navigateToTab('evaluate', { scrollTop: true });
         await runLiveEvaluation(
           {
             placeId: data.placeId,
@@ -600,7 +638,7 @@ export default function App() {
         setEvalError(
           err instanceof Error ? err.message : 'Could not locate listing on Google Maps.'
         );
-        navigateToTab('evaluate');
+        navigateToTab('evaluate', { scrollTop: true });
       } finally {
         setResolvingListingId(null);
       }
@@ -855,25 +893,30 @@ export default function App() {
           </div>
         </header>
 
-        {/* Main Responsive Content Workspace */}
+        {/* Main Responsive Content Workspace (lazy-mounted & kept alive to preserve tab state) */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-5 space-y-5">
           {/* DISCOVER LAUNCHPAD TAB */}
-          {activeTab === 'discover' && (
-            <DiscoverView
-              defaultCbdId={activeEval.targetCbdId}
-              resolvingListingId={resolvingListingId}
-              onCbdChange={(nextCbd) => {
-                setActiveEval((curr) => ({ ...curr, targetCbdId: nextCbd }));
-                persistPreferences(activePersona, customWeights, nextCbd);
-              }}
-              onScoreListing={handleScoreDiscoveredListing}
-              onJumpToManualEvaluate={() => navigateToTab('evaluate')}
-            />
+          {visitedTabs.discover && (
+            <div className={activeTab === 'discover' ? '' : 'hidden'} aria-hidden={activeTab !== 'discover'}>
+              <DiscoverView
+                defaultCbdId={activeEval.targetCbdId}
+                resolvingListingId={resolvingListingId}
+                onCbdChange={(nextCbd) => {
+                  setActiveEval((curr) => ({ ...curr, targetCbdId: nextCbd }));
+                  persistPreferences(activePersona, customWeights, nextCbd);
+                }}
+                onScoreListing={handleScoreDiscoveredListing}
+                onJumpToManualEvaluate={() => navigateToTab('evaluate', { scrollTop: true })}
+              />
+            </div>
           )}
 
           {/* EVALUATE TAB */}
-          {activeTab === 'evaluate' && (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {visitedTabs.evaluate && (
+            <div
+              className={`${activeTab === 'evaluate' ? 'grid' : 'hidden'} grid-cols-1 lg:grid-cols-12 gap-6 items-start`}
+              aria-hidden={activeTab !== 'evaluate'}
+            >
               {/* Left / Primary Evaluation Column */}
               <div className="lg:col-span-7 space-y-5">
                 {/* Search & Unit Parameters Card */}
@@ -1288,6 +1331,7 @@ export default function App() {
                 <MapExplorer
                   evaluation={activeEval}
                   compact
+                  isActive={activeTab === 'evaluate'}
                   onMapClickEvaluate={(lat, lng) => {
                     void runLiveEvaluation(
                       {
@@ -1308,8 +1352,11 @@ export default function App() {
           )}
 
           {/* FULL MAP TAB */}
-          {activeTab === 'map' && (
-            <div className="space-y-4">
+          {visitedTabs.map && (
+            <div
+              className={`${activeTab === 'map' ? 'space-y-4' : 'hidden'}`}
+              aria-hidden={activeTab !== 'map'}
+            >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h1 className="text-lg font-bold text-slate-900">{activeEval.buildingName}</h1>
@@ -1329,8 +1376,9 @@ export default function App() {
 
               <MapExplorer
                 evaluation={activeEval}
+                isActive={activeTab === 'map'}
                 onMapClickEvaluate={(lat, lng) => {
-                  navigateToTab('evaluate');
+                  navigateToTab('evaluate', { scrollTop: true });
                   void runLiveEvaluation(
                     {
                       placeId: `pin_${lat.toFixed(4)}_${lng.toFixed(4)}`,
@@ -1349,8 +1397,11 @@ export default function App() {
           )}
 
           {/* SAVED SHORTLIST TAB */}
-          {activeTab === 'saved' && (
-            <div className="space-y-5">
+          {visitedTabs.saved && (
+            <div
+              className={`${activeTab === 'saved' ? 'space-y-5' : 'hidden'}`}
+              aria-hidden={activeTab !== 'saved'}
+            >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h1 className="text-lg sm:text-xl font-bold text-slate-900">Saved Rentals & Benchmarks</h1>
@@ -1436,7 +1487,7 @@ export default function App() {
                             type="button"
                             onClick={() => {
                               setActiveEval(unit);
-                              navigateToTab('evaluate');
+                              navigateToTab('evaluate', { scrollTop: true });
                             }}
                             className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
                           >
@@ -1474,21 +1525,24 @@ export default function App() {
           )}
 
           {/* COMPARE TAB */}
-          {activeTab === 'compare' && (
-            <CompareView
-              units={comparedUnits}
-              weights={activeWeights}
-              personaLabel={activePersonaLabel}
-              onSelectUnit={(unit) => {
-                setActiveEval(unit);
-                navigateToTab('evaluate');
-              }}
-              onRemoveFromCompare={(id) =>
-                setCompareIds((prev) => prev.filter((item) => item !== id))
-              }
-              onGoToSaved={() => navigateToTab('saved', { reset: true })}
-              onShareComparison={() => setShareMode('compare')}
-            />
+          {visitedTabs.compare && (
+            <div className={activeTab === 'compare' ? '' : 'hidden'} aria-hidden={activeTab !== 'compare'}>
+              <CompareView
+                units={comparedUnits}
+                weights={activeWeights}
+                personaLabel={activePersonaLabel}
+                isActive={activeTab === 'compare'}
+                onSelectUnit={(unit) => {
+                  setActiveEval(unit);
+                  navigateToTab('evaluate', { scrollTop: true });
+                }}
+                onRemoveFromCompare={(id) =>
+                  setCompareIds((prev) => prev.filter((item) => item !== id))
+                }
+                onGoToSaved={() => navigateToTab('saved', { reset: true })}
+                onShareComparison={() => setShareMode('compare')}
+              />
+            </div>
           )}
         </main>
 
