@@ -62,7 +62,7 @@ export const PWAInstallButton: React.FC = () => {
               <ol className="space-y-2 text-sm text-slate-600 list-decimal list-inside">
                 <li>Tap the <strong>Share</strong> icon in Safari&apos;s toolbar.</li>
                 <li>Scroll down and choose <strong>Add to Home Screen</strong>.</li>
-                <li>Tap <strong>Add</strong> to launch Livable Index full-screen.</li>
+                <li>Tap <strong>Add</strong> to launch UN?T full-screen.</li>
               </ol>
             ) : (
               <ol className="space-y-2 text-sm text-slate-600 list-decimal list-inside">

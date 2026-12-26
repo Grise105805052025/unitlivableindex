@@ -109,6 +109,11 @@ export default function App() {
       : activeTab === 'compare'
       ? 'saved'
       : null;
+  const lastBackLabelRef = useRef<string>('Back');
+  if (previousTab) {
+    lastBackLabelRef.current = TAB_BACK_LABELS[previousTab];
+  }
+  const showMobileBack = previousTab !== null;
   const [quotaReached, setQuotaReached] = useState(false);
   const [resolvingListingId, setResolvingListingId] = useState<string | null>(null);
 
@@ -802,28 +807,42 @@ export default function App() {
         {/* Clean 3-Zone Top App Bar (52px–56px height) */}
         <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200">
           <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4 lg:gap-8">
-            {/* Zone 1: Mobile contextual Back button (or brand wordmark at root) & Desktop brand wordmark */}
-            {previousTab ? (
+            {/* Zone 1: Smooth crossfade between UN?T logo and mobile contextual Back button */}
+            <div className="relative h-11 min-w-[76px] flex items-center shrink-0">
+              <button
+                type="button"
+                onClick={() => navigateToTab('discover', { reset: true })}
+                aria-label="UN?T Home"
+                className={`h-7 w-[68px] inline-flex items-center justify-center overflow-hidden shrink-0 cursor-pointer rounded-md transition-[opacity,transform] duration-400 ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] ${
+                  showMobileBack
+                    ? 'opacity-0 -translate-x-1.5 pointer-events-none lg:opacity-100 lg:translate-x-0 lg:pointer-events-auto'
+                    : 'opacity-100 translate-x-0 pointer-events-auto'
+                }`}
+              >
+                <img
+                  src="/assets/aistudio/LOGO_1b0e8e4c.webp"
+                  alt="UN?T"
+                  referrerPolicy="no-referrer"
+                  className="w-[90px] h-[90px] max-w-none object-contain shrink-0 select-none"
+                />
+              </button>
+
               <button
                 type="button"
                 onClick={handleMobileBack}
-                aria-label={`Back to ${TAB_BACK_LABELS[previousTab]}`}
-                className="lg:hidden min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900 hover:text-[#0F766E] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                aria-label={`Back to ${lastBackLabelRef.current}`}
+                aria-hidden={!showMobileBack}
+                tabIndex={showMobileBack ? 0 : -1}
+                className={`lg:hidden absolute left-0 top-1/2 -translate-y-1/2 min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900 hover:text-[#0F766E] whitespace-nowrap shrink-0 cursor-pointer transition-[opacity,transform] duration-400 ease-out motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] rounded-lg ${
+                  showMobileBack
+                    ? 'opacity-100 translate-x-0 pointer-events-auto'
+                    : 'opacity-0 translate-x-1.5 pointer-events-none'
+                }`}
               >
                 <ArrowLeft className="w-5 h-5 shrink-0" aria-hidden="true" />
-                <span>{TAB_BACK_LABELS[previousTab]}</span>
+                <span>{lastBackLabelRef.current}</span>
               </button>
-            ) : null}
-
-            <button
-              type="button"
-              onClick={() => navigateToTab('discover', { reset: true })}
-              className={`${
-                previousTab ? 'hidden lg:inline-block' : 'inline-block'
-              } text-base sm:text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer`}
-            >
-              Livable Index
-            </button>
+            </div>
 
             {/* Zone 2: Desktop single-line text nav links */}
             <nav
@@ -1361,7 +1380,7 @@ export default function App() {
                 <div>
                   <h1 className="text-lg font-bold text-slate-900">{activeEval.buildingName}</h1>
                   <p className="text-xs text-slate-500">
-                    {activeEval.address} · Livable Index{' '}
+                    {activeEval.address} · UN?T Score{' '}
                     <strong className="font-mono text-slate-900">{scorecard.livableIndex}/100</strong>
                   </p>
                 </div>

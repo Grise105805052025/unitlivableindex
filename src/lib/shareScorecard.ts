@@ -68,11 +68,11 @@ export function slugifyFilename(raw: string): string {
 }
 
 export function buildSingleUnitShareFilename(unit: RentalEvaluation): string {
-  return `livable-index-${slugifyFilename(unit.buildingName)}.png`;
+  return `unit-scorecard-${slugifyFilename(unit.buildingName)}.png`;
 }
 
 export function buildComparisonShareFilename(count: number): string {
-  return `livable-index-comparison-${Math.max(2, count)}-units.png`;
+  return `unit-comparison-${Math.max(2, count)}-units.png`;
 }
 
 /**
@@ -107,7 +107,7 @@ export function formatSingleUnitShareText(
   ];
 
   const lines: string[] = [
-    `LIVABLE INDEX: ${scorecard.livableIndex}/100 (${scorecard.tier})`,
+    `UN?T SCORE: ${scorecard.livableIndex}/100 (${scorecard.tier})`,
     `${unit.buildingName} — ${unit.barangay}`,
     `Persona: ${options.personaLabel} | Confidence: ${scorecard.confidence} (${scorecard.availablePillarCount}/5 pillars)`,
     '',
@@ -141,7 +141,7 @@ export function formatSingleUnitShareText(
     lines.push('', `Listing (${portalName}): ${unit.sourceListingUrl}`);
   }
 
-  lines.push('', `Generated with Livable Index · ${dateStr}`);
+  lines.push('', `Generated with UN?T · ${dateStr}`);
   return lines.join('\n');
 }
 
@@ -159,7 +159,7 @@ export function formatComparisonShareText(
   const topScore = ranked[0]?.scorecard.livableIndex ?? 0;
 
   const lines: string[] = [
-    `LIVABLE INDEX COMPARISON (${ranked.length} Units · ${options.personaLabel})`,
+    `UN?T COMPARISON (${ranked.length} Units · ${options.personaLabel})`,
     '',
   ];
 
@@ -203,7 +203,7 @@ export function formatComparisonShareText(
     lines.push('');
   });
 
-  lines.push(`Generated with Livable Index · ${dateStr}`);
+  lines.push(`Generated with UN?T · ${dateStr}`);
   return lines.join('\n').trim();
 }
 
@@ -302,10 +302,27 @@ async function canvasToPngResult(canvas: HTMLCanvasElement): Promise<RenderedPng
   return { dataUrl, blob, width: canvas.width, height: canvas.height };
 }
 
+const BRAND_LOGO_URL = '/assets/aistudio/LOGO_1b0e8e4c.webp';
+let cachedBrandLogoPromise: Promise<HTMLImageElement | null> | null = null;
+
+function loadBrandLogo(): Promise<HTMLImageElement | null> {
+  if (typeof Image === 'undefined') return Promise.resolve(null);
+  if (!cachedBrandLogoPromise) {
+    cachedBrandLogoPromise = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = BRAND_LOGO_URL;
+    });
+  }
+  return cachedBrandLogoPromise;
+}
+
 export async function renderSingleUnitPng(
   entry: ShareUnitEntry,
   options: ShareFormatOptions
 ): Promise<RenderedPngResult> {
+  const brandLogo = await loadBrandLogo();
   const { unit, scorecard } = entry;
   const cbd = getCbdById(unit.targetCbdId);
   const cleanNote = options.includeNotes ? sanitizeNoteForShare(unit.notes) : '';
@@ -344,12 +361,16 @@ export async function renderSingleUnitPng(
   const innerRight = cardX + cardW - 44;
   const innerW = innerRight - innerX;
 
-  // Top Header Row: Brand wordmark + Persona
+  // Top Header Row: Brand logo + Persona
   let y = cardY + 52;
-  ctx.fillStyle = '#0F172A';
-  ctx.font = `800 22px ${SANS_FONT}`;
-  ctx.textAlign = 'left';
-  ctx.fillText('Livable Index', innerX, y);
+  if (brandLogo) {
+    ctx.drawImage(brandLogo, 144, 395, 735, 234, innerX, y - 24, 96, 30);
+  } else {
+    ctx.fillStyle = '#0F172A';
+    ctx.font = `800 22px ${SANS_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText('UN?T', innerX, y);
+  }
 
   ctx.fillStyle = '#475569';
   ctx.font = `600 16px ${SANS_FONT}`;
@@ -562,7 +583,7 @@ export async function renderSingleUnitPng(
   ctx.fillStyle = '#64748B';
   ctx.font = `500 13px ${SANS_FONT}`;
   ctx.fillText(
-    `Generated with Livable Index · Metro Manila Rental Scorecard · ${formatDateShort(options.generatedDate || new Date())}`,
+    `Generated with UN?T · Metro Manila Rental Scorecard · ${formatDateShort(options.generatedDate || new Date())}`,
     innerX,
     footerY
   );
@@ -583,6 +604,7 @@ export async function renderComparisonPng(
   entries: ShareUnitEntry[],
   options: ShareFormatOptions
 ): Promise<RenderedPngResult> {
+  const brandLogo = await loadBrandLogo();
   const ranked = [...entries]
     .sort((a, b) => b.scorecard.livableIndex - a.scorecard.livableIndex)
     .slice(0, 3);
@@ -626,10 +648,18 @@ export async function renderComparisonPng(
 
   // Header
   let y = cardY + 50;
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#0F172A';
-  ctx.font = `800 22px ${SANS_FONT}`;
-  ctx.fillText('Livable Index · Side-by-Side Comparison', innerX, y);
+  if (brandLogo) {
+    ctx.drawImage(brandLogo, 144, 395, 735, 234, innerX, y - 24, 96, 30);
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#475569';
+    ctx.font = `600 17px ${SANS_FONT}`;
+    ctx.fillText('·  Side-by-Side Comparison', innerX + 106, y - 2);
+  } else {
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#0F172A';
+    ctx.font = `800 22px ${SANS_FONT}`;
+    ctx.fillText('UN?T · Side-by-Side Comparison', innerX, y);
+  }
 
   ctx.textAlign = 'right';
   ctx.fillStyle = '#475569';
@@ -806,7 +836,7 @@ export async function renderComparisonPng(
   ctx.fillStyle = '#64748B';
   ctx.font = `500 13px ${SANS_FONT}`;
   ctx.fillText(
-    'Generated with Livable Index · Metro Manila Rental Comparison · Shaded cells indicate pillar leaders',
+    'Generated with UN?T · Metro Manila Rental Comparison · Shaded cells indicate pillar leaders',
     innerX,
     footerY
   );

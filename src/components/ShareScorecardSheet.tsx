@@ -136,8 +136,8 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
       const file = new File([pngResult.blob], filename, { type: 'image/png' });
       const title =
         mode === 'compare'
-          ? `Livable Index Comparison (${entries.length} Units)`
-          : `${entries[0]?.unit.buildingName || 'Rental'} — Livable Index`;
+          ? `UN?T Comparison (${entries.length} Units)`
+          : `${entries[0]?.unit.buildingName || 'Rental'} — UN?T Score`;
       await navigator.share({
         title,
         text: formattedText,
@@ -263,7 +263,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
           )}
 
           <p className="text-[11px] text-slate-500">
-            Includes computed Livable Index scores and field overrides. Raw reviewer quotes and personal contact numbers are excluded.
+            Includes computed UN?T scores and field overrides. Raw reviewer quotes and personal contact numbers are excluded.
           </p>
         </div>
 

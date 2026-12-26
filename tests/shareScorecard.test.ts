@@ -45,7 +45,7 @@ describe('One-Tap Shareable Scorecard Summary (src/lib/shareScorecard.ts)', () =
       }
     );
 
-    assert.ok(text.includes(`LIVABLE INDEX: ${scorecard.livableIndex}/100 (${scorecard.tier})`));
+    assert.ok(text.includes(`UN?T SCORE: ${scorecard.livableIndex}/100 (${scorecard.tier})`));
     assert.ok(text.includes(unit.buildingName));
     assert.match(text, /Persona: Balanced/);
     assert.match(text, /5-Pillar Breakdown:/);
@@ -55,7 +55,7 @@ describe('One-Tap Shareable Scorecard Summary (src/lib/shareScorecard.ts)', () =
     // Personal notes excluded by default
     assert.doesNotMatch(text, /Personal Note:/);
     assert.doesNotMatch(text, /Agent Maria/);
-    assert.match(text, /Generated with Livable Index · Jun 15, 2026/);
+    assert.match(text, /Generated with UN\?T · Jun 15, 2026/);
   });
 
   it('includes PII-redacted personal notes when opted in, truncates overly long notes, and never leaks raw Google reviews', () => {
@@ -181,7 +181,7 @@ describe('One-Tap Shareable Scorecard Summary (src/lib/shareScorecard.ts)', () =
       generatedDate: FIXED_DATE,
     });
 
-    assert.match(textNoNotes, /LIVABLE INDEX COMPARISON \(3 Units · Balanced\)/);
+    assert.match(textNoNotes, /UN\?T COMPARISON \(3 Units · Balanced\)/);
     assert.match(textNoNotes, /1\. Prime Residences A .*★ Top Pick/);
     assert.match(textNoNotes, /2\. Prime Residences B .*★ Top Pick/);
     assert.match(textNoNotes, /3\. Budget Tower /);
@@ -211,8 +211,8 @@ describe('One-Tap Shareable Scorecard Summary (src/lib/shareScorecard.ts)', () =
     assert.equal(slugifyFilename('   '), 'rental');
 
     const unit = makeTestUnit({ buildingName: 'One Serendra East Tower' });
-    assert.equal(buildSingleUnitShareFilename(unit), 'livable-index-one-serendra-east-tower.png');
-    assert.equal(buildComparisonShareFilename(3), 'livable-index-comparison-3-units.png');
-    assert.equal(buildComparisonShareFilename(1), 'livable-index-comparison-2-units.png');
+    assert.equal(buildSingleUnitShareFilename(unit), 'unit-scorecard-one-serendra-east-tower.png');
+    assert.equal(buildComparisonShareFilename(3), 'unit-comparison-3-units.png');
+    assert.equal(buildComparisonShareFilename(1), 'unit-comparison-2-units.png');
   });
 });

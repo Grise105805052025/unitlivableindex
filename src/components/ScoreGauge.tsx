@@ -103,7 +103,7 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
 
       {!compact && (
         <div className="space-y-1 min-w-0">
-          <div className="text-xs font-medium text-slate-500">Livable Index Rating</div>
+          <div className="text-xs font-medium text-slate-500">UN?T Score</div>
           <div className={`text-xl font-bold tracking-tight ${colors.text}`}>{tier}</div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
             <span>Data Confidence: <strong className="font-semibold text-slate-800">{confidence}</strong></span>

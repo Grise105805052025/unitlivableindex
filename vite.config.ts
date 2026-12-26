@@ -12,11 +12,17 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
-        includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png', 'pwa-maskable-512x512.png'],
+        includeAssets: [
+          'assets/aistudio/LOGO_1b0e8e4c.webp',
+          'apple-touch-icon.png',
+          'pwa-192x192.png',
+          'pwa-512x512.png',
+          'pwa-maskable-512x512.png',
+        ],
         manifest: {
           id: '/',
-          name: 'Livable Index — Metro Manila Rental Evaluator',
-          short_name: 'LivableIdx',
+          name: 'UN?T — Metro Manila Rental Evaluator',
+          short_name: 'UN?T',
           description: 'Transparent 0–100 rental evaluation app for Metro Manila with live Maps walkability, commute traffic tax, hazard checks, and building sentiment.',
           theme_color: '#0F766E',
           background_color: '#F8FAFC',

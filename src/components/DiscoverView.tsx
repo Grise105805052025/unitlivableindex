@@ -247,7 +247,7 @@ export function DiscoverView({
               Find &amp; Score Metro Manila Rentals
             </h1>
             <p className="text-xs sm:text-sm text-slate-600">
-              Search live public listings across Rent.ph, DotProperty, Lamudi, Rentpad &amp; Carousell—or paste a Facebook Marketplace post—then audit any unit with a 0–100 Livable Index.
+              Search live public listings across Rent.ph, DotProperty, Lamudi, Rentpad &amp; Carousell—or paste a Facebook Marketplace post—then audit any unit with a 0–100 UN?T Score.
             </p>
           </div>
           <div className="text-left sm:text-right shrink-0">
