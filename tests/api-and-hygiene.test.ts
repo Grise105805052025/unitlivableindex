@@ -1,0 +1,219 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'fs';
+import path from 'path';
+
+const BASE_URL = process.env.TEST_BASE_URL || 'http://localhost:3000';
+
+describe('Backend API Integration & Security Hygiene Tests', () => {
+  it('GET /api/market/barangay-median returns zero-API-cost median info', async () => {
+    const resp = await fetch(`${BASE_URL}/api/market/barangay-median?location=BGC,%20Taguig&cbd=bgc`);
+    assert.equal(resp.status, 200);
+    const data = (await resp.json()) as {
+      medianPhpPerSqm: number;
+      confidence: string;
+      windowDays: number;
+    };
+    assert.ok(data.medianPhpPerSqm >= 400 && data.medianPhpPerSqm <= 2500);
+    assert.ok(['verified', 'preliminary', 'baseline'].includes(data.confidence));
+    assert.equal(data.windowDays, 30);
+  });
+
+  it('POST /api/listings/parse-paste validates input length and redacts PII', async () => {
+    const badResp = await fetch(`${BASE_URL}/api/listings/parse-paste`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rawText: 'hi' }),
+    });
+    assert.equal(badResp.status, 400);
+
+    const okResp = await fetch(`${BASE_URL}/api/listings/parse-paste`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        rawText: 'For rent 1BR at Avida Towers Turf BGC 28k/mo 32 sqm call 0917-123-4567',
+        targetCbdId: 'bgc',
+      }),
+    });
+    assert.equal(okResp.status, 200);
+    const data = (await okResp.json()) as {
+      parsed: { monthlyRentPhp: number; floorAreaSqm: number; piiRemovedCount: number };
+      barangayMedian: { medianPhpPerSqm: number };
+    };
+    assert.equal(data.parsed.monthlyRentPhp, 28000);
+    assert.equal(data.parsed.floorAreaSqm, 32);
+    assert.ok(data.parsed.piiRemovedCount >= 1);
+    assert.ok(data.barangayMedian.medianPhpPerSqm > 0);
+  });
+
+  it('POST /api/listings/discover validates empty location and returns live PH portal listings', async () => {
+    const badResp = await fetch(`${BASE_URL}/api/listings/discover`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ location: '' }),
+    });
+    assert.equal(badResp.status, 400);
+
+    const okResp = await fetch(`${BASE_URL}/api/listings/discover`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        location: 'Salcedo Village, Makati',
+        maxBudgetPhp: 45000,
+        unitType: 'any',
+        portals: ['rent_ph', 'dotproperty'],
+        targetCbdId: 'ayala',
+      }),
+    });
+    assert.equal(okResp.status, 200);
+    const data = (await okResp.json()) as {
+      listings: Array<{ buildingName: string; monthlyRentPhp: number | null; sources: Array<{ url: string | null }> }>;
+      barangayMedian: { medianPhpPerSqm: number };
+    };
+    assert.ok(Array.isArray(data.listings));
+    assert.ok(data.listings.length > 0, 'Expected live rental listings from Rent.ph/DotProperty');
+    assert.ok(data.listings[0].sources[0]?.url?.startsWith('https://'));
+    assert.ok(data.barangayMedian.medianPhpPerSqm > 0);
+  });
+
+  it('POST /api/maps/resolve-listing validates inputs and resolves a real Metro Manila condo', async () => {
+    const badResp = await fetch(`${BASE_URL}/api/maps/resolve-listing`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ buildingName: '', barangay: '', city: '' }),
+    });
+    assert.equal(badResp.status, 400);
+
+    const okResp = await fetch(`${BASE_URL}/api/maps/resolve-listing`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        buildingName: 'Avida Towers Centera',
+        barangay: 'Highway Hills',
+        city: 'Mandaluyong',
+      }),
+    });
+    // Either 200 (resolved) or 429 (if demo Maps quota exhausted) is a valid handled response
+    assert.ok([200, 429].includes(okResp.status), `Unexpected status ${okResp.status}`);
+    if (okResp.status === 200) {
+      const data = (await okResp.json()) as { placeId: string; lat: number; lng: number };
+      assert.ok(data.placeId.length > 5);
+      assert.ok(data.lat > 14.3 && data.lat < 14.9);
+      assert.ok(data.lng > 120.8 && data.lng < 121.3);
+    }
+  });
+
+  it('POST /api/maps/evaluate-location rejects invalid coordinates cleanly', async () => {
+    const badResp = await fetch(`${BASE_URL}/api/maps/evaluate-location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat: 'invalid', lng: null }),
+    });
+    assert.equal(badResp.status, 400);
+  });
+
+  it('POST /api/intelligence/hazards-and-sentiment validates required fields and responds cleanly', async () => {
+    const badResp = await fetch(`${BASE_URL}/api/intelligence/hazards-and-sentiment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    assert.equal(badResp.status, 400);
+
+    const okResp = await fetch(`${BASE_URL}/api/intelligence/hazards-and-sentiment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        buildingName: 'Avida Towers Centera',
+        address: 'EDSA cor Reliance St, Mandaluyong',
+        barangay: 'Highway Hills, Mandaluyong',
+        lat: 14.5764,
+        lng: 121.0507,
+        sampleReviews: [
+          {
+            author: 'Tester',
+            rating: 4,
+            relativeTime: '1 month ago',
+            publishedWithin12Months: true,
+            text: 'Walkable to MRT Boni and clean lobby.',
+            redFlagsMatched: [],
+            greenFlagsMatched: ['Clean & well-maintained'],
+          },
+        ],
+      }),
+    });
+    assert.equal(okResp.status, 200);
+    const data = (await okResp.json()) as { floodRiskTier: string; faultProximityTier: string };
+    assert.ok(['low', 'medium', 'high', 'unknown'].includes(data.floodRiskTier));
+    assert.ok(['gt_1km', '200m_to_1km', 'lt_200m', 'unknown'].includes(data.faultProximityTier));
+  });
+
+  it('POST /api/listings/record-observation validates inputs and updates anonymized barangay median', async () => {
+    const badResp = await fetch(`${BASE_URL}/api/listings/record-observation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ buildingName: '', monthlyRentPhp: -500, floorAreaSqm: 0 }),
+    });
+    assert.equal(badResp.status, 400);
+
+    const okResp = await fetch(`${BASE_URL}/api/listings/record-observation`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        buildingName: 'Test Observation Residences',
+        barangay: 'Highway Hills, Mandaluyong',
+        city: 'Mandaluyong',
+        monthlyRentPhp: 23000,
+        floorAreaSqm: 30,
+        unitType: '1BR',
+        portal: 'facebook',
+        targetCbdId: 'ortigas',
+      }),
+    });
+    assert.equal(okResp.status, 200);
+    const data = (await okResp.json()) as {
+      ok: boolean;
+      barangayMedian: { medianPhpPerSqm: number; windowDays: number };
+    };
+    assert.equal(data.ok, true);
+    assert.ok(data.barangayMedian.medianPhpPerSqm > 0);
+    assert.equal(data.barangayMedian.windowDays, 30);
+  });
+
+  it('verifies .gitignore, firestore.rules ownership guards, share hygiene, and zero GEMINI_API_KEY leaks in dist/', () => {
+    const root = process.cwd();
+    const gitignore = fs.readFileSync(path.join(root, '.gitignore'), 'utf-8');
+    for (const pattern of ['.env', '.cache/', '.gmp_cache/', 'dev-dist/', '*.pem', '*.key']) {
+      assert.ok(gitignore.includes(pattern), `.gitignore missing ${pattern}`);
+    }
+
+    const rules = fs.readFileSync(path.join(root, 'firestore.rules'), 'utf-8');
+    assert.ok(rules.includes('request.auth != null'), 'firestore.rules must require authentication');
+    assert.ok(rules.includes('ownerId'), 'firestore.rules must enforce ownerId isolation');
+
+    // Verify Share Scorecard modules avoid blocked iframe popups and never export raw Google Reviews
+    const shareLib = fs.readFileSync(path.join(root, 'src', 'lib', 'shareScorecard.ts'), 'utf-8');
+    const shareSheet = fs.readFileSync(
+      path.join(root, 'src', 'components', 'ShareScorecardSheet.tsx'),
+      'utf-8'
+    );
+    for (const src of [shareLib, shareSheet]) {
+      assert.ok(!src.includes('window.alert('), 'Must not call window.alert');
+      assert.ok(!src.includes('window.open('), 'Must not call window.open');
+      assert.ok(!src.includes('sampleReviews'), 'Share export must never read or export raw sampleReviews');
+    }
+
+    const distAssets = path.join(root, 'dist', 'assets');
+    if (fs.existsSync(distAssets)) {
+      const files = fs.readdirSync(distAssets).filter((f) => f.endsWith('.js'));
+      const secret = process.env.GEMINI_API_KEY;
+      for (const f of files) {
+        const content = fs.readFileSync(path.join(distAssets, f), 'utf-8');
+        assert.ok(!content.includes('GEMINI_API_KEY'), `Client bundle ${f} references GEMINI_API_KEY`);
+        if (secret && secret.length > 10) {
+          assert.ok(!content.includes(secret), `Client bundle ${f} leaked GEMINI_API_KEY value!`);
+        }
+      }
+    }
+  });
+});

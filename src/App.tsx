@@ -15,6 +15,7 @@ import {
   Map as MapIcon,
   RefreshCw,
   Search,
+  Share2,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
@@ -53,6 +54,7 @@ import { CustomWeightsSheet } from './components/CustomWeightsSheet';
 import { MapExplorer } from './components/MapExplorer';
 import { CompareView } from './components/CompareView';
 import { DiscoverView } from './components/DiscoverView';
+import { ShareScorecardSheet } from './components/ShareScorecardSheet';
 import type { ListingHandoffPayload } from './components/PasteListingSheet';
 import { PORTAL_LABELS, type ListingPortal } from './lib/listings';
 
@@ -125,6 +127,7 @@ export default function App() {
   const [intelWarning, setIntelWarning] = useState<{ message: string; code?: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [detailPillar, setDetailPillar] = useState<'S1' | 'S2' | 'S3' | 'S4' | 'S5' | null>(null);
+  const [shareMode, setShareMode] = useState<'single' | 'compare' | null>(null);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -1019,27 +1022,38 @@ export default function App() {
                         </h2>
                         <div className="text-xs text-slate-500 truncate mt-0.5">{activeEval.address}</div>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => void handleSaveCurrent()}
-                        className={`min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                          isCurrentSaved
-                            ? 'bg-teal-50 text-[#0F766E] border border-teal-200 hover:bg-teal-100'
-                            : 'bg-[#0F766E] text-white hover:bg-[#115E59]'
-                        }`}
-                      >
-                        {isCurrentSaved ? (
-                          <>
-                            <BookmarkCheck className="w-4 h-4" aria-hidden="true" />
-                            <span>Saved</span>
-                          </>
-                        ) : (
-                          <>
-                            <Bookmark className="w-4 h-4" aria-hidden="true" />
-                            <span>Save Unit</span>
-                          </>
-                        )}
-                      </button>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setShareMode('single')}
+                          aria-label="Share scorecard summary"
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 transition-colors"
+                        >
+                          <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>Share</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveCurrent()}
+                          className={`min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                            isCurrentSaved
+                              ? 'bg-teal-50 text-[#0F766E] border border-teal-200 hover:bg-teal-100'
+                              : 'bg-[#0F766E] text-white hover:bg-[#115E59]'
+                          }`}
+                        >
+                          {isCurrentSaved ? (
+                            <>
+                              <BookmarkCheck className="w-4 h-4" aria-hidden="true" />
+                              <span>Saved</span>
+                            </>
+                          ) : (
+                            <>
+                              <Bookmark className="w-4 h-4" aria-hidden="true" />
+                              <span>Save Unit</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     </div>
 
                     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
@@ -1353,6 +1367,7 @@ export default function App() {
                 setCompareIds((prev) => prev.filter((item) => item !== id))
               }
               onGoToSaved={() => setActiveTab('saved')}
+              onShareComparison={() => setShareMode('compare')}
             />
           )}
         </main>
@@ -1420,6 +1435,24 @@ export default function App() {
               showToast('Custom weights applied');
             }}
             onClose={() => setShowCustomWeights(false)}
+          />
+        )}
+
+        {/* One-Tap Shareable Scorecard Summary Sheet */}
+        {shareMode && (
+          <ShareScorecardSheet
+            mode={shareMode}
+            entries={
+              shareMode === 'compare'
+                ? comparedUnits.map((unit) => ({
+                    unit,
+                    scorecard: computeLivableScorecard(unit, activeWeights),
+                  }))
+                : [{ unit: activeEval, scorecard }]
+            }
+            personaLabel={activePersonaLabel}
+            onClose={() => setShareMode(null)}
+            onToast={showToast}
           />
         )}
 

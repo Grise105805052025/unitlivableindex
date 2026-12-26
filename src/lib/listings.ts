@@ -378,7 +378,7 @@ export function parsePastedListingDeterministically(rawText: string): ParsedPast
   // Extract building / condo name heuristically
   let buildingName = '';
   const condoPattern = cleaned.match(
-    /\b([A-Z][A-Za-z0-9&'.-]*(?:\s+[A-Z][A-Za-z0-9&'.-]*){0,4}\s+(?:Tower|Towers|Residences|Residence|Condo|Condominium|Place|Heights|Suites|Park|Terraces|Gardens|Lofts|Court|Plaza|Mansion|Point|Square|Center|Centre|One|Two|North|South|East|West))\b/
+    /\b([A-Z][A-Za-z0-9&'.-]*(?:\s+[A-Z][A-Za-z0-9&'.-]*){0,4}\s+(?:Tower|Towers|Residences|Residence|Condo|Condominium|Place|Heights|Suites|Park|Terraces|Gardens|Lofts|Court|Plaza|Mansion|Point|Square|Center|Centre|One|Two|North|South|East|West)(?:\s+(?!(?:Makati|Taguig|BGC|Mandaluyong|Pasig|Ortigas|Manila|Pasay|Alabang|Quezon|San|Las|Paranaque|Parañaque|Muntinlupa|Marikina|PHP|Php|For|Near|Unit|Studio|Bare|Semi|Fully|With|Contact|Call|Inquire)\b)[A-Z][A-Za-z0-9&'.-]*){0,2})\b/
   );
   if (condoPattern) {
     buildingName = condoPattern[1].trim();

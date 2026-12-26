@@ -1272,23 +1272,36 @@ app.post('/api/listings/record-observation', (req, res) => {
 
   const cleanBuilding = String(buildingName || '').trim().slice(0, 120);
   const cleanBarangay = String(barangay || '').trim().slice(0, 120);
-  const rent = typeof monthlyRentPhp === 'number' && !Number.isNaN(monthlyRentPhp) ? Math.round(monthlyRentPhp) : null;
-  const sqm = typeof floorAreaSqm === 'number' && !Number.isNaN(floorAreaSqm) ? Math.round(floorAreaSqm) : null;
+  const rent = typeof monthlyRentPhp === 'number' && Number.isFinite(monthlyRentPhp) ? Math.round(monthlyRentPhp) : null;
+  const sqm = typeof floorAreaSqm === 'number' && Number.isFinite(floorAreaSqm) ? Math.round(floorAreaSqm) : null;
 
-  if (cleanBuilding && rent && sqm) {
-    const dedupeKey = computeDedupeKey(cleanBuilding, unitType, sqm, cleanBarangay);
-    recordSinglePasteObservation({
-      dedupeKey,
-      barangay: cleanBarangay || 'Metro Manila',
-      buildingName: cleanBuilding,
-      unitType,
-      monthlyRentPhp: rent,
-      floorAreaSqm: sqm,
+  if (
+    cleanBuilding.length < 2 ||
+    rent === null ||
+    rent < 1000 ||
+    rent > 2000000 ||
+    sqm === null ||
+    sqm < 6 ||
+    sqm > 2000
+  ) {
+    res.status(400).json({
+      error: 'Valid buildingName, monthlyRentPhp (>= 1000), and floorAreaSqm (>= 6) are required.',
     });
+    return;
   }
 
+  const dedupeKey = computeDedupeKey(cleanBuilding, unitType, sqm, cleanBarangay);
+  recordSinglePasteObservation({
+    dedupeKey,
+    barangay: cleanBarangay || 'Metro Manila',
+    buildingName: cleanBuilding,
+    unitType,
+    monthlyRentPhp: rent,
+    floorAreaSqm: sqm,
+  });
+
   const barangayMedian = computeBarangayMedian(cleanBarangay || cleanBuilding, targetCbdId);
-  res.json({ barangayMedian });
+  res.json({ ok: true, barangayMedian });
 });
 
 // On-demand Google Places Text Search (New) to geocode a selected listing into a real Place ID + lat/lng
@@ -1303,21 +1316,21 @@ app.post('/api/maps/resolve-listing', async (req, res) => {
       return;
     }
 
-    const { buildingName = '', barangay = '', city = 'Metro Manila' } = req.body as {
+    const { buildingName = '', barangay = '', city = '' } = req.body as {
       buildingName?: string;
       barangay?: string;
       city?: string;
     };
-    const textQuery = [buildingName, barangay, city, 'Philippines']
+    const userParts = [buildingName, barangay, city]
       .map((s) => String(s || '').trim())
-      .filter(Boolean)
-      .join(', ')
-      .slice(0, 180);
+      .filter(Boolean);
 
-    if (textQuery.length < 3) {
+    if (userParts.join(', ').length < 3) {
       res.status(400).json({ error: 'A building name or area is required to locate the unit.' });
       return;
     }
+
+    const textQuery = [...userParts, 'Philippines'].join(', ').slice(0, 180);
 
     const resp = await fetch('https://places.googleapis.com/v1/places:searchText', {
       method: 'POST',
