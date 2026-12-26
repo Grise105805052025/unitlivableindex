@@ -1,0 +1,447 @@
+import { estimateAreaMedianRate } from './benchmarks';
+import type { CbdId } from './scoring';
+
+export type ListingPortal =
+  | 'rent_ph'
+  | 'dotproperty'
+  | 'lamudi'
+  | 'rentpad'
+  | 'carousell'
+  | 'facebook_paste'
+  | 'other';
+
+export type UnitType =
+  | 'studio'
+  | '1br'
+  | '2br'
+  | '3br_plus'
+  | 'bedspace'
+  | 'house'
+  | 'unknown';
+
+export type FurnishingType = 'bare' | 'semi_furnished' | 'fully_furnished' | 'unknown';
+
+export interface ListingSourceLink {
+  portal: ListingPortal;
+  label: string;
+  url: string | null;
+  snippet?: string;
+}
+
+export interface DiscoveredListing {
+  id: string;
+  dedupeKey: string;
+  title: string;
+  buildingName: string;
+  barangay: string;
+  city: string;
+  monthlyRentPhp: number | null;
+  previousRentPhp: number | null;
+  priceChangedAt: string | null;
+  floorAreaSqm: number | null;
+  unitType: UnitType;
+  furnishing: FurnishingType;
+  sources: ListingSourceLink[];
+  highlights: string[];
+  observedAt: string;
+  expiresAt: string;
+}
+
+export interface BarangayMedianInfo {
+  barangayKey: string;
+  displayArea: string;
+  medianPhpPerSqm: number;
+  p25PhpPerSqm: number | null;
+  p75PhpPerSqm: number | null;
+  sampleSize: number;
+  confidence: 'verified' | 'preliminary' | 'baseline';
+  updatedAt: string;
+  windowDays: number;
+}
+
+export interface DiscoverListingsResponse {
+  queryLocation: string;
+  listings: DiscoveredListing[];
+  barangayMedian: BarangayMedianInfo;
+  cached: boolean;
+  cachedAt: string;
+  expiresAt: string;
+  isSoftStale: boolean;
+  sourcesQueried: ListingPortal[];
+  warning?: string;
+}
+
+export interface ParsedPasteListing {
+  title: string;
+  buildingName: string;
+  barangay: string;
+  city: string;
+  monthlyRentPhp: number | null;
+  floorAreaSqm: number | null;
+  unitType: UnitType;
+  furnishing: FurnishingType;
+  highlights: string[];
+  sourceUrl: string | null;
+  sourcePortal: ListingPortal;
+  piiRemovedCount: number;
+}
+
+export interface S1Preview {
+  pricePerSqm: number;
+  areaMedian: number;
+  ratio: number;
+  pctDiff: number;
+  estimatedS1Score: number;
+  verdict: 'Great Value' | 'Fair Value' | 'Above Median' | 'Overpriced';
+}
+
+export const PORTAL_LABELS: Record<ListingPortal, string> = {
+  rent_ph: 'Rent.ph',
+  dotproperty: 'DotProperty',
+  lamudi: 'Lamudi',
+  rentpad: 'Rentpad',
+  carousell: 'Carousell',
+  facebook_paste: 'Facebook / Paste',
+  other: 'PH Portal',
+};
+
+export const UNIT_TYPE_LABELS: Record<UnitType, string> = {
+  studio: 'Studio',
+  '1br': '1BR',
+  '2br': '2BR',
+  '3br_plus': '3BR+',
+  bedspace: 'Bedspace',
+  house: 'House',
+  unknown: 'Unit',
+};
+
+export const FURNISHING_LABELS: Record<FurnishingType, string> = {
+  bare: 'Bare',
+  semi_furnished: 'Semi-Furnished',
+  fully_furnished: 'Fully Furnished',
+  unknown: '',
+};
+
+/**
+ * Strip personal contact info (Philippine mobile numbers, landlines, email addresses,
+ * and direct broker handles) to comply with PH Data Privacy Act of 2012 (RA 10173).
+ */
+export function stripPii(raw: string): { cleaned: string; removedCount: number } {
+  let removedCount = 0;
+  let text = raw || '';
+
+  const patterns: RegExp[] = [
+    // Emails
+    /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi,
+    // Philippine mobile numbers (+63 9xx, 09xx, 639xx with dashes/spaces)
+    /(?:\+?63[\s.-]?|0)9\d{2}[\s.-]?\d{3}[\s.-]?\d{4}\b/g,
+    // Metro Manila landlines ((02) 8xxx-xxxx)
+    /\(?02\)?[\s.-]?\d{4}[\s.-]?\d{4}\b/g,
+    // Explicit contact lines ("Contact/Call/Text/Viber/PM: <name/number>")
+    /\b(?:viber|whatsapp|telegram|call\/text|contact|inquire|dm|pm)\s*(?:me|us|at|:)?\s*[:#-]?\s*[+\d\s()./-]{7,}/gi,
+  ];
+
+  for (const regex of patterns) {
+    text = text.replace(regex, () => {
+      removedCount += 1;
+      return '';
+    });
+  }
+
+  return {
+    cleaned: text.replace(/\s{2,}/g, ' ').trim(),
+    removedCount,
+  };
+}
+
+export function normalizeBarangayKey(raw: string): string {
+  return (raw || 'metro_manila')
+    .toLowerCase()
+    .replace(/\b(brgy\.?|barangay|city|metro manila|philippines|ncr)\b/g, '')
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .slice(0, 64) || 'metro_manila';
+}
+
+export function computeDedupeKey(
+  buildingName: string,
+  unitType: UnitType,
+  floorAreaSqm: number | null,
+  barangay: string
+): string {
+  const bldgToken = (buildingName || barangay || 'unit')
+    .toLowerCase()
+    .replace(/\b(condo|condominium|residences|tower|towers|the|for rent|unit)\b/g, '')
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 28);
+  const areaBucket =
+    floorAreaSqm && floorAreaSqm > 0 ? String(Math.round(floorAreaSqm / 3) * 3) : 'na';
+  return `${bldgToken || 'listing'}_${unitType}_${areaBucket}`;
+}
+
+export function detectPortalFromUrl(url: string | null | undefined): ListingPortal {
+  if (!url) return 'other';
+  const lower = url.toLowerCase();
+  if (lower.includes('dotproperty.com.ph')) return 'dotproperty';
+  if (lower.includes('lamudi.com.ph')) return 'lamudi';
+  if (lower.includes('rentpad.com.ph')) return 'rentpad';
+  if (lower.includes('rent.ph')) return 'rent_ph';
+  if (lower.includes('carousell.ph')) return 'carousell';
+  if (lower.includes('facebook.com') || lower.includes('fb.com') || lower.includes('fb.me')) {
+    return 'facebook_paste';
+  }
+  return 'other';
+}
+
+export function isSafeHttpUrl(url: string | null | undefined): url is string {
+  if (!url) return false;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+export function computeS1Preview(
+  monthlyRentPhp: number | null,
+  floorAreaSqm: number | null,
+  areaMedianPhpPerSqm: number
+): S1Preview | null {
+  if (!monthlyRentPhp || !floorAreaSqm || monthlyRentPhp <= 0 || floorAreaSqm <= 0 || areaMedianPhpPerSqm <= 0) {
+    return null;
+  }
+  const pricePerSqm = Math.round(monthlyRentPhp / floorAreaSqm);
+  const ratio = pricePerSqm / areaMedianPhpPerSqm;
+  const pctDiff = Math.round((ratio - 1) * 100);
+
+  let estimatedS1Score: number;
+  if (ratio <= 0.7) {
+    estimatedS1Score = 100;
+  } else if (ratio >= 1.3) {
+    estimatedS1Score = 0;
+  } else {
+    estimatedS1Score = Math.round(Math.max(0, Math.min(100, 100 - ((ratio - 0.7) / 0.6) * 100)));
+  }
+
+  const verdict: S1Preview['verdict'] =
+    ratio <= 0.92
+      ? 'Great Value'
+      : ratio <= 1.06
+        ? 'Fair Value'
+        : ratio <= 1.18
+          ? 'Above Median'
+          : 'Overpriced';
+
+  return {
+    pricePerSqm,
+    areaMedian: Math.round(areaMedianPhpPerSqm),
+    ratio: Number(ratio.toFixed(2)),
+    pctDiff,
+    estimatedS1Score,
+    verdict,
+  };
+}
+
+const KNOWN_MM_CITIES = [
+  'Makati',
+  'Taguig',
+  'BGC',
+  'Bonifacio Global City',
+  'Mandaluyong',
+  'Pasig',
+  'Ortigas',
+  'Quezon City',
+  'Manila',
+  'Pasay',
+  'Parañaque',
+  'Paranaque',
+  'Muntinlupa',
+  'Alabang',
+  'San Juan',
+  'Marikina',
+  'Las Piñas',
+  'Las Pinas',
+];
+
+const KNOWN_BARANGAYS_AND_HUBS = [
+  'Salcedo Village',
+  'Legazpi Village',
+  'Poblacion',
+  'Rockwell',
+  'Bel-Air',
+  'San Lorenzo',
+  'Pio del Pilar',
+  'Guadalupe',
+  'Kapitolyo',
+  'San Antonio',
+  'Ortigas Center',
+  'Greenfield District',
+  'Highway Hills',
+  'Barangka',
+  'Acacia Estates',
+  'McKinley Hill',
+  'Uptown',
+  'Eastwood',
+  'Katipunan',
+  'Cubao',
+  'Diliman',
+  'Timog',
+  'Tomas Morato',
+  'Vertis North',
+  'Taft',
+  'Ermita',
+  'Malate',
+  'Binondo',
+  'Bay Area',
+  'MOA Complex',
+  'Filinvest',
+];
+
+/**
+ * Fast, offline-capable deterministic parser for copied Facebook Marketplace posts,
+ * Viber/Telegram broker messages, or pasted portal snippets.
+ */
+export function parsePastedListingDeterministically(rawText: string): ParsedPasteListing {
+  const urlMatch = rawText.match(/https?:\/\/[^\s)>"']+/i);
+  const extractedUrl = urlMatch && isSafeHttpUrl(urlMatch[0]) ? urlMatch[0] : null;
+  const sourcePortal: ListingPortal = extractedUrl
+    ? detectPortalFromUrl(extractedUrl)
+    : 'facebook_paste';
+
+  const { cleaned, removedCount } = stripPii(rawText.replace(/https?:\/\/[^\s)>"']+/gi, ' '));
+  const lower = cleaned.toLowerCase();
+
+  // Extract monthly rent (PHP): matches "PHP 22,000", "₱18,500", "20k/mo", "18.5k", "P25,000"
+  let monthlyRentPhp: number | null = null;
+  const kMatch = cleaned.match(
+    /(?:php|₱|p\s?)?\b(\d{1,3}(?:\.\d{1,2})?)\s*k\b(?:\s*(?:\/|\s*per\s*)?(?:mo|month|monthly|inclusive|inc|excl|only)?)?/i
+  );
+  const fullPhpMatch = cleaned.match(
+    /(?:php|₱|p\.?)\s*([1-9]\d{0,2}(?:,\d{3})+|\d{4,6})/i
+  );
+  const bareMonthlyMatch = cleaned.match(
+    /\b([1-9]\d{1,2},\d{3})\b(?:\s*(?:\/|\s*per\s*)?(?:mo|month|monthly))?/i
+  );
+
+  if (fullPhpMatch) {
+    const val = Number(fullPhpMatch[1].replace(/,/g, ''));
+    if (val >= 3500 && val <= 500000) monthlyRentPhp = val;
+  } else if (kMatch) {
+    const val = Math.round(Number(kMatch[1]) * 1000);
+    if (val >= 3500 && val <= 500000) monthlyRentPhp = val;
+  } else if (bareMonthlyMatch) {
+    const val = Number(bareMonthlyMatch[1].replace(/,/g, ''));
+    if (val >= 3500 && val <= 500000) monthlyRentPhp = val;
+  }
+
+  // Extract floor area (sqm): matches "28 sqm", "32.5 sq.m", "24sqm", "45 sq m"
+  let floorAreaSqm: number | null = null;
+  const sqmMatch = cleaned.match(/\b(\d{1,3}(?:\.\d{1,2})?)\s*(?:sq\.?\s*m(?:eters?)?|sqm)\b/i);
+  if (sqmMatch) {
+    const val = Number(sqmMatch[1]);
+    if (val >= 8 && val <= 1000) floorAreaSqm = Math.round(val);
+  }
+
+  // Extract unit type
+  let unitType: UnitType = 'unknown';
+  if (/\b(bedspace|bed\s*space|shared room|roommate)\b/i.test(lower)) {
+    unitType = 'bedspace';
+  } else if (/\b(3\s*br|3[\s-]*bedroom|4\s*br|4[\s-]*bedroom)\b/i.test(lower)) {
+    unitType = '3br_plus';
+  } else if (/\b(2\s*br|2[\s-]*bedroom|two[\s-]*bedroom)\b/i.test(lower)) {
+    unitType = '2br';
+  } else if (/\b(1\s*br|1[\s-]*bedroom|one[\s-]*bedroom)\b/i.test(lower)) {
+    unitType = '1br';
+  } else if (/\b(studio|studio[\s-]*type)\b/i.test(lower)) {
+    unitType = 'studio';
+  } else if (/\b(townhouse|house\s*and\s*lot|single[\s-]*detached)\b/i.test(lower)) {
+    unitType = 'house';
+  }
+
+  // Extract furnishing
+  let furnishing: FurnishingType = 'unknown';
+  if (/\b(fully[\s-]*furnished|ff|complete with appliances)\b/i.test(lower)) {
+    furnishing = 'fully_furnished';
+  } else if (/\b(semi[\s-]*furnished|sf|with aircon|with ac)\b/i.test(lower)) {
+    furnishing = 'semi_furnished';
+  } else if (/\b(bare|unfurnished)\b/i.test(lower)) {
+    furnishing = 'bare';
+  }
+
+  // Extract city & barangay
+  const matchedCity =
+    KNOWN_MM_CITIES.find((c) => lower.includes(c.toLowerCase())) || 'Metro Manila';
+  const matchedBarangay =
+    KNOWN_BARANGAYS_AND_HUBS.find((b) => lower.includes(b.toLowerCase())) || '';
+
+  // Extract building / condo name heuristically
+  let buildingName = '';
+  const condoPattern = cleaned.match(
+    /\b([A-Z][A-Za-z0-9&'.-]*(?:\s+[A-Z][A-Za-z0-9&'.-]*){0,4}\s+(?:Tower|Towers|Residences|Residence|Condo|Condominium|Place|Heights|Suites|Park|Terraces|Gardens|Lofts|Court|Plaza|Mansion|Point|Square|Center|Centre|One|Two|North|South|East|West))\b/
+  );
+  if (condoPattern) {
+    buildingName = condoPattern[1].trim();
+  } else {
+    const firstLine = cleaned
+      .split(/[\n|•·-]+/)
+      .map((s) => s.replace(/^(for\s*rent|fs|rush|available|condo\s*for\s*rent)[:\s-]*/i, '').trim())
+      .find((s) => s.length >= 4 && s.length <= 70);
+    buildingName = firstLine || (matchedBarangay ? `${matchedBarangay} Rental` : `${matchedCity} Rental`);
+  }
+
+  // Extract clean highlights (no PII)
+  const highlights: string[] = [];
+  if (/\b(inclusive of (?:assoc|association)?\s*dues|inc\.?\s*dues|dues included)\b/i.test(lower)) {
+    highlights.push('Inclusive of assoc dues');
+  }
+  if (/\b(pet[\s-]*friendly|pets allowed)\b/i.test(lower)) {
+    highlights.push('Pet-friendly');
+  }
+  if (/\b(with parking|parking included|w\/ parking)\b/i.test(lower)) {
+    highlights.push('Includes parking');
+  }
+  if (/\b(balcony|with balcony)\b/i.test(lower)) {
+    highlights.push('With balcony');
+  }
+  if (/\b(near mrt|near lrt|walk to bgc|walking distance)\b/i.test(lower)) {
+    highlights.push('Near transit / CBD');
+  }
+
+  const barangayDisplay =
+    matchedBarangay && matchedCity !== 'Metro Manila'
+      ? `${matchedBarangay}, ${matchedCity}`
+      : matchedBarangay || matchedCity;
+
+  const title = `${UNIT_TYPE_LABELS[unitType]} at ${buildingName}`.slice(0, 100);
+
+  return {
+    title,
+    buildingName: buildingName.slice(0, 120),
+    barangay: barangayDisplay,
+    city: matchedCity,
+    monthlyRentPhp,
+    floorAreaSqm,
+    unitType,
+    furnishing,
+    highlights: highlights.slice(0, 3),
+    sourceUrl: extractedUrl,
+    sourcePortal,
+    piiRemovedCount: removedCount,
+  };
+}
+
+export function buildBaselineMedianInfo(locationText: string, cbdId?: CbdId): BarangayMedianInfo {
+  const rate = estimateAreaMedianRate(locationText, cbdId || 'ayala');
+  return {
+    barangayKey: normalizeBarangayKey(locationText),
+    displayArea: locationText || 'Metro Manila',
+    medianPhpPerSqm: rate,
+    p25PhpPerSqm: null,
+    p75PhpPerSqm: null,
+    sampleSize: 0,
+    confidence: 'baseline',
+    updatedAt: new Date().toISOString(),
+    windowDays: 30,
+  };
+}

@@ -5,6 +5,28 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
 import { METRO_MANILA_CBDS, estimateAreaMedianRate } from './src/lib/benchmarks';
+import {
+  computeDedupeKey,
+  normalizeBarangayKey,
+  parsePastedListingDeterministically,
+  type ListingPortal,
+  type UnitType,
+} from './src/lib/listings';
+import {
+  buildDiscoveryQueryKey,
+  computeBarangayMedian,
+  getCachedDiscovery,
+  getCachedHazardProfile,
+  recordDiscoveryResults,
+  recordSinglePasteObservation,
+  saveHazardProfileCache,
+} from './server/marketStore';
+import {
+  DotPropertyAdapter,
+  RentPhAdapter,
+  SearchGroundedPortalAdapter,
+  deduplicateListings,
+} from './server/listingAdapters';
 import type {
   AffordabilityTier,
   CbdId,
@@ -110,6 +132,28 @@ function parseDurationSeconds(dur?: string): number | null {
 
 // Short in-memory server cache (15 min) to conserve Maps/Gemini quota on repeat clicks
 const evalCache = new Map<string, { expiresAt: number; data: unknown }>();
+
+// Cooldown timestamp when Gemini Google Search grounding hits 429 (avoids 45s+ SDK retry stalls)
+let searchGroundingCooldownUntil = 0;
+const SEARCH_GROUNDING_COOLDOWN_MS = 10 * 60 * 1000;
+
+function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${timeoutMs}ms (likely upstream rate-limit retry)`));
+    }, timeoutMs);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 function getCached<T>(key: string): T | null {
   const entry = evalCache.get(key);
@@ -583,11 +627,18 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       googleMapsPlaceUri: placeDetails?.googleMapsUri || null,
     };
 
+    const barangayMedian = computeBarangayMedian(
+      `${resolvedBarangay} ${resolvedAddress}`,
+      targetCbdId
+    );
     const result = {
       buildingName: resolvedName,
       address: resolvedAddress,
       barangay: resolvedBarangay,
-      estimatedMedianPhpPerSqm: estimateAreaMedianRate(`${resolvedBarangay} ${resolvedAddress}`, targetCbdId),
+      estimatedMedianPhpPerSqm:
+        barangayMedian.medianPhpPerSqm ||
+        estimateAreaMedianRate(`${resolvedBarangay} ${resolvedAddress}`, targetCbdId),
+      barangayMedian,
       signals,
     };
 
@@ -617,7 +668,10 @@ function extractJsonObject(rawText: string): Record<string, unknown> {
   }
 }
 
-function parseGeminiError(err: unknown): {
+function parseGeminiError(
+  err: unknown,
+  context: 'discover' | 'intelligence' = 'intelligence'
+): {
   status: number;
   code: 'QUOTA_EXCEEDED' | 'AUTH_ERROR' | 'UPSTREAM_ERROR';
   message: string;
@@ -638,7 +692,7 @@ function parseGeminiError(err: unknown): {
     e?.data$?.error?.code ??
     e?.data$?.httpMeta?.response?.status ??
     0;
-  const rawMessage = e?.data$?.error?.message || e?.message || 'Gemini intelligence request failed.';
+  const rawMessage = e?.data$?.error?.message || e?.message || 'Gemini request failed.';
   const upper = `${e?.data$?.error?.status || ''} ${rawMessage}`.toUpperCase();
 
   if (
@@ -651,7 +705,9 @@ function parseGeminiError(err: unknown): {
       status: 429,
       code: 'QUOTA_EXCEEDED',
       message:
-        'Gemini API quota or rate limit was reached for hazard & ISP search. Live Google Maps pillars are still scored below — retry shortly, enter field notes manually in Pillar S3, or configure a billing-enabled GEMINI_API_KEY in Settings > Secrets.',
+        context === 'discover'
+          ? 'Gemini Search quota was reached for Lamudi, Rentpad & Carousell. Enable Rent.ph or DotProperty in Filters for live listings, or paste any listing from Facebook Marketplace.'
+          : 'Gemini Search quota was reached for hazard & ISP web search. Live Google Maps pillars are still scored below — retry shortly or enter field notes manually in Pillar S3.',
     };
   }
 
@@ -673,20 +729,28 @@ function parseGeminiError(err: unknown): {
   return {
     status: rawStatus >= 400 && rawStatus < 600 ? rawStatus : 502,
     code: 'UPSTREAM_ERROR',
-    message:
-      rawMessage.length > 220 ? `${rawMessage.slice(0, 220)}...` : rawMessage,
+    message: rawMessage.length > 220 ? `${rawMessage.slice(0, 220)}...` : rawMessage,
   };
 }
 
 app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
   try {
-    const { buildingName, address, barangay, lat, lng, sampleReviews = [] } = req.body as {
+    const {
+      buildingName,
+      address,
+      barangay,
+      lat,
+      lng,
+      sampleReviews = [],
+      forceRefresh = false,
+    } = req.body as {
       buildingName: string;
       address: string;
       barangay: string;
       lat: number;
       lng: number;
       sampleReviews?: ReviewSignal[];
+      forceRefresh?: boolean;
     };
 
     if (!buildingName && !address) {
@@ -694,11 +758,16 @@ app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
       return;
     }
 
-    const cacheKey = `intel:${buildingName}:${barangay}:${lat?.toFixed(3)},${lng?.toFixed(3)}`;
-    const cached = getCached(cacheKey);
-    if (cached) {
-      res.json(cached);
-      return;
+    const hazardKey = `hazard:${normalizeBarangayKey(buildingName || address)}:${normalizeBarangayKey(barangay)}:${typeof lat === 'number' ? lat.toFixed(3) : '0'},${typeof lng === 'number' ? lng.toFixed(3) : '0'}`;
+    if (!forceRefresh) {
+      const persistedHazard = getCachedHazardProfile(hazardKey);
+      if (persistedHazard) {
+        res.json({
+          ...persistedHazard,
+          cached: true,
+        });
+        return;
+      }
     }
 
     const ai = getGeminiClient();
@@ -749,39 +818,110 @@ Return ONLY a single raw JSON object (no markdown fences, no extra prose) with t
   "sentimentSummary": string
 }`;
 
-    const groundedInteraction = await ai.interactions.create({
-      model: 'gemini-helium',
-      input: prompt,
-      tools: [{ type: 'google_search' }],
-      generation_config: { thinking_level: 'low' },
-      store: false,
-    });
+    let rawOutputText = '';
+    let hazardCitations: Citation[] = [];
+    let searchGrounded = false;
+    let warning: string | undefined;
 
-    // Extract real url_citation annotations from the search-grounded response
-    const citationMap = new Map<string, Citation>();
-    for (const step of groundedInteraction.steps ?? []) {
-      if (step.type === 'model_output') {
-        for (const block of step.content ?? []) {
-          if (block.type === 'text') {
-            for (const ann of block.annotations ?? []) {
-              if (ann.type === 'url_citation' && ann.url && !citationMap.has(ann.url)) {
-                try {
-                  citationMap.set(ann.url, {
-                    title: ann.title || new URL(ann.url).hostname,
-                    url: ann.url,
-                  });
-                } catch {
-                  // Ignore malformed URLs
+    const shouldTrySearch = forceRefresh || Date.now() >= searchGroundingCooldownUntil;
+
+    if (shouldTrySearch) {
+      try {
+        const groundedCall = ai.interactions.create({
+          model: 'gemini-helium',
+          input: prompt,
+          tools: [{ type: 'google_search' }],
+          generation_config: { thinking_level: 'low' },
+          store: false,
+        });
+        groundedCall.catch((bgErr) => {
+          const parsedBg = parseGeminiError(bgErr, 'intelligence');
+          if (parsedBg.code === 'QUOTA_EXCEEDED') {
+            searchGroundingCooldownUntil = Date.now() + SEARCH_GROUNDING_COOLDOWN_MS;
+          }
+        });
+        const groundedInteraction = await raceWithTimeout(
+          groundedCall,
+          9000,
+          'Gemini Search grounding'
+        );
+
+        // Extract real url_citation annotations from the search-grounded response
+        const citationMap = new Map<string, Citation>();
+        for (const step of groundedInteraction.steps ?? []) {
+          if (step.type === 'model_output') {
+            for (const block of step.content ?? []) {
+              if (block.type === 'text') {
+                for (const ann of block.annotations ?? []) {
+                  if (ann.type === 'url_citation' && ann.url && !citationMap.has(ann.url)) {
+                    try {
+                      citationMap.set(ann.url, {
+                        title: ann.title || new URL(ann.url).hostname,
+                        url: ann.url,
+                      });
+                    } catch {
+                      // Ignore malformed URLs
+                    }
+                  }
                 }
               }
             }
           }
         }
+        hazardCitations = Array.from(citationMap.values()).slice(0, 6);
+        rawOutputText = groundedInteraction.output_text || '{}';
+        searchGrounded = true;
+      } catch (searchErr) {
+        const parsedSearchErr = parseGeminiError(searchErr, 'intelligence');
+        const isTimeout =
+          searchErr instanceof Error && searchErr.message.includes('timed out');
+        if (parsedSearchErr.code === 'QUOTA_EXCEEDED' || isTimeout) {
+          searchGroundingCooldownUntil = Date.now() + SEARCH_GROUNDING_COOLDOWN_MS;
+          console.log('[intelligence] Gemini Google Search grounding unavailable/rate-limited; using standard Gemini analysis for reviews & Metro Manila baseline.');
+        } else {
+          throw searchErr;
+        }
       }
     }
-    const hazardCitations = Array.from(citationMap.values()).slice(0, 6);
 
-    const parsed = extractJsonObject(groundedInteraction.output_text || '{}') as {
+    if (!searchGrounded) {
+      warning =
+        'Live web search grounding is temporarily paused due to Gemini Search quota limits. Google Review sentiment and Metro Manila geographic baseline were analyzed — verify street-level UP NOAH flood and ISP fiber in Pillar S3.';
+      const fallbackPrompt = `Analyze this Metro Manila residential location based strictly on the provided Google Reviews and established Metro Manila geography (UP NOAH flood zones and PHIVOLCS West Valley Fault geography). Do NOT fabricate recent news, outages, or unverified ISP claims — use "unknown" or empty arrays whenever live web verification is needed.
+
+Location:
+- Building / Place: ${buildingName}
+- Address: ${address}
+- Barangay / City: ${barangay}
+- Coordinates: ${lat}, ${lng}
+
+Actual Google Reviews:
+${reviewsBlock}
+
+Return ONLY a single raw JSON object (no markdown fences, no extra prose) with these exact keys:
+{
+  "floodRiskTier": "low" | "medium" | "high" | "unknown",
+  "floodSummary": string,
+  "faultProximityTier": "gt_1km" | "200m_to_1km" | "lt_200m" | "unknown",
+  "faultSummary": string,
+  "utilityOutageClusters": 0,
+  "utilitySummary": string,
+  "fiberProviders": string[],
+  "chokepointSummary": string,
+  "constructionAdvisory": string,
+  "sentimentSummary": string
+}`;
+
+      const standardInteraction = await ai.interactions.create({
+        model: 'gemini-helium',
+        input: fallbackPrompt,
+        generation_config: { thinking_level: 'low' },
+        store: false,
+      });
+      rawOutputText = standardInteraction.output_text || '{}';
+    }
+
+    const parsed = extractJsonObject(rawOutputText) as {
       floodRiskTier?: FloodRiskTier;
       floodSummary?: string;
       faultProximityTier?: FaultProximityTier;
@@ -810,26 +950,440 @@ Return ONLY a single raw JSON object (no markdown fences, no extra prose) with t
         typeof parsed.utilityOutageClusters === 'number' && !Number.isNaN(parsed.utilityOutageClusters)
           ? Math.max(0, Math.min(4, Math.round(parsed.utilityOutageClusters)))
           : 0,
-      utilitySummary: parsed.utilitySummary || 'No chronic outage pattern reported in recent advisories.',
+      utilitySummary: parsed.utilitySummary || 'Verify recent Meralco and water advisories locally.',
       fiberProviders: Array.isArray(parsed.fiberProviders)
         ? parsed.fiberProviders.filter((v): v is string => typeof v === 'string').slice(0, 5)
         : [],
-      fiberChecked: true,
+      fiberChecked: searchGrounded,
       chokepointSummary: parsed.chokepointSummary || 'Standard Metro Manila side-street access.',
-      constructionAdvisory: parsed.constructionAdvisory || 'No major pile-driving advisories detected.',
+      constructionAdvisory: parsed.constructionAdvisory || 'Verify nearby construction during ocular visit.',
       sentimentSummary: parsed.sentimentSummary || null,
       hazardCitations,
     };
 
-    setCached(cacheKey, result);
-    res.json(result);
+    if (searchGrounded) {
+      const savedHazard = saveHazardProfileCache(hazardKey, result);
+      res.json({ ...savedHazard, cached: false, searchGrounded: true });
+      return;
+    }
+
+    res.json({
+      ...result,
+      cached: false,
+      searchGrounded: false,
+      warning,
+    });
   } catch (err) {
-    const parsedErr = parseGeminiError(err);
-    console.warn(`[intelligence] Gemini request failed (${parsedErr.status} ${parsedErr.code}): ${parsedErr.message}`);
+    const parsedErr = parseGeminiError(err, 'intelligence');
+    if (parsedErr.code === 'QUOTA_EXCEEDED') {
+      console.log(`[intelligence] Gemini quota limit (${parsedErr.status} ${parsedErr.code})`);
+    } else {
+      console.warn(`[intelligence] Gemini request failed (${parsedErr.status} ${parsedErr.code}): ${parsedErr.message}`);
+    }
     res.status(parsedErr.status).json({
       error: parsedErr.message,
       code: parsedErr.code,
     });
+  }
+});
+
+// Zero-API-cost 30-day rolling barangay median lookup
+app.get('/api/market/barangay-median', (req, res) => {
+  const location = String(req.query.location || 'Metro Manila').slice(0, 140);
+  const cbd = req.query.cbd ? (String(req.query.cbd) as CbdId) : undefined;
+  const median = computeBarangayMedian(location, cbd);
+  res.json(median);
+});
+
+// Tier 1 Rental Listing Discovery (Direct Zero-Quota PH Portals + Cooldown-Guarded Search Grounding)
+app.post('/api/listings/discover', async (req, res) => {
+  const {
+    location = '',
+    maxBudgetPhp = null,
+    unitType = 'any',
+    portals = ['rent_ph', 'dotproperty', 'lamudi', 'rentpad', 'carousell'],
+    targetCbdId = 'ayala',
+    forceRefresh = false,
+  } = req.body as {
+    location?: string;
+    maxBudgetPhp?: number | null;
+    unitType?: UnitType | 'any';
+    portals?: ListingPortal[];
+    targetCbdId?: CbdId;
+    forceRefresh?: boolean;
+  };
+
+  const trimmedLocation = String(location || '').trim().slice(0, 120);
+  if (trimmedLocation.length < 2) {
+    res.status(400).json({ error: 'Please enter a Metro Manila neighborhood or city to search.' });
+    return;
+  }
+
+  const cleanBudget =
+    typeof maxBudgetPhp === 'number' && !Number.isNaN(maxBudgetPhp) && maxBudgetPhp >= 3000
+      ? Math.min(500000, Math.round(maxBudgetPhp))
+      : null;
+
+  const allowedPortals: ListingPortal[] = ['rent_ph', 'dotproperty', 'lamudi', 'rentpad', 'carousell'];
+  const selectedPortals: ListingPortal[] = Array.isArray(portals)
+    ? portals.filter((p): p is ListingPortal => allowedPortals.includes(p))
+    : allowedPortals;
+  const effectivePortals: ListingPortal[] =
+    selectedPortals.length > 0 ? selectedPortals : allowedPortals;
+
+  const queryKey = buildDiscoveryQueryKey(
+    trimmedLocation,
+    cleanBudget,
+    unitType,
+    effectivePortals
+  );
+
+  const existingCache = getCachedDiscovery(queryKey);
+  if (!forceRefresh && existingCache) {
+    const barangayMedian = computeBarangayMedian(trimmedLocation, targetCbdId);
+    res.json({
+      queryLocation: trimmedLocation,
+      listings: existingCache.record.listings,
+      barangayMedian,
+      cached: true,
+      cachedAt: existingCache.record.cachedAt,
+      expiresAt: existingCache.record.expiresAt,
+      isSoftStale: existingCache.isSoftStale,
+      sourcesQueried: existingCache.record.sourcesQueried,
+    });
+    return;
+  }
+
+  const searchParams = {
+    location: trimmedLocation,
+    maxBudgetPhp: cleanBudget,
+    unitType,
+    portals: effectivePortals,
+  };
+
+  const directTasks: Array<{ portal: ListingPortal; promise: Promise<import('./src/lib/listings').DiscoveredListing[]> }> = [];
+  if (effectivePortals.includes('dotproperty')) {
+    directTasks.push({
+      portal: 'dotproperty',
+      promise: new DotPropertyAdapter().searchListings(searchParams),
+    });
+  }
+  if (effectivePortals.includes('rent_ph')) {
+    directTasks.push({
+      portal: 'rent_ph',
+      promise: new RentPhAdapter().searchListings(searchParams),
+    });
+  }
+
+  const wantsSearchPortals = effectivePortals.filter(
+    (p) => p === 'lamudi' || p === 'rentpad' || p === 'carousell'
+  );
+
+  const searchPromise: Promise<{
+    listings: import('./src/lib/listings').DiscoveredListing[];
+    skippedByCooldown: boolean;
+    error: ReturnType<typeof parseGeminiError> | null;
+  }> = (async () => {
+    if (wantsSearchPortals.length === 0) {
+      return { listings: [], skippedByCooldown: false, error: null };
+    }
+    if (Date.now() < searchGroundingCooldownUntil) {
+      return { listings: [], skippedByCooldown: true, error: null };
+    }
+    try {
+      const ai = getGeminiClient();
+      const adapter = new SearchGroundedPortalAdapter(ai);
+      const rawSearchCall = adapter.searchListings(searchParams);
+      rawSearchCall.catch((bgErr) => {
+        const parsedBg = parseGeminiError(bgErr, 'discover');
+        if (parsedBg.code === 'QUOTA_EXCEEDED') {
+          searchGroundingCooldownUntil = Date.now() + SEARCH_GROUNDING_COOLDOWN_MS;
+        }
+      });
+      const found = await raceWithTimeout(
+        rawSearchCall,
+        8000,
+        'Gemini portal search grounding'
+      );
+      return { listings: found, skippedByCooldown: false, error: null };
+    } catch (err) {
+      const isTimeout = err instanceof Error && err.message.includes('timed out');
+      if (isTimeout) {
+        searchGroundingCooldownUntil = Date.now() + SEARCH_GROUNDING_COOLDOWN_MS;
+        console.log('[discover] Gemini Search grounding timed out (rate-limited); serving direct PH portal feeds.');
+        return {
+          listings: [],
+          skippedByCooldown: false,
+          error: {
+            status: 429,
+            code: 'QUOTA_EXCEEDED' as const,
+            message:
+              'Gemini Search quota is rate-limited for Lamudi, Rentpad & Carousell. Enable Rent.ph or DotProperty in Filters for live listings, or paste any listing from Facebook Marketplace.',
+          },
+        };
+      }
+      const parsed = parseGeminiError(err, 'discover');
+      if (parsed.code === 'QUOTA_EXCEEDED') {
+        searchGroundingCooldownUntil = Date.now() + SEARCH_GROUNDING_COOLDOWN_MS;
+        console.log('[discover] Gemini Search grounding quota reached; serving direct PH portal feeds.');
+      } else {
+        console.log(`[discover] Supplementary search adapter skipped (${parsed.code}): ${parsed.message}`);
+      }
+      return { listings: [], skippedByCooldown: false, error: parsed };
+    }
+  })();
+
+  const [directSettled, searchOutcome] = await Promise.all([
+    Promise.allSettled(directTasks.map((t) => t.promise)),
+    searchPromise,
+  ]);
+  const searchListings = searchOutcome.listings;
+  const searchSkippedByCooldown = searchOutcome.skippedByCooldown;
+  const searchErrParsed = searchOutcome.error;
+
+  const combinedListings: import('./src/lib/listings').DiscoveredListing[] = [];
+  const succeededPortals: ListingPortal[] = [];
+  let directFailureCount = 0;
+
+  directSettled.forEach((outcome, idx) => {
+    const portal = directTasks[idx].portal;
+    if (outcome.status === 'fulfilled') {
+      succeededPortals.push(portal);
+      combinedListings.push(...outcome.value);
+    } else {
+      directFailureCount += 1;
+      console.log(`[discover] Direct portal ${portal} failed: ${outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)}`);
+    }
+  });
+
+  if (searchListings.length > 0) {
+    succeededPortals.push(...wantsSearchPortals);
+    combinedListings.push(...searchListings);
+  }
+
+  const dedupedListings = deduplicateListings(combinedListings);
+
+  // If we got live results (or at least one direct portal succeeded cleanly), persist & return 200
+  if (dedupedListings.length > 0 || (directTasks.length > 0 && directFailureCount < directTasks.length)) {
+    const { reconciledListings, record } = recordDiscoveryResults(
+      queryKey,
+      trimmedLocation,
+      succeededPortals.length > 0 ? succeededPortals : effectivePortals,
+      dedupedListings
+    );
+    const barangayMedian = computeBarangayMedian(trimmedLocation, targetCbdId);
+
+    let warning: string | undefined;
+    if (wantsSearchPortals.length > 0 && (searchSkippedByCooldown || searchErrParsed?.code === 'QUOTA_EXCEEDED')) {
+      const activeNames = succeededPortals
+        .map((p) => (p === 'rent_ph' ? 'Rent.ph' : p === 'dotproperty' ? 'DotProperty' : p))
+        .join(' & ');
+      warning = `Showing live listings from ${activeNames || 'direct portals'}. Lamudi, Rentpad & Carousell web search is temporarily paused due to Gemini Search quota — paste any listing from those sites or Facebook Marketplace anytime.`;
+    }
+
+    res.json({
+      queryLocation: trimmedLocation,
+      listings: reconciledListings,
+      barangayMedian,
+      cached: false,
+      cachedAt: record.cachedAt,
+      expiresAt: record.expiresAt,
+      isSoftStale: false,
+      sourcesQueried: succeededPortals.length > 0 ? succeededPortals : effectivePortals,
+      ...(warning ? { warning } : {}),
+    });
+    return;
+  }
+
+  // Fallback to existing cache if all selected sources failed
+  const barangayMedian = computeBarangayMedian(trimmedLocation, targetCbdId);
+  if (existingCache) {
+    res.json({
+      queryLocation: trimmedLocation,
+      listings: existingCache.record.listings,
+      barangayMedian,
+      cached: true,
+      cachedAt: existingCache.record.cachedAt,
+      expiresAt: existingCache.record.expiresAt,
+      isSoftStale: true,
+      sourcesQueried: existingCache.record.sourcesQueried,
+      warning: 'Live refresh could not complete right now. Showing cached listings from earlier.',
+    });
+    return;
+  }
+
+  const finalErr =
+    searchErrParsed ||
+    (searchSkippedByCooldown
+      ? {
+          status: 429,
+          code: 'QUOTA_EXCEEDED' as const,
+          message:
+            'Gemini Search quota is temporarily paused for Lamudi, Rentpad & Carousell. Enable Rent.ph or DotProperty in Filters for instant live listings, or paste a listing from Facebook Marketplace.',
+        }
+      : {
+          status: 502,
+          code: 'UPSTREAM_ERROR' as const,
+          message:
+            'Could not reach rental portals right now. Try again shortly or paste a Facebook Marketplace / portal listing directly.',
+        });
+
+  res.status(finalErr.status).json({
+    error: finalErr.message,
+    code: finalErr.code,
+    barangayMedian,
+  });
+});
+
+// Tier 2 Facebook Marketplace & External Listing Paste Parser (zero-PII, offline-resilient)
+app.post('/api/listings/parse-paste', (req, res) => {
+  const { rawText = '', targetCbdId = 'ayala' } = req.body as {
+    rawText?: string;
+    targetCbdId?: CbdId;
+  };
+  const trimmed = String(rawText || '').trim().slice(0, 3500);
+  if (trimmed.length < 6) {
+    res.status(400).json({ error: 'Paste at least a short listing snippet or URL to extract details.' });
+    return;
+  }
+
+  const parsed = parsePastedListingDeterministically(trimmed);
+  const barangayMedian = computeBarangayMedian(parsed.barangay || parsed.city, targetCbdId);
+  res.json({ parsed, barangayMedian });
+});
+
+// Record validated anonymized observation when user confirms a pasted listing (zero PII)
+app.post('/api/listings/record-observation', (req, res) => {
+  const {
+    buildingName = '',
+    barangay = '',
+    unitType = 'unknown',
+    monthlyRentPhp = null,
+    floorAreaSqm = null,
+    targetCbdId = 'ayala',
+  } = req.body as {
+    buildingName?: string;
+    barangay?: string;
+    unitType?: UnitType;
+    monthlyRentPhp?: number | null;
+    floorAreaSqm?: number | null;
+    targetCbdId?: CbdId;
+  };
+
+  const cleanBuilding = String(buildingName || '').trim().slice(0, 120);
+  const cleanBarangay = String(barangay || '').trim().slice(0, 120);
+  const rent = typeof monthlyRentPhp === 'number' && !Number.isNaN(monthlyRentPhp) ? Math.round(monthlyRentPhp) : null;
+  const sqm = typeof floorAreaSqm === 'number' && !Number.isNaN(floorAreaSqm) ? Math.round(floorAreaSqm) : null;
+
+  if (cleanBuilding && rent && sqm) {
+    const dedupeKey = computeDedupeKey(cleanBuilding, unitType, sqm, cleanBarangay);
+    recordSinglePasteObservation({
+      dedupeKey,
+      barangay: cleanBarangay || 'Metro Manila',
+      buildingName: cleanBuilding,
+      unitType,
+      monthlyRentPhp: rent,
+      floorAreaSqm: sqm,
+    });
+  }
+
+  const barangayMedian = computeBarangayMedian(cleanBarangay || cleanBuilding, targetCbdId);
+  res.json({ barangayMedian });
+});
+
+// On-demand Google Places Text Search (New) to geocode a selected listing into a real Place ID + lat/lng
+app.post('/api/maps/resolve-listing', async (req, res) => {
+  try {
+    const apiKey = getMapsApiKey();
+    if (!apiKey) {
+      res.status(503).json({
+        error: 'Google Maps API key is not configured on the server.',
+        status: 'CONFIG_MISSING',
+      });
+      return;
+    }
+
+    const { buildingName = '', barangay = '', city = 'Metro Manila' } = req.body as {
+      buildingName?: string;
+      barangay?: string;
+      city?: string;
+    };
+    const textQuery = [buildingName, barangay, city, 'Philippines']
+      .map((s) => String(s || '').trim())
+      .filter(Boolean)
+      .join(', ')
+      .slice(0, 180);
+
+    if (textQuery.length < 3) {
+      res.status(400).json({ error: 'A building name or area is required to locate the unit.' });
+      return;
+    }
+
+    const resp = await fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask':
+          'places.id,places.displayName,places.formattedAddress,places.location',
+      },
+      body: JSON.stringify({
+        textQuery,
+        maxResultCount: 1,
+        locationBias: {
+          rectangle: {
+            low: { latitude: 14.34, longitude: 120.88 },
+            high: { latitude: 14.82, longitude: 121.18 },
+          },
+        },
+      }),
+    });
+
+    const bodyText = await resp.text();
+    if (
+      resp.status === 429 ||
+      bodyText.includes('RESOURCE_EXHAUSTED') ||
+      bodyText.includes('OVER_QUERY_LIMIT')
+    ) {
+      res.status(429).json({
+        error: { status: 'RESOURCE_EXHAUSTED', message: 'Google Maps Platform quota reached.' },
+      });
+      return;
+    }
+
+    if (!resp.ok) {
+      res.status(502).json({ error: 'Could not locate this building on Google Maps right now.' });
+      return;
+    }
+
+    const parsed = JSON.parse(bodyText) as {
+      places?: Array<{
+        id?: string;
+        displayName?: { text?: string };
+        formattedAddress?: string;
+        location?: { latitude?: number; longitude?: number };
+      }>;
+    };
+
+    const match = parsed.places?.[0];
+    if (!match?.id || typeof match.location?.latitude !== 'number' || typeof match.location?.longitude !== 'number') {
+      res.status(404).json({
+        error: `Could not pinpoint "${buildingName}" on Google Maps. Try searching the street or tower name manually in Evaluate.`,
+      });
+      return;
+    }
+
+    res.json({
+      placeId: match.id,
+      buildingName: match.displayName?.text || buildingName,
+      address: match.formattedAddress || textQuery,
+      lat: match.location.latitude,
+      lng: match.location.longitude,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to resolve listing location.';
+    console.warn(`[maps] /api/maps/resolve-listing failed: ${msg}`);
+    res.status(500).json({ error: msg });
   }
 });
 

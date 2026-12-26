@@ -175,6 +175,10 @@ export interface RentalEvaluation {
   rawSignals: RawEvaluationSignals;
   overrides: FieldOverrides;
   isBenchmark?: boolean;
+  sourcePortal?: string | null;
+  sourceListingUrl?: string | null;
+  medianSampleSize?: number;
+  medianConfidence?: 'verified' | 'preliminary' | 'baseline';
   createdAt?: string;
   updatedAt?: string;
 }

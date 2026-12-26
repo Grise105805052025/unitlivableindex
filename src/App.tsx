@@ -8,11 +8,13 @@ import {
   Cloud,
   Columns2,
   Compass,
+  ExternalLink,
   Loader2,
   LogIn,
   LogOut,
   Map as MapIcon,
   RefreshCw,
+  Search,
   SlidersHorizontal,
   Trash2,
 } from 'lucide-react';
@@ -50,8 +52,11 @@ import { PillarDetailSheet } from './components/PillarDetailSheet';
 import { CustomWeightsSheet } from './components/CustomWeightsSheet';
 import { MapExplorer } from './components/MapExplorer';
 import { CompareView } from './components/CompareView';
+import { DiscoverView } from './components/DiscoverView';
+import type { ListingHandoffPayload } from './components/PasteListingSheet';
+import { PORTAL_LABELS, type ListingPortal } from './lib/listings';
 
-type AppTab = 'evaluate' | 'map' | 'saved' | 'compare';
+type AppTab = 'discover' | 'evaluate' | 'map' | 'saved' | 'compare';
 
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string) || '';
 const LOCAL_SAVED_KEY = 'livable_index_saved_v1';
@@ -77,13 +82,15 @@ function writeLocalSaved(items: RentalEvaluation[]): void {
 }
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<AppTab>('evaluate');
+  const [activeTab, setActiveTab] = useState<AppTab>('discover');
   const [quotaReached, setQuotaReached] = useState(false);
+  const [resolvingListingId, setResolvingListingId] = useState<string | null>(null);
 
   // Auth & Firebase sync state
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [syncingCloud, setSyncingCloud] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
 
   // Persona & weights state
   const [activePersona, setActivePersona] = useState<PersonaId>(() => {
@@ -242,6 +249,13 @@ export default function App() {
           return false;
         }
 
+        if (intelJson?.warning) {
+          setIntelWarning({
+            code: intelJson?.code,
+            message: intelJson.warning,
+          });
+        }
+
         setActiveEval((curr) => ({
           ...curr,
           rawSignals: {
@@ -284,7 +298,14 @@ export default function App() {
       loc: SelectedLocation,
       rentPhp: number,
       sqm: number,
-      cbdId: CbdId
+      cbdId: CbdId,
+      listingMeta?: {
+        sourcePortal?: string | null;
+        sourceListingUrl?: string | null;
+        areaMedianOverride?: number;
+        medianSampleSize?: number;
+        medianConfidence?: 'verified' | 'preliminary' | 'baseline';
+      }
     ) => {
       setEvalError(null);
       setIntelWarning(null);
@@ -355,6 +376,12 @@ export default function App() {
           ...(mapsJson.signals || {}),
         };
 
+        const resolvedMedian =
+          mapsJson.barangayMedian?.medianPhpPerSqm ||
+          listingMeta?.areaMedianOverride ||
+          mapsJson.estimatedMedianPhpPerSqm ||
+          estimateAreaMedianRate(mapsJson.address || loc.address, cbdId);
+
         const partialEval: RentalEvaluation = {
           id: `eval_${loc.placeId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || Date.now()}`,
           placeId: loc.placeId,
@@ -365,20 +392,24 @@ export default function App() {
           lng: loc.lng,
           monthlyRentPhp: rentPhp,
           floorAreaSqm: sqm,
-          areaMedianPricePerSqm:
-            mapsJson.estimatedMedianPhpPerSqm ||
-            estimateAreaMedianRate(mapsJson.address || loc.address, cbdId),
+          areaMedianPricePerSqm: resolvedMedian,
           targetCbdId: cbdId,
           notes: '',
           rawSignals: baseSignals,
           overrides: {},
           isBenchmark: false,
+          sourcePortal: listingMeta?.sourcePortal || null,
+          sourceListingUrl: listingMeta?.sourceListingUrl || null,
+          medianSampleSize:
+            mapsJson.barangayMedian?.sampleSize ?? listingMeta?.medianSampleSize ?? 0,
+          medianConfidence:
+            mapsJson.barangayMedian?.confidence ?? listingMeta?.medianConfidence ?? 'baseline',
           updatedAt: new Date().toISOString(),
         };
 
         setActiveEval(partialEval);
 
-        // Stage 2: Gemini Google Search grounded hazard, utility, ISP & review sentiment check
+        // Stage 2: Gemini Google Search grounded hazard, utility, ISP & review sentiment check (30d cached)
         const intelOk = await runHazardIntelligence(partialEval);
         showToast(
           intelOk
@@ -391,6 +422,81 @@ export default function App() {
       }
     },
     [runHazardIntelligence, showToast]
+  );
+
+  // One-tap handoff from Discover Launchpad or Facebook Paste Importer into full Livable Index scorecard
+  const handleScoreDiscoveredListing = useCallback(
+    async (payload: ListingHandoffPayload, listingId?: string) => {
+      setResolvingListingId(listingId || 'handoff');
+      setEvalError(null);
+      try {
+        const resp = await fetch('/api/maps/resolve-listing', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            buildingName: payload.buildingName,
+            barangay: payload.barangay,
+            city: payload.city,
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (resp.status === 429 || data?.error?.status === 'RESOURCE_EXHAUSTED') {
+          window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+          setEvalError('Google Maps Platform daily quota reached.');
+          setActiveTab('evaluate');
+          return;
+        }
+        if (!resp.ok || typeof data.lat !== 'number' || typeof data.lng !== 'number') {
+          // Still pre-fill rent, sqm, and median so user can pick the exact tower via autocomplete
+          setActiveEval((curr) => ({
+            ...curr,
+            monthlyRentPhp: payload.monthlyRentPhp,
+            floorAreaSqm: payload.floorAreaSqm,
+            areaMedianPricePerSqm: payload.areaMedianPhpPerSqm,
+            targetCbdId: payload.targetCbdId,
+            sourcePortal: payload.sourcePortal,
+            sourceListingUrl: payload.sourceListingUrl,
+            medianSampleSize: payload.medianSampleSize,
+            medianConfidence: payload.medianConfidence,
+          }));
+          setEvalError(
+            data?.error ||
+              `Could not pinpoint "${payload.buildingName}" automatically. Search the tower or street name below — rent and sqm are already pre-filled.`
+          );
+          setActiveTab('evaluate');
+          return;
+        }
+
+        setActiveTab('evaluate');
+        await runLiveEvaluation(
+          {
+            placeId: data.placeId,
+            buildingName: data.buildingName || payload.buildingName,
+            address: data.address || `${payload.barangay}, ${payload.city}`,
+            lat: data.lat,
+            lng: data.lng,
+          },
+          payload.monthlyRentPhp,
+          payload.floorAreaSqm,
+          payload.targetCbdId,
+          {
+            sourcePortal: payload.sourcePortal,
+            sourceListingUrl: payload.sourceListingUrl,
+            areaMedianOverride: payload.areaMedianPhpPerSqm,
+            medianSampleSize: payload.medianSampleSize,
+            medianConfidence: payload.medianConfidence,
+          }
+        );
+      } catch (err) {
+        setEvalError(
+          err instanceof Error ? err.message : 'Could not locate listing on Google Maps.'
+        );
+        setActiveTab('evaluate');
+      } finally {
+        setResolvingListingId(null);
+      }
+    },
+    [runLiveEvaluation]
   );
 
   const handleSaveCurrent = useCallback(async () => {
@@ -484,12 +590,23 @@ export default function App() {
   };
 
   const handleGoogleSignIn = async () => {
+    if (signingIn) return;
+    setSigningIn(true);
     try {
       await signInWithGoogle();
       showToast('Signed in — cloud sync enabled');
     } catch (err) {
-      console.error('Sign-in failed:', err);
-      showToast('Sign-in canceled or blocked');
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        showToast('Sign-in canceled');
+      } else if (code === 'auth/popup-blocked') {
+        showToast('Popup blocked — allow popups for this site to sign in');
+      } else {
+        console.warn('Google sign-in error:', code || (err instanceof Error ? err.message : err));
+        showToast('Unable to sign in right now — please try again');
+      }
+    } finally {
+      setSigningIn(false);
     }
   };
 
@@ -541,7 +658,7 @@ export default function App() {
             {/* Zone 1: Single-element brand wordmark */}
             <button
               type="button"
-              onClick={() => setActiveTab('evaluate')}
+              onClick={() => setActiveTab('discover')}
               className="text-base sm:text-lg font-extrabold tracking-tight text-slate-900 whitespace-nowrap shrink-0 cursor-pointer"
             >
               Livable Index
@@ -554,6 +671,7 @@ export default function App() {
             >
               {(
                 [
+                  { id: 'discover', label: 'Discover' },
                   { id: 'evaluate', label: 'Evaluate' },
                   { id: 'map', label: 'Map Explorer' },
                   { id: 'saved', label: `Shortlist (${savedUnits.length})` },
@@ -598,11 +716,16 @@ export default function App() {
               ) : (
                 <button
                   type="button"
+                  disabled={signingIn}
                   onClick={() => void handleGoogleSignIn()}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap shrink-0"
                 >
-                  <LogIn className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
-                  <span>Sync</span>
+                  {signingIn ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F766E]" aria-hidden="true" />
+                  ) : (
+                    <LogIn className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
+                  )}
+                  <span>{signingIn ? 'Signing in...' : 'Sync'}</span>
                 </button>
               )}
             </div>
@@ -611,6 +734,20 @@ export default function App() {
 
         {/* Main Responsive Content Workspace */}
         <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 pt-5 space-y-5">
+          {/* DISCOVER LAUNCHPAD TAB */}
+          {activeTab === 'discover' && (
+            <DiscoverView
+              defaultCbdId={activeEval.targetCbdId}
+              resolvingListingId={resolvingListingId}
+              onCbdChange={(nextCbd) => {
+                setActiveEval((curr) => ({ ...curr, targetCbdId: nextCbd }));
+                persistPreferences(activePersona, customWeights, nextCbd);
+              }}
+              onScoreListing={handleScoreDiscoveredListing}
+              onJumpToManualEvaluate={() => setActiveTab('evaluate')}
+            />
+          )}
+
           {/* EVALUATE TAB */}
           {activeTab === 'evaluate' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -851,9 +988,31 @@ export default function App() {
                   <div className="p-5 space-y-4 border-b border-slate-100">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <div className="text-xs text-slate-500">
-                          {activeEval.barangay}
-                          {activeEval.isBenchmark ? ' · Sample Benchmark' : ' · Live Evaluation'}
+                        <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                          <span>
+                            {activeEval.barangay}
+                            {activeEval.isBenchmark ? ' · Sample Benchmark' : ' · Live Evaluation'}
+                          </span>
+                          {activeEval.medianConfidence === 'verified' && activeEval.medianSampleSize ? (
+                            <span>· 30d Median ({activeEval.medianSampleSize} listings)</span>
+                          ) : activeEval.medianConfidence === 'preliminary' && activeEval.medianSampleSize ? (
+                            <span>· Prelim Median ({activeEval.medianSampleSize})</span>
+                          ) : null}
+                          {activeEval.sourceListingUrl && (
+                            <a
+                              href={activeEval.sourceListingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold text-[#0F766E] hover:underline"
+                            >
+                              <span>
+                                · View on{' '}
+                                {PORTAL_LABELS[(activeEval.sourcePortal as ListingPortal) || 'other'] ||
+                                  'Source'}
+                              </span>
+                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            </a>
+                          )}
                         </div>
                         <h2 className="text-lg sm:text-xl font-bold text-slate-900 mt-0.5 leading-snug">
                           {activeEval.buildingName}
@@ -1206,14 +1365,15 @@ export default function App() {
           <div className="grid grid-cols-4 h-16 items-center">
             {(
               [
+                { id: 'discover', label: 'Discover', icon: Search },
                 { id: 'evaluate', label: 'Evaluate', icon: Compass },
                 { id: 'map', label: 'Map', icon: MapIcon },
                 { id: 'saved', label: `Saved (${savedUnits.length})`, icon: Bookmark },
-                { id: 'compare', label: 'Compare', icon: Columns2 },
               ] as const
             ).map((tab) => {
               const Icon = tab.icon;
-              const active = activeTab === tab.id;
+              const active =
+                activeTab === tab.id || (tab.id === 'saved' && activeTab === 'compare');
               return (
                 <button
                   key={tab.id}
