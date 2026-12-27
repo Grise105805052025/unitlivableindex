@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import {
   type ComputedScorecard,
+  type FaultProximityTier,
+  type FloodRiskTier,
   type RentalEvaluation,
 } from '../lib/scoring';
 import { getCbdById } from '../lib/benchmarks';
@@ -45,6 +47,34 @@ function formatWinnerHeadline(
     return `${winners[0].unit.buildingName} ${verbPhrase}`;
   }
   return tiePhrase;
+}
+
+function formatFloodLabel(tier: FloodRiskTier): string {
+  if (tier === 'low') return 'Low';
+  if (tier === 'medium') return 'Moderate';
+  if (tier === 'high') return 'High';
+  return 'Unchecked';
+}
+
+function formatFaultLabel(tier: FaultProximityTier): string {
+  if (tier === 'gt_1km') return '> 1 km';
+  if (tier === '200m_to_1km') return '200m–1km';
+  if (tier === 'lt_200m') return '< 200m';
+  return 'Unchecked';
+}
+
+function getFloodDotClass(tier: FloodRiskTier): string {
+  if (tier === 'low') return 'bg-emerald-500';
+  if (tier === 'medium') return 'bg-amber-500';
+  if (tier === 'high') return 'bg-red-500';
+  return 'bg-slate-300';
+}
+
+function getFaultDotClass(tier: FaultProximityTier): string {
+  if (tier === 'gt_1km') return 'bg-emerald-500';
+  if (tier === '200m_to_1km') return 'bg-amber-500';
+  if (tier === 'lt_200m') return 'bg-red-500';
+  return 'bg-slate-300';
 }
 
 interface StorySlide {
@@ -128,10 +158,10 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
                       onClick={() => onSelectUnit(unit)}
                       className="text-left min-w-0 group"
                     >
-                      <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] truncate">
+                      <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] leading-snug">
                         {unit.buildingName}
                       </div>
-                      <div className="text-[11px] text-slate-500 truncate">
+                      <div className="text-[11px] text-slate-500 leading-snug mt-0.5">
                         {unit.barangay}
                         {p.status === 'overridden' ? ' · Field-verified' : ''}
                       </div>
@@ -198,12 +228,12 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
             <div className="text-xs text-teal-300 font-semibold">
               {compositeWinners.length > 1 ? 'Tied Top Picks' : 'Top Pick'} · {personaLabel}
             </div>
-            <div className="mt-1 flex items-end justify-between gap-3">
+            <div className="mt-1 flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <div className="text-lg sm:text-xl font-bold leading-snug truncate">
+                <div className="text-lg sm:text-xl font-bold leading-snug text-balance">
                   {compositeWinners.map((w) => w.unit.buildingName).join(' & ')}
                 </div>
-                <div className="text-xs text-slate-300 truncate mt-0.5">
+                <div className="text-xs text-slate-300 leading-snug mt-0.5">
                   {compositeWinners[0].unit.barangay} · Confidence: {compositeWinners[0].scorecard.confidence}
                 </div>
               </div>
@@ -232,11 +262,11 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
                       onClick={() => onSelectUnit(unit)}
                       className="text-left min-w-0 group flex-1"
                     >
-                      <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] truncate">
+                      <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] leading-snug">
                         {idx + 1}. {unit.buildingName}
                       </div>
-                      <div className="text-xs text-slate-500 truncate">
-                        PHP {unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm · {scorecard.availablePillarCount}/5 pillars
+                      <div className="text-xs text-slate-500 leading-snug mt-0.5">
+                        ₱{unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm · {scorecard.availablePillarCount}/5 pillars
                       </div>
                     </button>
                     <div className="text-right shrink-0">
@@ -308,11 +338,11 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <div className="text-sm font-bold text-slate-900 truncate">
+                      <div className="text-sm font-bold text-slate-900 leading-snug">
                         {unit.buildingName}
                       </div>
                       <div className="text-xs font-mono tabular-nums text-slate-500 mt-0.5">
-                        PHP {unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm
+                        ₱{unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm
                       </div>
                     </div>
                     <div className="text-right shrink-0 font-mono tabular-nums">
@@ -389,9 +419,15 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
         const flood = unit.overrides?.floodRiskTier ?? unit.rawSignals.floodRiskTier;
         const fault = unit.overrides?.faultProximityTier ?? unit.rawSignals.faultProximityTier;
         return (
-          <div className="mt-1.5 text-[11px] text-slate-600 capitalize">
-            Flood: <strong className="text-slate-800">{flood}</strong> · Fault:{' '}
-            <strong className="text-slate-800">{fault.replace(/_/g, ' ')}</strong>
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+            <span className="inline-flex items-center gap-1.5">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${getFloodDotClass(flood)}`} aria-hidden="true" />
+              Flood: <strong className="text-slate-800">{formatFloodLabel(flood)}</strong>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${getFaultDotClass(fault)}`} aria-hidden="true" />
+              Fault: <strong className="text-slate-800">{formatFaultLabel(fault)}</strong>
+            </span>
           </div>
         );
       }
@@ -472,10 +508,10 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
                   className="w-full min-h-[56px] py-3 flex items-center justify-between gap-3 text-left group hover:bg-slate-50 px-3 -mx-3 rounded-xl transition-colors"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] truncate">
+                    <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] leading-snug">
                       {unit.buildingName}
                     </div>
-                    <div className="text-xs text-slate-500 truncate">
+                    <div className="text-xs text-slate-500 leading-snug mt-0.5">
                       {scorecard.livableIndex}/100 ({scorecard.tier})
                       {isWinner ? ' · Top Pick' : ''} · Tap to open full audit
                     </div>
@@ -617,7 +653,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
 
       {/* Category Progress Readout + Previous/Next Controls */}
       <div className="flex items-center justify-between gap-2">
-        <div className="text-xs text-slate-500 font-medium truncate">
+        <div className="text-xs text-slate-500 font-medium leading-snug">
           <span className="font-mono font-bold tabular-nums text-slate-900">
             {String(activeIndex + 1).padStart(2, '0')}
           </span>
@@ -656,7 +692,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
       <div
         ref={scrollerRef}
         onScroll={handleScroll}
-        className="flex overflow-x-auto snap-x snap-mandatory scroll-smooth rounded-3xl [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        className="flex overflow-x-auto snap-x snap-mandatory scroll-smooth rounded-3xl no-scrollbar"
       >
         {slides.map((slide, idx) => (
           <article

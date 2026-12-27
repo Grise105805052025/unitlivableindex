@@ -247,7 +247,7 @@ export const AreaAutocompleteInput: React.FC<AreaAutocompleteInputProps> = ({
       {isOpen && suggestions.length > 0 && (
         <ul
           role="listbox"
-          className="absolute left-0 right-0 mt-1.5 z-40 bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden divide-y divide-slate-100 max-h-72 overflow-y-auto"
+          className="absolute left-0 right-0 mt-1.5 z-40 bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden divide-y divide-slate-100 max-h-72 overflow-y-auto scrollbar-subtle"
         >
           {suggestions.map((s, idx) => {
             const pred = s.placePrediction;
@@ -263,17 +263,17 @@ export const AreaAutocompleteInput: React.FC<AreaAutocompleteInputProps> = ({
                     handleSelectSuggestion(s);
                   }}
                   onMouseEnter={() => setActiveIndex(idx)}
-                  className={`w-full min-h-[48px] px-3.5 py-2.5 text-left flex items-start gap-2.5 transition-colors ${
+                  className={`w-full min-h-[48px] px-3.5 py-2.5 text-left flex items-start gap-2.5 transition-colors cursor-pointer ${
                     isHighlighted ? 'bg-teal-50/80' : 'hover:bg-slate-50 active:bg-slate-100'
                   }`}
                 >
                   <MapPin className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" aria-hidden="true" />
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-slate-900 truncate">
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-sm font-semibold text-slate-900 leading-snug">
                       {pred.mainText?.text || pred.text.text}
                     </div>
                     {pred.secondaryText?.text && (
-                      <div className="text-xs text-slate-500 truncate">
+                      <div className="text-xs text-slate-500 leading-snug">
                         {pred.secondaryText.text}
                       </div>
                     )}

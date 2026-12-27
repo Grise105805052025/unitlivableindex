@@ -2,15 +2,19 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowRight,
+  Car,
   Check,
   GalleryHorizontalEnd,
   LayoutList,
   Minus,
   Share2,
+  Star,
   X,
 } from 'lucide-react';
 import {
   computeLivableScorecard,
+  type FaultProximityTier,
+  type FloodRiskTier,
   type PillarWeights,
   type RentalEvaluation,
 } from '../lib/scoring';
@@ -38,6 +42,110 @@ function getScoreBarFill(score: number | null): string {
   if (score >= 65) return 'fill-amber-500';
   if (score >= 50) return 'fill-orange-500';
   return 'fill-red-600';
+}
+
+function formatFloodLabel(tier: FloodRiskTier): string {
+  if (tier === 'low') return 'Low';
+  if (tier === 'medium') return 'Moderate';
+  if (tier === 'high') return 'High';
+  return 'Unchecked';
+}
+
+function formatFaultLabel(tier: FaultProximityTier): string {
+  if (tier === 'gt_1km') return '> 1 km';
+  if (tier === '200m_to_1km') return '200m–1km';
+  if (tier === 'lt_200m') return '< 200m';
+  return 'Unchecked';
+}
+
+function getFloodDotClass(tier: FloodRiskTier): string {
+  if (tier === 'low') return 'bg-emerald-500';
+  if (tier === 'medium') return 'bg-amber-500';
+  if (tier === 'high') return 'bg-red-500';
+  return 'bg-slate-300';
+}
+
+function getFaultDotClass(tier: FaultProximityTier): string {
+  if (tier === 'gt_1km') return 'bg-emerald-500';
+  if (tier === '200m_to_1km') return 'bg-amber-500';
+  if (tier === 'lt_200m') return 'bg-red-500';
+  return 'bg-slate-300';
+}
+
+function getTrafficDotClass(mult: number | null): string {
+  if (mult === null) return 'bg-slate-300';
+  if (mult <= 1.4) return 'bg-emerald-500';
+  if (mult <= 1.8) return 'bg-amber-500';
+  return 'bg-red-500';
+}
+
+function renderCompactPillarCue(
+  key: 'S1' | 'S2' | 'S3' | 'S4' | 'S5',
+  unit: RentalEvaluation,
+  scorecard: ReturnType<typeof computeLivableScorecard>
+): React.ReactNode {
+  const sig = unit.rawSignals;
+  const ov = unit.overrides || {};
+
+  if (key === 'S1') {
+    return (
+      <div className="text-[11px] font-mono tabular-nums text-slate-600 mt-1.5 leading-snug">
+        ₱{scorecard.pricePerSqm.toLocaleString()}/sqm · {scorecard.priceRatio}x median
+      </div>
+    );
+  }
+  if (key === 'S2') {
+    const fibers = ov.fiberProviders ?? sig.fiberProviders;
+    const rush = scorecard.trafficTaxMultiplier;
+    return (
+      <div className="text-[11px] text-slate-600 mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 leading-snug">
+        <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getTrafficDotClass(rush)}`} />
+          {rush !== null ? `${rush.toFixed(2)}x rush` : 'No rush data'}
+        </span>
+        <span className="font-mono tabular-nums">{fibers.length} ISP{fibers.length === 1 ? '' : 's'}</span>
+      </div>
+    );
+  }
+  if (key === 'S3') {
+    const flood = ov.floodRiskTier ?? sig.floodRiskTier;
+    const fault = ov.faultProximityTier ?? sig.faultProximityTier;
+    return (
+      <div className="text-[11px] text-slate-600 mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-snug">
+        <span className="inline-flex items-center gap-1">
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getFloodDotClass(flood)}`} />
+          {formatFloodLabel(flood)}
+        </span>
+        <span className="inline-flex items-center gap-1">
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getFaultDotClass(fault)}`} />
+          {formatFaultLabel(fault)}
+        </span>
+      </div>
+    );
+  }
+  if (key === 'S4') {
+    const count = [
+      ov.hasGrocery15Min ?? sig.hasGrocery15Min,
+      ov.hasPharmacy15Min ?? sig.hasPharmacy15Min,
+      ov.hasConvenience15Min ?? sig.hasConvenience15Min,
+      ov.hasLaundryWater15Min ?? sig.hasLaundryWater15Min,
+    ].filter(Boolean).length;
+    return (
+      <div className="text-[11px] text-slate-600 mt-1.5 leading-snug">
+        <span className="font-mono font-semibold tabular-nums text-slate-800">{count}/4</span> walkable anchors
+      </div>
+    );
+  }
+  const rating = ov.recencyWeightedRating ?? sig.recencyWeightedRating ?? sig.googleRating;
+  const reviews = ov.reviewCount ?? sig.reviewCount;
+  return (
+    <div className="text-[11px] text-slate-600 mt-1.5 inline-flex items-center gap-1 leading-snug">
+      <Star className="w-3 h-3 text-amber-500 fill-amber-400 shrink-0" aria-hidden="true" />
+      <span className="font-mono tabular-nums">
+        {rating !== null ? rating.toFixed(1) : '—'} ({reviews})
+      </span>
+    </div>
+  );
 }
 
 export const CompareView: React.FC<CompareViewProps> = ({
@@ -153,7 +261,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
         >
           {isTwoUnitPortrait ? (
             <div className="grid grid-cols-2 divide-x divide-slate-200">
-              {rows.map(({ unit, scorecard }) => {
+              {rows.map(({ unit, scorecard }, idx) => {
                 const isWinner = scorecard.livableIndex === maxComposite;
                 const colors = getTierColorClasses(scorecard.tier);
                 return (
@@ -163,26 +271,36 @@ export const CompareView: React.FC<CompareViewProps> = ({
                       isWinner ? 'bg-teal-50/35' : ''
                     }`}
                   >
-                    <div className="flex items-start justify-between gap-1">
+                    {/* Decoupled top utility strip so condo name gets 100% column width */}
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-1 -mt-1.5 -mr-1.5">
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            isWinner ? 'text-[#0F766E]' : 'text-slate-400'
+                          }`}
+                        >
+                          {isWinner ? 'Top Pick' : `Option ${idx + 1}`}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveFromCompare(unit.id)}
+                          aria-label={`Remove ${unit.buildingName} from comparison`}
+                          className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 shrink-0 transition-colors"
+                        >
+                          <X className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </div>
                       <button
                         type="button"
                         onClick={() => onSelectUnit(unit)}
-                        className="text-left min-w-0 group py-0.5"
+                        className="w-full text-left group"
                       >
-                        <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] leading-snug line-clamp-2">
+                        <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] leading-snug">
                           {unit.buildingName}
                         </div>
-                        <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                        <div className="text-[11px] text-slate-500 leading-snug mt-0.5">
                           {unit.barangay}
                         </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveFromCompare(unit.id)}
-                        aria-label={`Remove ${unit.buildingName} from comparison`}
-                        className="min-h-[44px] min-w-[44px] -mt-2 -mr-2 inline-flex items-center justify-center text-slate-400 hover:text-red-600 shrink-0 transition-colors"
-                      >
-                        <X className="w-4 h-4" aria-hidden="true" />
                       </button>
                     </div>
 
@@ -196,10 +314,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        {isWinner && (
-                          <span className="font-semibold text-[#0F766E]">Top Pick · </span>
-                        )}
-                        <span>{scorecard.availablePillarCount}/5 pillars</span>
+                        {scorecard.availablePillarCount}/5 pillars
                       </div>
                     </div>
                   </div>
@@ -214,24 +329,24 @@ export const CompareView: React.FC<CompareViewProps> = ({
                 return (
                   <div
                     key={unit.id}
-                    className={`px-4 py-3 flex items-center justify-between gap-2 ${
+                    className={`px-4 py-3 flex items-start justify-between gap-2.5 ${
                       isWinner ? 'bg-teal-50/35' : ''
                     }`}
                   >
                     <button
                       type="button"
                       onClick={() => onSelectUnit(unit)}
-                      className="text-left min-w-0 flex-1 py-1 group"
+                      className="text-left min-w-0 flex-1 py-0.5 group"
                     >
-                      <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] truncate">
+                      <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] leading-snug">
                         {unit.buildingName}
                       </div>
-                      <div className="text-xs text-slate-500 truncate">
+                      <div className="text-xs text-slate-500 leading-snug mt-0.5">
                         {unit.barangay} · {scorecard.confidence} ({scorecard.availablePillarCount}/5)
                       </div>
                     </button>
 
-                    <div className="text-right shrink-0">
+                    <div className="text-right shrink-0 pt-0.5">
                       <div className="flex items-baseline justify-end gap-1.5">
                         <span className="text-2xl font-mono font-bold tabular-nums text-slate-900">
                           {scorecard.livableIndex}
@@ -249,7 +364,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                       type="button"
                       onClick={() => onRemoveFromCompare(unit.id)}
                       aria-label={`Remove ${unit.buildingName} from comparison`}
-                      className="min-h-[44px] min-w-[44px] -mr-2 inline-flex items-center justify-center text-slate-400 hover:text-red-600 shrink-0 transition-colors"
+                      className="min-h-[44px] min-w-[44px] -mt-1 -mr-2 inline-flex items-center justify-center text-slate-400 hover:text-red-600 shrink-0 transition-colors"
                     >
                       <X className="w-4 h-4" aria-hidden="true" />
                     </button>
@@ -284,21 +399,21 @@ export const CompareView: React.FC<CompareViewProps> = ({
                     key={unit.id}
                     className={`p-3.5 min-w-0 ${isBestRate ? 'bg-teal-50/45' : ''}`}
                   >
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span className="text-[11px] font-medium text-slate-500 truncate">
+                    <div className="flex items-start justify-between gap-1.5 mb-1">
+                      <span className="text-[11px] font-medium text-slate-500 leading-snug">
                         {unit.buildingName}
                       </span>
                       {isBestRate && (
                         <span className="text-[11px] font-semibold text-[#0F766E] shrink-0">
-                          Best rate
+                          Best
                         </span>
                       )}
                     </div>
                     <div className="text-sm font-mono font-bold tabular-nums text-slate-900">
-                      PHP {unit.monthlyRentPhp.toLocaleString()}/mo
+                      ₱{unit.monthlyRentPhp.toLocaleString()}/mo
                     </div>
-                    <div className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5">
-                      {unit.floorAreaSqm} sqm · PHP {scorecard.pricePerSqm.toLocaleString()}/sqm ({scorecard.priceRatio}x)
+                    <div className="text-[11px] font-mono tabular-nums text-slate-500 mt-0.5 leading-snug">
+                      {unit.floorAreaSqm} sqm · ₱{scorecard.pricePerSqm.toLocaleString()}/sqm ({scorecard.priceRatio}x)
                     </div>
                   </div>
                 );
@@ -334,8 +449,8 @@ export const CompareView: React.FC<CompareViewProps> = ({
                         key={unit.id}
                         className={`p-3.5 min-w-0 ${isBest ? 'bg-teal-50/45' : ''}`}
                       >
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <span className="text-[11px] font-medium text-slate-500 truncate">
+                        <div className="flex items-start justify-between gap-1.5 mb-1">
+                          <span className="text-[11px] font-medium text-slate-500 leading-snug">
                             {unit.buildingName}
                           </span>
                           {isBest && (
@@ -349,7 +464,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                             {p.score !== null ? `${p.score}/100` : 'Missing'}
                           </span>
                           <span className="text-[11px] font-mono tabular-nums text-slate-500 shrink-0">
-                            wt {Math.round(p.effectiveWeight * 100)}%
+                            {Math.round(p.effectiveWeight * 100)}% wt
                           </span>
                         </div>
                         <svg
@@ -368,9 +483,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                             className={getScoreBarFill(p.score)}
                           />
                         </svg>
-                        <div className="text-[11px] text-slate-500 mt-1.5 line-clamp-2 leading-snug">
-                          {p.formulaNote}
-                        </div>
+                        {renderCompactPillarCue(key, unit, scorecard)}
                       </div>
                     );
                   })}
@@ -395,13 +508,19 @@ export const CompareView: React.FC<CompareViewProps> = ({
                 const cbd = getCbdById(unit.targetCbdId);
                 return (
                   <div key={unit.id} className="p-3.5 min-w-0">
-                    <div className="text-[11px] font-medium text-slate-500 truncate mb-1">
+                    <div className="text-[11px] font-medium text-slate-500 leading-snug mb-1">
                       {unit.buildingName}
                     </div>
-                    <div className="text-xs font-mono font-semibold tabular-nums text-slate-800">
-                      {scorecard.trafficTaxMultiplier !== null
-                        ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush to ${cbd.shortName}`
-                        : 'Not measured'}
+                    <div className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold tabular-nums text-slate-800 leading-snug">
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${getTrafficDotClass(scorecard.trafficTaxMultiplier)}`}
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {scorecard.trafficTaxMultiplier !== null
+                          ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush to ${cbd.shortName}`
+                          : 'Not measured'}
+                      </span>
                     </div>
                   </div>
                 );
@@ -426,14 +545,18 @@ export const CompareView: React.FC<CompareViewProps> = ({
                 const fault = unit.overrides?.faultProximityTier ?? unit.rawSignals.faultProximityTier;
                 return (
                   <div key={unit.id} className="p-3.5 min-w-0">
-                    <div className="text-[11px] font-medium text-slate-500 truncate mb-1">
+                    <div className="text-[11px] font-medium text-slate-500 leading-snug mb-1.5">
                       {unit.buildingName}
                     </div>
-                    <div className="text-xs text-slate-700 capitalize leading-relaxed">
-                      Flood: <strong>{flood}</strong>
-                      <br className={isTwoUnitPortrait ? '' : 'hidden'} />
-                      {!isTwoUnitPortrait && ' · '}
-                      Fault: <strong>{fault.replace(/_/g, ' ')}</strong>
+                    <div className={isTwoUnitPortrait ? 'space-y-1 text-xs text-slate-700' : 'flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-700'}>
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${getFloodDotClass(flood)}`} aria-hidden="true" />
+                        <span>Flood: <strong>{formatFloodLabel(flood)}</strong></span>
+                      </div>
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${getFaultDotClass(fault)}`} aria-hidden="true" />
+                        <span>Fault: <strong>{formatFaultLabel(fault)}</strong></span>
+                      </div>
                     </div>
                   </div>
                 );
@@ -466,7 +589,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                 ];
                 return (
                   <div key={unit.id} className="p-3.5 min-w-0">
-                    <div className="text-[11px] font-medium text-slate-500 truncate mb-1.5">
+                    <div className="text-[11px] font-medium text-slate-500 leading-snug mb-1.5">
                       {unit.buildingName}
                     </div>
                     <div className={isTwoUnitPortrait ? 'space-y-1 text-xs' : 'grid grid-cols-2 gap-1.5 text-xs'}>
@@ -495,7 +618,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
       </div>
 
       {/* DESKTOP & TABLET LANDSCAPE VIEW (>=768px): Full Multi-Column Matrix */}
-      <div className="hidden md:block bg-white border border-slate-200 rounded-2xl overflow-x-auto">
+      <div className="hidden md:block bg-white border border-slate-200 rounded-2xl overflow-x-auto scrollbar-subtle">
         <table className="w-full min-w-[640px] text-left border-collapse">
           <thead>
             <tr className="border-b border-slate-200">
@@ -511,10 +634,10 @@ export const CompareView: React.FC<CompareViewProps> = ({
                         onClick={() => onSelectUnit(unit)}
                         className="text-left group min-w-0"
                       >
-                        <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] transition-colors line-clamp-1">
+                        <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] transition-colors leading-snug">
                           {unit.buildingName}
                         </div>
-                        <div className="text-xs text-slate-500 font-normal truncate">
+                        <div className="text-xs text-slate-500 font-normal leading-snug mt-0.5">
                           {unit.barangay}
                         </div>
                       </button>
@@ -560,7 +683,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                   >
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="font-semibold text-slate-900">
-                        PHP {unit.monthlyRentPhp.toLocaleString()}/mo
+                        ₱{unit.monthlyRentPhp.toLocaleString()}/mo
                       </span>
                       {isBestRate && (
                         <span className="text-[11px] font-sans font-semibold text-[#0F766E]">
@@ -569,7 +692,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                       )}
                     </div>
                     <div className="text-xs text-slate-500">
-                      {unit.floorAreaSqm} sqm · PHP {scorecard.pricePerSqm.toLocaleString()}/sqm ({scorecard.priceRatio}x median)
+                      {unit.floorAreaSqm} sqm · ₱{scorecard.pricePerSqm.toLocaleString()}/sqm ({scorecard.priceRatio}x median)
                     </div>
                   </td>
                 );
@@ -587,6 +710,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                   {rows.map(({ unit, scorecard }) => {
                     const p = scorecard.pillars[key];
                     const isBest = p.score !== null && p.score === best && best >= 0;
+                    const barPct = p.score !== null ? Math.max(4, Math.min(100, p.score)) : 0;
                     return (
                       <td
                         key={unit.id}
@@ -605,9 +729,23 @@ export const CompareView: React.FC<CompareViewProps> = ({
                             wt {Math.round(p.effectiveWeight * 100)}%
                           </span>
                         </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5 line-clamp-2">
-                          {p.formulaNote}
-                        </div>
+                        <svg
+                          className="h-1.5 w-full block rounded-full overflow-hidden mt-1.5"
+                          viewBox="0 0 100 6"
+                          preserveAspectRatio="none"
+                          aria-hidden="true"
+                        >
+                          <rect x="0" y="0" width="100" height="6" rx="3" className="fill-slate-100" />
+                          <rect
+                            x="0"
+                            y="0"
+                            width={barPct}
+                            height="6"
+                            rx="3"
+                            className={getScoreBarFill(p.score)}
+                          />
+                        </svg>
+                        {renderCompactPillarCue(key, unit, scorecard)}
                       </td>
                     );
                   })}
@@ -621,9 +759,18 @@ export const CompareView: React.FC<CompareViewProps> = ({
                 const cbd = getCbdById(unit.targetCbdId);
                 return (
                   <td key={unit.id} className="p-3.5 border-l border-slate-100 text-xs text-slate-700 font-mono tabular-nums">
-                    {scorecard.trafficTaxMultiplier !== null
-                      ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush multiplier to ${cbd.shortName}`
-                      : 'Not measured'}
+                    <span className="inline-flex items-center gap-1.5">
+                      <Car className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                      <span
+                        className={`w-2 h-2 rounded-full shrink-0 ${getTrafficDotClass(scorecard.trafficTaxMultiplier)}`}
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {scorecard.trafficTaxMultiplier !== null
+                          ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush to ${cbd.shortName}`
+                          : 'Not measured'}
+                      </span>
+                    </span>
                   </td>
                 );
               })}
@@ -635,9 +782,17 @@ export const CompareView: React.FC<CompareViewProps> = ({
                 const flood = unit.overrides?.floodRiskTier ?? unit.rawSignals.floodRiskTier;
                 const fault = unit.overrides?.faultProximityTier ?? unit.rawSignals.faultProximityTier;
                 return (
-                  <td key={unit.id} className="p-3.5 border-l border-slate-100 text-xs text-slate-700 capitalize">
-                    Flood: <strong>{flood}</strong> · Fault:{' '}
-                    <strong>{fault.replace(/_/g, ' ')}</strong>
+                  <td key={unit.id} className="p-3.5 border-l border-slate-100 text-xs text-slate-700">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${getFloodDotClass(flood)}`} aria-hidden="true" />
+                        Flood: <strong>{formatFloodLabel(flood)}</strong>
+                      </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${getFaultDotClass(fault)}`} aria-hidden="true" />
+                        Fault: <strong>{formatFaultLabel(fault)}</strong>
+                      </span>
+                    </div>
                   </td>
                 );
               })}

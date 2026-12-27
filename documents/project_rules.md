@@ -17,8 +17,64 @@ Standing workflow, documentation, and UX rules that apply across all future work
   - **`[Major] <Name of Feature>`** (`major_<feature_slug>.md`) — Plan created **before** implementing any major feature.
   - **`[Minor] <Name of Feature>`** (`minor_<feature_slug>.md`) — Plan created **before** implementing any minor feature.
   - **Test Proposal** (`test_proposal.md`) — Living specification used to define automated and manual tests moving forward.
+  - **Dated Audit Reports** (`<topic>_audit_YYYY-MM-DD.md`) — Point-in-time UX, layout, or quality audits dated so follow-up analyses can be tracked chronologically.
 
 ## 3. Navigation, Motion & State Standards
-- **Peer Tabs vs. Nested Screens**: Switching between root bottom tabs never displays a Back button. Display the mobile contextual Back button only when navigating into a nested screen inside a tab.
-- **Standardized Nested Page Transition**: All nested pages must use the directional push/pop slide transition synchronized with the staggered header logo ↔ Back button swap, while root tab switches use a subtle quick fade.
-- **State & Scroll Preservation**: Keep visited tabs alive and preserve per-tab UI state, inputs, viewport state, and scroll positions across tab switches.
+- **Peer Tabs vs. Nested Screens** *(Mobile & Tablet)*: Switching between root bottom tabs never displays a Back button. Display the mobile contextual Back button only when navigating into a nested screen inside a tab.
+- **Standardized Nested Page Transition** *(All Screens)*: All nested pages must use the directional push/pop slide transition synchronized with the staggered header logo ↔ Back button swap, while root tab switches use a subtle quick fade.
+- **State & Scroll Preservation** *(All Screens)*: Keep visited tabs alive and preserve per-tab UI state, inputs, viewport state, and scroll positions across tab switches.
+
+## 4. UI/UX & Responsive Layout Standards
+
+Viewport tiers referenced below:
+- **Mobile**: `<640px` / `<768px` (portrait smartphones)
+- **Tablet**: `640px–1023px` (landscape phones & tablets)
+- **Desktop / Large Screens**: `>=1024px` (laptops & wide displays)
+- **All Screens**: Universal across Mobile, Tablet, and Desktop
+
+### 4.1 Layout Space, Wrapping & Anti-Squeeze Discipline
+- **No Squeezed Text or "Chimney" Layouts** *(Mobile & Tablet; adaptable inline rows on Desktop)*:
+  - Never pin action buttons (`Share`, `Save`, `Remove`), scores, or close icons beside titles/addresses in ways that crush text into narrow vertical columns while leaving dead whitespace underneath.
+  - On **Mobile**, separate card/sheet headers into clean full-width bands (e.g., 100%-width identity block above a `grid-cols-2` action row, or a slim top status + `X` utility strip above a 100%-width unit name).
+  - On **Tablet & Desktop**, action rows may sit inline (`sm:flex`) only when remaining horizontal width keeps titles unobstructed.
+- **Above-the-Fold Prioritization & Adaptive Density** *(Mobile vs. Desktop / Large Screens)*:
+  - On **Mobile** (and narrow **Tablet** portrait), collapse secondary parameter/search inputs into a compact summary bar with an explicit `Edit / Search` toggle when opening a unit from Discover, Saved, or Compare so the primary Scorecard appears immediately above the fold; render comparisons as zero-horizontal-scroll portrait stacks.
+  - On **Desktop / Large Screens**, keep inputs expanded alongside sticky multi-column views (e.g., Evaluate + sticky Map Explorer) and render full multi-column comparison matrices.
+
+### 4.2 Typography, Copy & Truncation
+- **Zero Unintended Ellipsis Truncation** *(All Screens)*:
+  - Avoid `truncate` and `line-clamp-*` on property names, tower numbers, addresses, autocomplete options, comparison headers, headlines, and citations. Let text wrap naturally (`leading-snug`, `leading-relaxed`, `text-balance`).
+  - *Allowed exception*: Long user-authored viewing notes may collapse behind an explicit, accessible `"Read full note"` / `"Show less"` toggle.
+- **Title-First Hierarchy & Zero Redundant Copy** *(All Screens)*:
+  - Lead cards and scorecards with the primary entity name (`buildingName`), followed by full `address` and secondary provenance metadata (`Sample Benchmark` / `Live Evaluation`).
+  - Never bake status suffixes (e.g., `(Sample Benchmark)`) into entity titles when already shown as metadata, and never repeat `barangay` when already contained inside `address`.
+- **Zero Orphaned Separators (`·`)** *(All Screens — critical on Mobile & Tablet)*:
+  - Never render standalone `<span>·</span>` elements as flex children inside `flex-wrap` rows where narrow widths can strand the dot on its own line. Either join text inline (`items.join(' · ')`) or separate items cleanly with spacing (`gap-x-2.5`).
+
+### 4.3 Visual-First Telemetry & Chip Hierarchy
+- **Visual Indicators Over Dense Text** *(All Screens)*:
+  - Replace text-heavy telemetry, multi-clause formula strings, and raw enum tokens (`gt_1km`, `200m_to_1km`) with semantic icons, color-coded severity dots, Fiber signal bars, proportional SVG stacked weight bars, SVG score bars, and tier-colored Saved pillar indicators.
+  - Humanize all risk/proximity labels (`Low`, `Moderate`, `High`, `> 1 km`, `200m–1km`, `< 200m`).
+  - Adapt circular gauge sizes across viewports (`104px` on **Mobile**, `132px` on **Tablet & Desktop**) so adjacent confidence readouts remain balanced.
+- **Labels Above Chips & High-Contrast Chip Styling** *(All Screens)*:
+  - Always place category labels (`Popular Areas`, `Portals`, `Quick-Start Benchmarks`, `Nearby Layers`, `Presets`) cleanly **above** their chip groups—never inline on the same baseline.
+  - Keep interactive shortcut/filter chips visually crisp and distinct (bordered white surfaces with semibold labels and solid brand-colored active states) rather than overly muted flat fills.
+  - Separate utility action buttons (`Walk to Transit`, `Drop Pin`, `Refresh Live Commute`) onto their own row apart from filter chips.
+
+### 4.4 Scrollbar Hierarchy
+- **One Distinct Primary Scrollbar** *(All Screens)*:
+  - Keep the document's main vertical scrollbar native and distinct so users always recognize page depth.
+- **Muted Nested Scrollbars (`.scrollbar-subtle`)** *(All Screens for vertical sheets/menus; Tablet & Desktop for wide tables)*:
+  - Apply `.scrollbar-subtle` (thin `5px` translucent thumb on transparent track) to all nested vertical scroll containers (bottom sheets, modals, autocomplete dropdowns) and to wide horizontal comparison tables on **Tablet & Desktop**.
+- **Clean Horizontal Swipe Rails (`.no-scrollbar` + Edge Fade)** *(All Screens)*:
+  - Hide scrollbars completely on horizontal chip rails and swipe carousels (`MapExplorer` layers, `CompareStoryDeck`, `DiscoveryHighlightsCarousel`) and add a subtle right-edge fade cue where items overflow horizontally.
+
+### 4.5 Touch Ergonomics, Inputs & Styling Hygiene
+- **Touch Targets & Tactile Navigation** *(Mobile & Tablet)*:
+  - Maintain `min-h-[40px]`–`min-h-[44px]` touch targets on all interactive buttons, chips, and icon controls.
+  - Render a crisp top accent indicator bar and subtle tactile press feedback (`active:scale-95`) on active **Mobile** bottom navigation tabs.
+- **Mobile Keyboard & Numeric Input Ergonomics** *(Mobile & Tablet)*:
+  - Pair numeric inputs with `inputMode="numeric"` (or `"decimal"`) and inline unit adornments (`₱`, `sqm`, `/sqm`).
+- **Tailwind-Only Styling Discipline** *(All Screens)*:
+  - Avoid inline `style` attributes; use Tailwind utilities and responsive SVG `viewBox` graphics for dynamic widths, bars, and markers.
+

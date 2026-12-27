@@ -337,7 +337,7 @@ export function DiscoveryHighlightsCarousel({
             type="button"
             onClick={() => goToSlide(activeIndex - 1)}
             aria-label="Previous highlight"
-            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]"
+            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]"
           >
             <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -345,7 +345,7 @@ export function DiscoveryHighlightsCarousel({
             type="button"
             onClick={() => goToSlide(activeIndex + 1)}
             aria-label="Next highlight"
-            className="min-h-[32px] min-w-[32px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]"
+            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]"
           >
             <ChevronRight className="w-4 h-4" aria-hidden="true" />
           </button>

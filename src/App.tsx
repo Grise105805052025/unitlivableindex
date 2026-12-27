@@ -2,23 +2,39 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { APIProvider } from '@vis.gl/react-google-maps';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
+  AlertTriangle,
   ArrowLeft,
   Bookmark,
   BookmarkCheck,
+  Car,
+  Check,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Cloud,
   Columns2,
   Compass,
+  Droplets,
   ExternalLink,
   Loader2,
   LogIn,
   LogOut,
   Map as MapIcon,
+  Pencil,
+  Pill,
   RefreshCw,
   Search,
   Share2,
+  ShieldAlert,
+  ShoppingBag,
   SlidersHorizontal,
+  Sparkles,
+  Star,
+  Store,
+  Tag,
+  TrainFront,
   Trash2,
+  Wifi,
 } from 'lucide-react';
 import {
   computeLivableScorecard,
@@ -90,6 +106,66 @@ function writeLocalSaved(items: RentalEvaluation[]): void {
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function formatFloodLabel(tier: string): string {
+  switch (tier) {
+    case 'low':
+      return 'Low Flood';
+    case 'medium':
+      return 'Moderate Flood';
+    case 'high':
+      return 'High Flood';
+    default:
+      return 'Flood Unchecked';
+  }
+}
+
+function formatFaultLabel(tier: string): string {
+  switch (tier) {
+    case 'gt_1km':
+      return '>1 km Fault';
+    case '200m_to_1km':
+      return '200m–1 km Fault';
+    case 'lt_200m':
+      return '<200m Fault';
+    default:
+      return 'Fault Unchecked';
+  }
+}
+
+function getFloodDotClass(tier: string): string {
+  switch (tier) {
+    case 'low':
+      return 'bg-emerald-500';
+    case 'medium':
+      return 'bg-amber-500';
+    case 'high':
+      return 'bg-red-500';
+    default:
+      return 'bg-slate-300';
+  }
+}
+
+function getFaultDotClass(tier: string): string {
+  switch (tier) {
+    case 'gt_1km':
+      return 'bg-emerald-500';
+    case '200m_to_1km':
+      return 'bg-amber-500';
+    case 'lt_200m':
+      return 'bg-red-500';
+    default:
+      return 'bg-slate-300';
+  }
+}
+
+function getTrafficDotClass(multiplier: number | null): string {
+  if (multiplier === null) return 'bg-slate-300';
+  if (multiplier <= 1.45) return 'bg-emerald-500';
+  if (multiplier <= 2.0) return 'bg-amber-500';
+  if (multiplier <= 2.5) return 'bg-orange-500';
+  return 'bg-red-500';
 }
 
 export default function App() {
@@ -172,6 +248,8 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [detailPillar, setDetailPillar] = useState<'S1' | 'S2' | 'S3' | 'S4' | 'S5' | null>(null);
   const [shareMode, setShareMode] = useState<'single' | 'compare' | null>(null);
+  const [showEvalInputs, setShowEvalInputs] = useState(true);
+  const [expandedSavedNotes, setExpandedSavedNotes] = useState<Record<string, boolean>>({});
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -667,10 +745,12 @@ export default function App() {
             data?.error ||
               `Could not pinpoint "${payload.buildingName}" automatically. Search the tower or street name below — rent and sqm are already pre-filled.`
           );
+          setShowEvalInputs(true);
           navigateToTab('evaluate', { scrollTop: true });
           return;
         }
 
+        setShowEvalInputs(false);
         navigateToTab('evaluate', { scrollTop: true });
         await runLiveEvaluation(
           {
@@ -940,7 +1020,7 @@ export default function App() {
                   ) : (
                     <Cloud className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
                   )}
-                  <span className="hidden sm:inline max-w-[110px] truncate">
+                  <span className="hidden sm:inline">
                     {user.displayName?.split(' ')[0] || 'Synced'}
                   </span>
                   <LogOut className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
@@ -981,7 +1061,10 @@ export default function App() {
                   persistPreferences(activePersona, customWeights, nextCbd);
                 }}
                 onScoreListing={handleScoreDiscoveredListing}
-                onJumpToManualEvaluate={() => navigateToTab('evaluate', { scrollTop: true })}
+                onJumpToManualEvaluate={() => {
+                  setShowEvalInputs(true);
+                  navigateToTab('evaluate', { scrollTop: true });
+                }}
               />
             </div>
           )}
@@ -995,16 +1078,53 @@ export default function App() {
               aria-hidden={activeTab !== 'evaluate'}
             >
               {/* Left / Primary Evaluation Column */}
-              <div className="lg:col-span-7 space-y-5">
-                {/* Search & Unit Parameters Card */}
-                <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4">
-                  <div className="space-y-1">
-                    <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
-                      Evaluate a Metro Manila Rental
-                    </h1>
-                    <p className="text-xs sm:text-sm text-slate-600">
-                      Transparent 0–100 scoring across rent value, rush-hour Traffic Tax, flood & fault hazards, 15-min walkability, and building reviews.
-                    </p>
+              <div className="lg:col-span-7 space-y-4 sm:space-y-5">
+                {/* Compact Collapsible Summary Bar on Mobile when viewing a loaded unit */}
+                {!showEvalInputs && (
+                  <section className="lg:hidden bg-white border border-slate-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+                        Unit Parameters
+                      </div>
+                      <div className="text-xs font-mono font-semibold tabular-nums text-slate-800 leading-snug">
+                        ₱{activeEval.monthlyRentPhp.toLocaleString()}/mo · {activeEval.floorAreaSqm} sqm · {cbdObj.shortName}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowEvalInputs(true)}
+                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
+                      <span>Edit / Search</span>
+                      <ChevronDown className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                    </button>
+                  </section>
+                )}
+
+                {/* Search & Unit Parameters Card (always visible on desktop; toggleable on mobile) */}
+                <section
+                  className={`${
+                    showEvalInputs ? 'block' : 'hidden lg:block'
+                  } bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <h1 className="text-lg sm:text-2xl font-bold tracking-tight text-slate-900">
+                        Evaluate a Metro Manila Rental
+                      </h1>
+                      <p className="text-xs sm:text-sm text-slate-600">
+                        0–100 scoring across rent value, rush-hour traffic, hazards, walkability, and building reviews.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowEvalInputs(false)}
+                      aria-label="Hide search inputs"
+                      className="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 shrink-0 cursor-pointer"
+                    >
+                      <ChevronUp className="w-4 h-4" aria-hidden="true" />
+                    </button>
                   </div>
 
                   <PlaceSearchInput
@@ -1019,55 +1139,76 @@ export default function App() {
                     }}
                   />
 
-                  {/* Unit Inputs Grid */}
+                  {/* Unit Inputs Grid with mobile numeric keypads & inline units */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <label className="block space-y-1">
-                      <span className="text-[11px] font-medium text-slate-500">Monthly Rent (PHP)</span>
-                      <input
-                        type="number"
-                        min={1000}
-                        step={500}
-                        value={activeEval.monthlyRentPhp}
-                        onChange={(e) =>
-                          setActiveEval((curr) => ({
-                            ...curr,
-                            monthlyRentPhp: Math.max(0, Number(e.target.value) || 0),
-                          }))
-                        }
-                        className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
-                      />
+                      <span className="text-[11px] font-medium text-slate-500">Monthly Rent</span>
+                      <div className="relative flex items-center">
+                        <span className="pointer-events-none absolute left-3 text-xs font-mono font-semibold text-slate-400">
+                          ₱
+                        </span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={1000}
+                          step={500}
+                          value={activeEval.monthlyRentPhp}
+                          onChange={(e) =>
+                            setActiveEval((curr) => ({
+                              ...curr,
+                              monthlyRentPhp: Math.max(0, Number(e.target.value) || 0),
+                            }))
+                          }
+                          className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 pl-7 pr-2.5 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
+                        />
+                      </div>
                     </label>
                     <label className="block space-y-1">
-                      <span className="text-[11px] font-medium text-slate-500">Floor Area (sqm)</span>
-                      <input
-                        type="number"
-                        min={6}
-                        step={1}
-                        value={activeEval.floorAreaSqm}
-                        onChange={(e) =>
-                          setActiveEval((curr) => ({
-                            ...curr,
-                            floorAreaSqm: Math.max(1, Number(e.target.value) || 1),
-                          }))
-                        }
-                        className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
-                      />
+                      <span className="text-[11px] font-medium text-slate-500">Floor Area</span>
+                      <div className="relative flex items-center">
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={6}
+                          step={1}
+                          value={activeEval.floorAreaSqm}
+                          onChange={(e) =>
+                            setActiveEval((curr) => ({
+                              ...curr,
+                              floorAreaSqm: Math.max(1, Number(e.target.value) || 1),
+                            }))
+                          }
+                          className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 pl-3 pr-11 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
+                        />
+                        <span className="pointer-events-none absolute right-3 text-[11px] font-mono text-slate-400">
+                          sqm
+                        </span>
+                      </div>
                     </label>
                     <label className="block space-y-1">
-                      <span className="text-[11px] font-medium text-slate-500">Area Median (/sqm)</span>
-                      <input
-                        type="number"
-                        min={100}
-                        step={20}
-                        value={activeEval.areaMedianPricePerSqm}
-                        onChange={(e) =>
-                          setActiveEval((curr) => ({
-                            ...curr,
-                            areaMedianPricePerSqm: Math.max(100, Number(e.target.value) || 100),
-                          }))
-                        }
-                        className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
-                      />
+                      <span className="text-[11px] font-medium text-slate-500">Area Median</span>
+                      <div className="relative flex items-center">
+                        <span className="pointer-events-none absolute left-3 text-xs font-mono font-semibold text-slate-400">
+                          ₱
+                        </span>
+                        <input
+                          type="number"
+                          inputMode="numeric"
+                          min={100}
+                          step={20}
+                          value={activeEval.areaMedianPricePerSqm}
+                          onChange={(e) =>
+                            setActiveEval((curr) => ({
+                              ...curr,
+                              areaMedianPricePerSqm: Math.max(100, Number(e.target.value) || 100),
+                            }))
+                          }
+                          className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 pl-7 pr-11 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
+                        />
+                        <span className="pointer-events-none absolute right-2.5 text-[10px] font-mono text-slate-400">
+                          /sqm
+                        </span>
+                      </div>
                     </label>
                     <label className="block space-y-1">
                       <span className="text-[11px] font-medium text-slate-500">Target Work CBD</span>
@@ -1089,112 +1230,487 @@ export default function App() {
                     </label>
                   </div>
 
-                  {/* Quick-Start Benchmarks + Re-run Live Check */}
-                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-medium text-slate-500 mr-1">Benchmarks:</span>
-                      {METRO_MANILA_BENCHMARKS.map((bm) => (
-                        <button
-                          key={bm.id}
-                          type="button"
-                          onClick={() => {
-                            setActiveEval(bm);
-                            setEvalError(null);
-                            setIntelWarning(null);
-                          }}
-                          className={`min-h-[34px] px-2.5 rounded-lg text-xs font-medium transition-colors ${
-                            activeEval.id === bm.id
-                              ? 'bg-slate-900 text-white'
-                              : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                          }`}
-                        >
-                          {bm.buildingName.split(' (')[0]}
-                        </button>
-                      ))}
+                  {/* Quick-Start Benchmarks (Label clearly above chips) + Re-run Live Check */}
+                  <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
+                    <div className="space-y-1.5">
+                      <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                        Quick-Start Benchmarks
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {METRO_MANILA_BENCHMARKS.map((bm) => (
+                          <button
+                            key={bm.id}
+                            type="button"
+                            onClick={() => {
+                              setActiveEval(bm);
+                              setEvalError(null);
+                              setIntelWarning(null);
+                            }}
+                            className={`min-h-[40px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                              activeEval.id === bm.id
+                                ? 'bg-slate-900 text-white'
+                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                            }`}
+                          >
+                            {bm.buildingName}
+                          </button>
+                        ))}
+                      </div>
                     </div>
 
                     {!activeEval.isBenchmark && (
-                      <button
-                        type="button"
-                        disabled={Boolean(evalStage)}
-                        onClick={() =>
-                          void runLiveEvaluation(
-                            {
-                              placeId: activeEval.placeId,
-                              buildingName: activeEval.buildingName,
-                              address: activeEval.address,
-                              lat: activeEval.lat,
-                              lng: activeEval.lng,
-                            },
-                            activeEval.monthlyRentPhp,
-                            activeEval.floorAreaSqm,
-                            activeEval.targetCbdId
-                          )
-                        }
-                        className="min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold text-[#0F766E] hover:bg-teal-50 disabled:opacity-50"
-                      >
-                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Refresh Live Commute</span>
-                      </button>
-                    )}
-                  </div>
-
-                  {evalStage && (
-                    <div className="flex items-center gap-2.5 rounded-xl bg-teal-50/80 border border-teal-200/80 px-3.5 py-2.5 text-xs font-medium text-teal-900">
-                      <Loader2 className="w-4 h-4 animate-spin text-[#0F766E] shrink-0" aria-hidden="true" />
-                      <span>{evalStage}</span>
-                    </div>
-                  )}
-
-                  {evalError && (
-                    <div
-                      role="alert"
-                      className="rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-xs text-red-800"
-                    >
-                      {evalError}
-                    </div>
-                  )}
-
-                  {intelWarning && (
-                    <div
-                      role="status"
-                      className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-3 text-xs text-amber-900 space-y-2.5"
-                    >
-                      <p className="leading-relaxed">{intelWarning.message}</p>
-                      <div className="flex flex-wrap items-center gap-2">
+                      <div className="pt-1">
                         <button
                           type="button"
                           disabled={Boolean(evalStage)}
-                          onClick={() => {
-                            void runHazardIntelligence(activeEval).then((ok) => {
-                              if (ok) showToast('Updated flood, fault & ISP signals');
-                            });
-                          }}
-                          className="min-h-[34px] inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-3 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                          onClick={() =>
+                            void runLiveEvaluation(
+                              {
+                                placeId: activeEval.placeId,
+                                buildingName: activeEval.buildingName,
+                                address: activeEval.address,
+                                lat: activeEval.lat,
+                                lng: activeEval.lng,
+                              },
+                              activeEval.monthlyRentPhp,
+                              activeEval.floorAreaSqm,
+                              activeEval.targetCbdId
+                            )
+                          }
+                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[#0F766E] hover:bg-teal-50 disabled:opacity-50 cursor-pointer"
                         >
                           <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                          <span>Retry Hazard Check</span>
+                          <span>Refresh Live Commute</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </section>
+
+                {/* Live Evaluation Status / Error / Hazard Warning Banners (always visible even when inputs are collapsed) */}
+                {evalStage && (
+                  <div className="flex items-center gap-2.5 rounded-2xl bg-teal-50/90 border border-teal-200/80 px-4 py-3 text-xs font-medium text-teal-900">
+                    <Loader2 className="w-4 h-4 animate-spin text-[#0F766E] shrink-0" aria-hidden="true" />
+                    <span>{evalStage}</span>
+                  </div>
+                )}
+
+                {evalError && (
+                  <div
+                    role="alert"
+                    className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-800"
+                  >
+                    {evalError}
+                  </div>
+                )}
+
+                {intelWarning && (
+                  <div
+                    role="status"
+                    className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3.5 text-xs text-amber-900 space-y-2.5"
+                  >
+                    <p className="leading-relaxed">{intelWarning.message}</p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={Boolean(evalStage)}
+                        onClick={() => {
+                          void runHazardIntelligence(activeEval).then((ok) => {
+                            if (ok) showToast('Updated flood, fault & ISP signals');
+                          });
+                        }}
+                        className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-amber-900 px-3.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Retry Hazard Check</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDetailPillar('S3')}
+                        className="min-h-[40px] inline-flex items-center rounded-xl border border-amber-300 bg-white px-3.5 text-xs font-semibold text-amber-900 hover:bg-amber-100/60"
+                      >
+                        Enter S3 Manually
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Composite Scorecard & 5-Pillar Interactive List */}
+                <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                  <div className="p-4 sm:p-5 space-y-4 border-b border-slate-100">
+                    {/* Band 1: Full-width identity block (zero squeeze, zero ellipsis) */}
+                    <div className="space-y-3">
+                      <div className="space-y-1">
+                        <h2 className="text-lg sm:text-xl font-bold text-slate-900 leading-snug">
+                          {activeEval.buildingName}
+                        </h2>
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          {activeEval.address || activeEval.barangay}
+                        </p>
+                        <div className="text-[11px] text-slate-500 flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-0.5">
+                          <span className="font-medium text-slate-600">
+                            {activeEval.isBenchmark ? 'Sample Benchmark' : 'Live Evaluation'}
+                          </span>
+                          {activeEval.medianConfidence === 'verified' && activeEval.medianSampleSize ? (
+                            <span>30d Median ({activeEval.medianSampleSize} listings)</span>
+                          ) : activeEval.medianConfidence === 'preliminary' && activeEval.medianSampleSize ? (
+                            <span>Prelim Median ({activeEval.medianSampleSize})</span>
+                          ) : null}
+                          {activeEval.sourceListingUrl && (
+                            <a
+                              href={activeEval.sourceListingUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold text-[#0F766E] hover:underline"
+                            >
+                              <span>
+                                View on{' '}
+                                {PORTAL_LABELS[(activeEval.sourcePortal as ListingPortal) || 'other'] ||
+                                  'Source'}
+                              </span>
+                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                            </a>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Band 2: Clean 2-column action row on mobile, inline on sm+ */}
+                      <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setShareMode('single')}
+                          aria-label="Share scorecard summary"
+                          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap transition-colors cursor-pointer"
+                        >
+                          <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                          <span>Share</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => setDetailPillar('S3')}
-                          className="min-h-[34px] inline-flex items-center rounded-lg border border-amber-300 bg-white px-3 text-xs font-semibold text-amber-900 hover:bg-amber-100/60"
+                          onClick={() => void handleSaveCurrent()}
+                          className={`min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                            isCurrentSaved
+                              ? 'bg-teal-50 text-[#0F766E] border border-teal-200 hover:bg-teal-100'
+                              : 'bg-[#0F766E] text-white hover:bg-[#115E59]'
+                          }`}
                         >
-                          Enter S3 Manually
+                          {isCurrentSaved ? (
+                            <>
+                              <BookmarkCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              <span>Saved</span>
+                            </>
+                          ) : (
+                            <>
+                              <Bookmark className="w-4 h-4 shrink-0" aria-hidden="true" />
+                              <span>Save Unit</span>
+                            </>
+                          )}
                         </button>
                       </div>
                     </div>
-                  )}
+
+                    {/* Composite Gauge + Visual Telemetry Grid */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2 border-t border-slate-100">
+                      <ScoreGauge
+                        score={scorecard.livableIndex}
+                        tier={scorecard.tier}
+                        confidence={scorecard.confidence}
+                        availablePillars={scorecard.availablePillarCount}
+                      />
+
+                      {(() => {
+                        const floodTier =
+                          activeEval.overrides?.floodRiskTier ?? activeEval.rawSignals.floodRiskTier;
+                        const faultTier =
+                          activeEval.overrides?.faultProximityTier ??
+                          activeEval.rawSignals.faultProximityTier;
+                        const fiberCount = (
+                          activeEval.overrides?.fiberProviders ?? activeEval.rawSignals.fiberProviders
+                        ).length;
+                        const pctDiff = Math.round((scorecard.priceRatio - 1) * 100);
+
+                        return (
+                          <div className="grid grid-cols-2 gap-3 text-xs border-t sm:border-t-0 sm:border-l border-slate-100 pt-3.5 sm:pt-0 sm:pl-5">
+                            <div className="space-y-0.5">
+                              <div className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                                <Tag className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                                <span>Unit Rate</span>
+                              </div>
+                              <div className="font-mono font-bold tabular-nums text-slate-900 text-sm">
+                                ₱{scorecard.pricePerSqm.toLocaleString()}/sqm
+                              </div>
+                              <div
+                                className={`text-[11px] font-medium ${
+                                  pctDiff <= -5
+                                    ? 'text-emerald-700'
+                                    : pctDiff <= 7
+                                    ? 'text-slate-500'
+                                    : 'text-orange-700'
+                                }`}
+                              >
+                                {pctDiff === 0
+                                  ? 'At median'
+                                  : pctDiff < 0
+                                  ? `${Math.abs(pctDiff)}% below median`
+                                  : `${pctDiff}% above median`}
+                              </div>
+                            </div>
+
+                            <div className="space-y-0.5">
+                              <div className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                                <Car className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                                <span>Traffic ({cbdObj.shortName})</span>
+                              </div>
+                              <div className="flex items-center gap-1.5">
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 ${getTrafficDotClass(
+                                    scorecard.trafficTaxMultiplier
+                                  )}`}
+                                  aria-hidden="true"
+                                />
+                                <span className="font-mono font-bold tabular-nums text-slate-900 text-sm">
+                                  {scorecard.trafficTaxMultiplier !== null
+                                    ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush`
+                                    : 'Not measured'}
+                                </span>
+                              </div>
+                            </div>
+
+                            <div className="space-y-1">
+                              <div className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                                <ShieldAlert className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                                <span>Hazards</span>
+                              </div>
+                              <div className="space-y-0.5 text-[11px] font-semibold text-slate-800">
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${getFloodDotClass(floodTier)}`}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{formatFloodLabel(floodTier)}</span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${getFaultDotClass(faultTier)}`}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{formatFaultLabel(faultTier)}</span>
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="space-y-1">
+                              <div className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
+                                <Wifi className="w-3 h-3 text-slate-400" aria-hidden="true" />
+                                <span>Fiber ISPs</span>
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <div className="flex items-end gap-0.5 h-3.5" aria-hidden="true">
+                                  {[1, 2, 3].map((bar) => (
+                                    <span
+                                      key={bar}
+                                      className={`w-1.5 rounded-xs ${
+                                        bar === 1 ? 'h-1.5' : bar === 2 ? 'h-2.5' : 'h-3.5'
+                                      } ${fiberCount >= bar ? 'bg-[#0F766E]' : 'bg-slate-200'}`}
+                                    />
+                                  ))}
+                                </div>
+                                <span className="font-mono font-bold tabular-nums text-slate-900 text-sm">
+                                  {fiberCount}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
+                    </div>
+                  </div>
+
+                  {/* Interactive 5-Pillar Rows with Visual Micro-Indicators & Zero Truncation */}
+                  <div className="divide-y divide-slate-100">
+                    {pillarList.map((pillar) => {
+                      const tier = getScoreTier(pillar.score);
+                      const colors = getTierColorClasses(tier);
+                      const d = pillar.details;
+                      return (
+                        <button
+                          key={pillar.key}
+                          type="button"
+                          onClick={() => setDetailPillar(pillar.key)}
+                          className="w-full min-h-[76px] px-4 sm:px-5 py-3.5 text-left space-y-2 hover:bg-slate-50 active:bg-slate-100/80 transition-colors cursor-pointer"
+                        >
+                          {/* Row 1: Title + Weight on left, Score + Tier + Chevron on right */}
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0 space-y-0.5">
+                              <div className="text-sm font-bold text-slate-900 leading-snug">
+                                {pillar.key}. {pillar.title}
+                              </div>
+                              <div className="text-[11px] font-mono tabular-nums text-slate-500">
+                                Weight {Math.round(pillar.effectiveWeight * 100)}%
+                                {pillar.status === 'overridden' ? ' · Field-verified' : ''}
+                                {pillar.status === 'missing' ? ' · Excluded' : ''}
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <div className="text-right">
+                                <div className="text-base font-mono font-bold tabular-nums text-slate-900 leading-tight">
+                                  {pillar.score !== null ? pillar.score : '—'}
+                                </div>
+                                <div className={`text-[11px] font-semibold ${colors.text}`}>{tier}</div>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden="true" />
+                            </div>
+                          </div>
+
+                          {/* Row 2: Full-width zero-inline-style SVG progress bar */}
+                          <svg
+                            viewBox="0 0 100 4"
+                            preserveAspectRatio="none"
+                            className="w-full h-1.5 rounded-full overflow-hidden block"
+                            aria-hidden="true"
+                          >
+                            <rect x="0" y="0" width="100" height="4" rx="2" className="fill-slate-100" />
+                            <rect
+                              x="0"
+                              y="0"
+                              width={Math.max(0, Math.min(100, pillar.score ?? 0))}
+                              height="4"
+                              rx="2"
+                              className={colors.barFill}
+                            />
+                          </svg>
+
+                          {/* Row 3: Visual Micro-Metrics replacing truncated formula strings */}
+                          {pillar.score === null ? (
+                            <div className="text-xs text-slate-500 leading-relaxed">{pillar.formulaNote}</div>
+                          ) : pillar.key === 'S1' ? (
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600 font-mono tabular-nums">
+                              <span>
+                                Unit <strong className="text-slate-900">₱{Number(d.pricePerSqm).toLocaleString()}/sqm</strong>
+                              </span>
+                              <span className="text-slate-300">vs</span>
+                              <span>Median ₱{Number(d.areaMedian).toLocaleString()}/sqm</span>
+                              <span className="text-slate-400">({d.ratio}x)</span>
+                            </div>
+                          ) : pillar.key === 'S2' ? (
+                            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-slate-600">
+                              <span className="inline-flex items-center gap-1">
+                                <TrainFront className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
+                                <span className="font-mono tabular-nums">
+                                  Transit <strong className="text-slate-900">{d.tDist ?? '—'}</strong>
+                                </span>
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Car className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                                <span className="font-mono tabular-nums">
+                                  Rush <strong className="text-slate-900">{d.tTraffic ?? '—'}</strong>
+                                </span>
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Wifi className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                                <span className="font-mono tabular-nums">
+                                  Fiber <strong className="text-slate-900">{d.fiberCount}</strong>
+                                </span>
+                              </span>
+                            </div>
+                          ) : pillar.key === 'S3' ? (
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                              <span className="inline-flex items-center gap-1.5">
+                                <Droplets className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${getFloodDotClass(String(d.floodRisk))}`}
+                                  aria-hidden="true"
+                                />
+                                <span>{formatFloodLabel(String(d.floodRisk))}</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${getFaultDotClass(String(d.faultTier))}`}
+                                  aria-hidden="true"
+                                />
+                                <span>{formatFaultLabel(String(d.faultTier))}</span>
+                              </span>
+                              {Number(d.nightBonus) > 0 && (
+                                <span className="text-emerald-700 font-medium">+10 24/7 safety</span>
+                              )}
+                            </div>
+                          ) : pillar.key === 'S4' ? (
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                              {(
+                                [
+                                  { ok: Boolean(d.hasGrocery), label: 'Grocery', Icon: ShoppingBag },
+                                  { ok: Boolean(d.hasPharmacy), label: 'Pharmacy', Icon: Pill },
+                                  { ok: Boolean(d.hasConvenience), label: '24/7', Icon: Store },
+                                  { ok: Boolean(d.hasLaundry), label: 'Laundry', Icon: Sparkles },
+                                ] as const
+                              ).map(({ ok, label, Icon }) => (
+                                <span
+                                  key={label}
+                                  className={`inline-flex items-center gap-1 ${
+                                    ok ? 'text-slate-800 font-medium' : 'text-slate-400 line-through'
+                                  }`}
+                                >
+                                  {ok ? (
+                                    <Check className="w-3 h-3 text-[#0F766E]" aria-hidden="true" />
+                                  ) : (
+                                    <Icon className="w-3 h-3 text-slate-300" aria-hidden="true" />
+                                  )}
+                                  <span>{label}</span>
+                                </span>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
+                              <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                                <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-400" aria-hidden="true" />
+                                <strong className="text-slate-900">{d.weightedRating ?? '—'}</strong>
+                                <span className="text-slate-400">({d.reviewCount} reviews)</span>
+                              </span>
+                              {Number(d.kPenalty) > 0 && (
+                                <span className="inline-flex items-center gap-1 text-orange-700 font-medium">
+                                  <AlertTriangle className="w-3 h-3" aria-hidden="true" />
+                                  <span>−{d.kPenalty} red flags</span>
+                                </span>
+                              )}
+                              {Boolean(d.bayesianApplied) && (
+                                <span className="text-slate-400">Small-sample adjusted</span>
+                              )}
+                            </div>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Personal Viewing Notes */}
+                  <div className="p-4 sm:p-5 bg-slate-50/70 border-t border-slate-100 space-y-2">
+                    <label className="block space-y-1.5">
+                      <span className="text-xs font-semibold text-slate-700">
+                        Property Viewing Notes (saved with unit)
+                      </span>
+                      <textarea
+                        rows={2}
+                        maxLength={2000}
+                        value={activeEval.notes}
+                        onChange={(e) =>
+                          setActiveEval((curr) => ({ ...curr, notes: e.target.value.slice(0, 2000) }))
+                        }
+                        placeholder="e.g., Afternoon sun hits west window, strong water pressure on 18F, broker includes assoc dues..."
+                        className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#0F766E] focus:outline-none"
+                      />
+                    </label>
+                  </div>
                 </section>
 
-                {/* Persona Weighting Segmented Control */}
-                <section className="bg-white border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
+                {/* Persona Weighting Segmented Control with 5-Segment Visual Weight Bar */}
+                <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-slate-700">Lifestyle Weighting Persona</div>
                     <button
                       type="button"
                       onClick={() => setShowCustomWeights(true)}
-                      className="min-h-[34px] inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold text-[#0F766E] hover:bg-teal-50"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[#0F766E] hover:bg-teal-50 cursor-pointer"
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Custom Sliders</span>
@@ -1209,7 +1725,7 @@ export default function App() {
                           setActivePersona(preset.id);
                           persistPreferences(preset.id, customWeights, activeEval.targetCbdId);
                         }}
-                        className={`min-h-[40px] rounded-lg text-xs font-semibold whitespace-nowrap transition-colors ${
+                        className={`min-h-[42px] rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                           activePersona === preset.id
                             ? 'bg-white text-slate-900 shadow-xs'
                             : 'text-slate-600 hover:text-slate-900'
@@ -1219,187 +1735,52 @@ export default function App() {
                       </button>
                     ))}
                   </div>
-                  <p className="text-xs text-slate-500">
-                    {activePersona === 'custom'
-                      ? `Custom weights active: Value ${Math.round(activeWeights.w1 * 100)}% · Mobility ${Math.round(activeWeights.w2 * 100)}% · Hazards ${Math.round(activeWeights.w3 * 100)}% · Amenities ${Math.round(activeWeights.w4 * 100)}% · Sentiment ${Math.round(activeWeights.w5 * 100)}%`
-                      : PERSONA_PRESETS[activePersona].description}
-                  </p>
-                </section>
 
-                {/* Composite Scorecard & 5-Pillar Interactive List */}
-                <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-                  <div className="p-5 space-y-4 border-b border-slate-100">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                          <span>
-                            {activeEval.barangay}
-                            {activeEval.isBenchmark ? ' · Sample Benchmark' : ' · Live Evaluation'}
-                          </span>
-                          {activeEval.medianConfidence === 'verified' && activeEval.medianSampleSize ? (
-                            <span>· 30d Median ({activeEval.medianSampleSize} listings)</span>
-                          ) : activeEval.medianConfidence === 'preliminary' && activeEval.medianSampleSize ? (
-                            <span>· Prelim Median ({activeEval.medianSampleSize})</span>
-                          ) : null}
-                          {activeEval.sourceListingUrl && (
-                            <a
-                              href={activeEval.sourceListingUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-semibold text-[#0F766E] hover:underline"
-                            >
-                              <span>
-                                · View on{' '}
-                                {PORTAL_LABELS[(activeEval.sourcePortal as ListingPortal) || 'other'] ||
-                                  'Source'}
-                              </span>
-                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                            </a>
-                          )}
-                        </div>
-                        <h2 className="text-lg sm:text-xl font-bold text-slate-900 mt-0.5 leading-snug">
-                          {activeEval.buildingName}
-                        </h2>
-                        <div className="text-xs text-slate-500 truncate mt-0.5">{activeEval.address}</div>
-                      </div>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => setShareMode('single')}
-                          aria-label="Share scorecard summary"
-                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 transition-colors"
+                  {/* Proportional 5-segment visual weight bar */}
+                  {(() => {
+                    const segs = [
+                      { key: 'S1', label: 'Value', pct: Math.round(activeWeights.w1 * 100), fill: 'fill-[#0F766E]', dot: 'bg-[#0F766E]' },
+                      { key: 'S2', label: 'Mobility', pct: Math.round(activeWeights.w2 * 100), fill: 'fill-sky-600', dot: 'bg-sky-600' },
+                      { key: 'S3', label: 'Hazards', pct: Math.round(activeWeights.w3 * 100), fill: 'fill-amber-500', dot: 'bg-amber-500' },
+                      { key: 'S4', label: 'Walk', pct: Math.round(activeWeights.w4 * 100), fill: 'fill-violet-600', dot: 'bg-violet-600' },
+                      { key: 'S5', label: 'Reviews', pct: Math.round(activeWeights.w5 * 100), fill: 'fill-rose-500', dot: 'bg-rose-500' },
+                    ];
+                    let offset = 0;
+                    return (
+                      <div className="space-y-2 pt-0.5">
+                        <svg
+                          viewBox="0 0 100 5"
+                          preserveAspectRatio="none"
+                          className="w-full h-2 rounded-full overflow-hidden block bg-slate-100"
+                          aria-label="Active pillar weight distribution"
                         >
-                          <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                          <span>Share</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleSaveCurrent()}
-                          className={`min-h-[44px] inline-flex items-center gap-1.5 px-4 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                            isCurrentSaved
-                              ? 'bg-teal-50 text-[#0F766E] border border-teal-200 hover:bg-teal-100'
-                              : 'bg-[#0F766E] text-white hover:bg-[#115E59]'
-                          }`}
-                        >
-                          {isCurrentSaved ? (
-                            <>
-                              <BookmarkCheck className="w-4 h-4" aria-hidden="true" />
-                              <span>Saved</span>
-                            </>
-                          ) : (
-                            <>
-                              <Bookmark className="w-4 h-4" aria-hidden="true" />
-                              <span>Save Unit</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
-                      <ScoreGauge
-                        score={scorecard.livableIndex}
-                        tier={scorecard.tier}
-                        confidence={scorecard.confidence}
-                        availablePillars={scorecard.availablePillarCount}
-                      />
-
-                      {/* Clean unboxed telemetry summary */}
-                      <div className="grid grid-cols-2 gap-x-5 gap-y-2.5 text-xs border-t sm:border-t-0 sm:border-l border-slate-100 pt-3 sm:pt-0 sm:pl-5">
-                        <div>
-                          <div className="text-slate-500">Unit Rate</div>
-                          <div className="font-mono font-bold tabular-nums text-slate-900 text-sm">
-                            PHP {scorecard.pricePerSqm.toLocaleString()}/sqm
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-slate-500">Traffic Tax ({cbdObj.shortName})</div>
-                          <div className="font-mono font-bold tabular-nums text-slate-900 text-sm">
-                            {scorecard.trafficTaxMultiplier !== null
-                              ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush`
-                              : 'Not measured'}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-slate-500">Flood / Fault</div>
-                          <div className="font-semibold text-slate-900 capitalize">
-                            {activeEval.overrides?.floodRiskTier ?? activeEval.rawSignals.floodRiskTier} ·{' '}
-                            {(activeEval.overrides?.faultProximityTier ?? activeEval.rawSignals.faultProximityTier).replace(/_/g, ' ')}
-                          </div>
-                        </div>
-                        <div>
-                          <div className="text-slate-500">Fiber ISPs</div>
-                          <div className="font-mono font-bold tabular-nums text-slate-900 text-sm">
-                            {(activeEval.overrides?.fiberProviders ?? activeEval.rawSignals.fiberProviders).length} confirmed
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Interactive 5-Pillar Rows */}
-                  <div className="divide-y divide-slate-100">
-                    {pillarList.map((pillar) => {
-                      const tier = getScoreTier(pillar.score);
-                      const colors = getTierColorClasses(tier);
-                      return (
-                        <button
-                          key={pillar.key}
-                          type="button"
-                          onClick={() => setDetailPillar(pillar.key)}
-                          className="w-full min-h-[68px] px-5 py-3.5 text-left flex items-center justify-between gap-4 hover:bg-slate-50 active:bg-slate-100/80 transition-colors cursor-pointer"
-                        >
-                          <div className="min-w-0 flex-1 space-y-1.5">
-                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              <span className="text-sm font-bold text-slate-900">
-                                {pillar.key}. {pillar.title}
-                              </span>
-                              <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                                Weight {Math.round(pillar.effectiveWeight * 100)}%
-                                {pillar.status === 'overridden' ? ' · Edited' : ''}
-                                {pillar.status === 'missing' ? ' · Excluded' : ''}
-                              </span>
-                            </div>
-                            <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full transition-all duration-300 ${colors.bar}`}
-                                style={{ width: `${pillar.score ?? 0}%` }}
+                          {segs.map((seg) => {
+                            const x = offset;
+                            offset += seg.pct;
+                            return (
+                              <rect
+                                key={seg.key}
+                                x={x}
+                                y="0"
+                                width={seg.pct}
+                                height="5"
+                                className={seg.fill}
                               />
-                            </div>
-                            <div className="text-xs text-slate-500 truncate">{pillar.formulaNote}</div>
-                          </div>
-
-                          <div className="flex items-center gap-2 shrink-0">
-                            <div className="text-right">
-                              <div className="text-base font-mono font-bold tabular-nums text-slate-900">
-                                {pillar.score !== null ? pillar.score : '—'}
-                              </div>
-                              <div className={`text-[11px] font-semibold ${colors.text}`}>{tier}</div>
-                            </div>
-                            <ChevronRight className="w-4 h-4 text-slate-400" aria-hidden="true" />
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Personal Viewing Notes */}
-                  <div className="p-4 sm:p-5 bg-slate-50/70 border-t border-slate-100 space-y-2">
-                    <label className="block space-y-1.5">
-                      <span className="text-xs font-semibold text-slate-700">
-                        Property Viewing Notes (saved with unit)
-                      </span>
-                      <textarea
-                        rows={2}
-                        value={activeEval.notes}
-                        onChange={(e) =>
-                          setActiveEval((curr) => ({ ...curr, notes: e.target.value.slice(0, 2000) }))
-                        }
-                        placeholder="e.g., Unit 14B facing east, strong mobile signal, elevator wait ~2 mins at 6 PM..."
-                        className="w-full rounded-xl border border-slate-200 bg-white p-3 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#0F766E] focus:outline-none"
-                      />
-                    </label>
-                  </div>
+                            );
+                          })}
+                        </svg>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                          {segs.map((seg) => (
+                            <span key={seg.key} className="inline-flex items-center gap-1 font-mono tabular-nums">
+                              <span className={`w-2 h-2 rounded-full ${seg.dot}`} aria-hidden="true" />
+                              <span className="font-sans text-slate-500">{seg.label}</span>
+                              <strong className="text-slate-800">{seg.pct}%</strong>
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </section>
               </div>
 
@@ -1520,42 +1901,74 @@ export default function App() {
                       key={unit.id}
                       className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col justify-between gap-4"
                     >
-                      <div className="space-y-2">
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-[11px] text-slate-500">
-                              {unit.barangay} · {isSaved ? 'Saved' : 'Benchmark'}
+                      <div className="space-y-2.5">
+                        {/* Clean title-first header with compact status + score strip */}
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-3">
+                            <span className="text-[11px] font-medium text-slate-500">
+                              {isSaved ? 'Saved Unit' : 'Sample Benchmark'}
+                            </span>
+                            <div className="flex items-baseline gap-1.5 shrink-0">
+                              <span className="text-xl font-mono font-bold tabular-nums text-slate-900">
+                                {sc.livableIndex}
+                              </span>
+                              <span className={`text-[11px] font-semibold ${colors.text}`}>{sc.tier}</span>
                             </div>
-                            <h3 className="text-base font-bold text-slate-900 leading-snug mt-0.5">
-                              {unit.buildingName}
-                            </h3>
                           </div>
-                          <div className="text-right shrink-0">
-                            <div className="text-2xl font-mono font-bold tabular-nums text-slate-900">
-                              {sc.livableIndex}
-                            </div>
-                            <div className={`text-[11px] font-semibold ${colors.text}`}>{sc.tier}</div>
-                          </div>
+                          <h3 className="text-base font-bold text-slate-900 leading-snug">
+                            {unit.buildingName}
+                          </h3>
+                          <p className="text-xs text-slate-500 leading-snug">{unit.barangay}</p>
                         </div>
 
                         <div className="text-xs font-mono tabular-nums text-slate-600">
-                          PHP {unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm · PHP {sc.pricePerSqm}/sqm
+                          ₱{unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm · ₱{sc.pricePerSqm}/sqm
                         </div>
 
-                        <div className="grid grid-cols-5 gap-1 pt-1 text-center font-mono text-[11px] tabular-nums">
-                          {(['S1', 'S2', 'S3', 'S4', 'S5'] as const).map((k) => (
-                            <div key={k} className="bg-slate-50 rounded-lg py-1.5 border border-slate-100">
-                              <div className="text-[10px] text-slate-400">{k}</div>
-                              <div className="font-bold text-slate-800">
-                                {sc.pillars[k].score ?? '—'}
+                        <div className="grid grid-cols-5 gap-1.5 pt-0.5 text-center font-mono text-[11px] tabular-nums">
+                          {(['S1', 'S2', 'S3', 'S4', 'S5'] as const).map((k) => {
+                            const pScore = sc.pillars[k].score;
+                            const pColors = getTierColorClasses(getScoreTier(pScore));
+                            return (
+                              <div
+                                key={k}
+                                className="bg-slate-50 rounded-lg pt-1.5 pb-1 px-1 border border-slate-100 flex flex-col items-center gap-1"
+                              >
+                                <div className="text-[10px] text-slate-400 leading-none">{k}</div>
+                                <div className="font-bold text-slate-800 leading-none">
+                                  {pScore ?? '—'}
+                                </div>
+                                <span className={`w-full h-1 rounded-full ${pColors.bar}`} aria-hidden="true" />
                               </div>
-                            </div>
-                          ))}
+                            );
+                          })}
                         </div>
 
-                        {unit.notes && (
-                          <p className="text-xs text-slate-500 line-clamp-2 pt-1">{unit.notes}</p>
-                        )}
+                        {unit.notes && (() => {
+                          const isLong = unit.notes.length > 130;
+                          const isExpanded = Boolean(expandedSavedNotes[unit.id]);
+                          return (
+                            <div className="pt-1 space-y-1">
+                              <p className="text-xs text-slate-600 leading-relaxed">
+                                {isLong && !isExpanded ? `${unit.notes.slice(0, 128).trimEnd()}…` : unit.notes}
+                              </p>
+                              {isLong && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setExpandedSavedNotes((prev) => ({
+                                      ...prev,
+                                      [unit.id]: !prev[unit.id],
+                                    }))
+                                  }
+                                  className="text-[11px] font-semibold text-[#0F766E] hover:underline cursor-pointer"
+                                >
+                                  {isExpanded ? 'Show less' : 'Read full note'}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
 
                       <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
@@ -1564,16 +1977,17 @@ export default function App() {
                             type="button"
                             onClick={() => {
                               setActiveEval(unit);
+                              setShowEvalInputs(false);
                               navigateToTab('evaluate', { scrollTop: true });
                             }}
-                            className="min-h-[40px] px-3.5 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                            className="min-h-[42px] px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
                           >
                             Open
                           </button>
                           <button
                             type="button"
                             onClick={() => toggleCompareId(unit.id)}
-                            className={`min-h-[40px] px-3 rounded-xl border text-xs font-semibold transition-colors ${
+                            className={`min-h-[42px] px-3.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
                               selectedForCompare
                                 ? 'bg-teal-50 border-[#0F766E] text-[#0F766E]'
                                 : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
@@ -1588,7 +2002,7 @@ export default function App() {
                             type="button"
                             onClick={() => void handleDeleteSaved(unit.id)}
                             aria-label={`Delete ${unit.buildingName}`}
-                            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50"
+                            className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
@@ -1614,6 +2028,7 @@ export default function App() {
                 isActive={activeTab === 'compare'}
                 onSelectUnit={(unit) => {
                   setActiveEval(unit);
+                  setShowEvalInputs(false);
                   navigateToTab('evaluate', { scrollTop: true });
                 }}
                 onRemoveFromCompare={(id) =>
@@ -1648,10 +2063,16 @@ export default function App() {
                   key={tab.id}
                   type="button"
                   onClick={() => navigateToTab(tab.id, { reset: true })}
-                  className={`min-h-[48px] flex flex-col items-center justify-center gap-0.5 transition-colors ${
+                  className={`relative min-h-[48px] h-full flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 cursor-pointer ${
                     active ? 'text-[#0F766E]' : 'text-slate-500 hover:text-slate-800'
                   }`}
                 >
+                  <span
+                    aria-hidden="true"
+                    className={`absolute top-0 h-0.5 rounded-full transition-all duration-200 ${
+                      active ? 'w-8 bg-[#0F766E] opacity-100' : 'w-0 bg-transparent opacity-0'
+                    }`}
+                  />
                   <Icon className="w-5 h-5" aria-hidden="true" />
                   <span className="text-[11px] font-semibold tracking-tight whitespace-nowrap">
                     {tab.label}

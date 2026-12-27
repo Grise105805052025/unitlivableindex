@@ -208,7 +208,7 @@ export function PasteListingSheet({
           </button>
         </div>
 
-        <div className="overflow-y-auto px-5 py-4 space-y-4">
+        <div className="overflow-y-auto scrollbar-subtle px-5 py-4 space-y-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="paste-raw-textarea" className="text-xs font-semibold text-slate-700">
@@ -246,7 +246,7 @@ export function PasteListingSheet({
                 type="button"
                 disabled={parsing || rawText.trim().length < 6}
                 onClick={() => void handleParse()}
-                className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
               >
                 {parsing ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -304,6 +304,7 @@ export function PasteListingSheet({
                 <span className="text-[11px] font-medium text-slate-500">Rent (PHP/mo) *</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1000}
                   step={500}
                   required
@@ -316,6 +317,7 @@ export function PasteListingSheet({
                 <span className="text-[11px] font-medium text-slate-500">Area (sqm) *</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={6}
                   step={1}
                   required

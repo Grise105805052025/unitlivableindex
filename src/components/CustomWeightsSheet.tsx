@@ -53,10 +53,10 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 overflow-hidden"
+        className="w-full sm:max-w-md max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="pt-3 pb-3 px-5 border-b border-slate-100">
+        <div className="pt-3 pb-3 px-5 border-b border-slate-100 shrink-0">
           <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
           <div className="flex items-center justify-between">
             <div>
@@ -74,31 +74,70 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
           </div>
         </div>
 
-        <div className="p-5 space-y-4">
-          <div className="flex flex-wrap gap-1.5">
-            {Object.values(PERSONA_PRESETS).map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => applyPreset(preset.weights)}
-                className="min-h-[36px] px-3 rounded-lg bg-slate-100 text-xs font-medium text-slate-700 hover:bg-slate-200 transition-colors"
-              >
-                {preset.shortLabel}
-              </button>
-            ))}
+        <div className="p-5 space-y-4 overflow-y-auto scrollbar-subtle flex-1">
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold text-slate-500">Presets</div>
+            <div className="flex flex-wrap gap-1.5">
+              {Object.values(PERSONA_PRESETS).map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => applyPreset(preset.weights)}
+                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 text-xs font-medium text-slate-700 hover:bg-slate-200 transition-colors"
+                >
+                  {preset.shortLabel}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {/* Live Proportional Stacked Weight Bar */}
+          {(() => {
+            const segs = [
+              { key: 'w1', pct: normalized.w1 * 100, fill: 'fill-[#0F766E]' },
+              { key: 'w2', pct: normalized.w2 * 100, fill: 'fill-sky-600' },
+              { key: 'w3', pct: normalized.w3 * 100, fill: 'fill-amber-500' },
+              { key: 'w4', pct: normalized.w4 * 100, fill: 'fill-emerald-500' },
+              { key: 'w5', pct: normalized.w5 * 100, fill: 'fill-indigo-500' },
+            ];
+            let acc = 0;
+            return (
+              <svg
+                className="h-2 w-full block rounded-full overflow-hidden"
+                viewBox="0 0 100 6"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
+                <rect x="0" y="0" width="100" height="6" className="fill-slate-100" />
+                {segs.map((seg) => {
+                  const x = acc;
+                  acc += seg.pct;
+                  return (
+                    <rect
+                      key={seg.key}
+                      x={x}
+                      y="0"
+                      width={Math.max(0, seg.pct)}
+                      height="6"
+                      className={seg.fill}
+                    />
+                  );
+                })}
+              </svg>
+            );
+          })()}
 
           <div className="space-y-3.5">
             {SLIDER_META.map((item) => {
               const pct = Math.round(normalized[item.key] * 100);
               return (
                 <div key={item.key} className="space-y-1">
-                  <div className="flex items-center justify-between text-xs">
-                    <div>
+                  <div className="flex items-center justify-between text-xs gap-2">
+                    <div className="min-w-0">
                       <span className="font-semibold text-slate-900">{item.label}</span>
                       <span className="text-slate-500 ml-1.5 hidden sm:inline">· {item.sub}</span>
                     </div>
-                    <span className="font-mono font-bold tabular-nums text-[#0F766E]">{pct}%</span>
+                    <span className="font-mono font-bold tabular-nums text-[#0F766E] shrink-0">{pct}%</span>
                   </div>
                   <input
                     type="range"
@@ -115,7 +154,7 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-100 flex items-center justify-end gap-2 pb-safe">
+        <div className="px-5 py-3.5 border-t border-slate-100 flex items-center justify-end gap-2 pb-safe shrink-0">
           <button
             type="button"
             onClick={onClose}

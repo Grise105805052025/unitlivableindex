@@ -173,7 +173,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
             <h2 className="text-base sm:text-lg font-bold text-slate-900 leading-snug">
               {mode === 'compare' ? 'Share Side-by-Side Comparison' : 'Share Scorecard Summary'}
             </h2>
-            <p className="text-xs text-slate-500 mt-0.5 truncate">
+            <p className="text-xs text-slate-500 mt-0.5 leading-snug">
               {mode === 'compare'
                 ? `${entries.length} units · ${personaLabel}`
                 : `${entries[0]?.unit.buildingName || 'Unit'} · ${personaLabel}`}
@@ -195,7 +195,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
             <button
               type="button"
               onClick={() => setActiveFormat('card')}
-              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 activeFormat === 'card'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -207,7 +207,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
             <button
               type="button"
               onClick={() => setActiveFormat('text')}
-              className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 activeFormat === 'text'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -219,7 +219,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
           </div>
 
           {hasAnyNotes && (
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none min-h-[36px]">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none min-h-[40px]">
               <input
                 type="checkbox"
                 checked={includeNotes}
@@ -232,7 +232,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
         </div>
 
         {/* Scrollable Preview Area */}
-        <div className="flex-1 overflow-y-auto px-5 py-3 space-y-3">
+        <div className="flex-1 overflow-y-auto scrollbar-subtle px-5 py-3 space-y-3">
           {activeFormat === 'card' ? (
             <div className="rounded-2xl border border-slate-200 bg-slate-50 p-2.5 flex items-center justify-center min-h-[220px]">
               {renderingPng ? (

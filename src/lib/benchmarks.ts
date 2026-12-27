@@ -103,7 +103,7 @@ export const METRO_MANILA_BENCHMARKS: RentalEvaluation[] = [
   {
     id: 'benchmark_greenfield_mandaluyong',
     placeId: 'benchmark_greenfield_mandaluyong',
-    buildingName: 'Greenfield District (Sample Benchmark)',
+    buildingName: 'Greenfield District',
     address: 'Shaw Blvd corner Sheridan St, Highway Hills, Mandaluyong',
     barangay: 'Highway Hills, Mandaluyong',
     lat: 14.5797,
@@ -169,7 +169,7 @@ export const METRO_MANILA_BENCHMARKS: RentalEvaluation[] = [
   {
     id: 'benchmark_legazpi_makati',
     placeId: 'benchmark_legazpi_makati',
-    buildingName: 'Legazpi Village (Sample Benchmark)',
+    buildingName: 'Legazpi Village',
     address: 'Rada St, Legazpi Village, Makati',
     barangay: 'San Lorenzo / Legazpi Village, Makati',
     lat: 14.5542,
@@ -235,7 +235,7 @@ export const METRO_MANILA_BENCHMARKS: RentalEvaluation[] = [
   {
     id: 'benchmark_taft_malate',
     placeId: 'benchmark_taft_malate',
-    buildingName: 'Taft / Vito Cruz Corridor (Sample Benchmark)',
+    buildingName: 'Taft / Vito Cruz Corridor',
     address: 'Taft Ave near Vito Cruz, Malate, Manila',
     barangay: 'Malate, Manila',
     lat: 14.5633,

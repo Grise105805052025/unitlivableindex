@@ -244,21 +244,21 @@ export function DiscoverView({
     <div className="space-y-5">
       {/* Location-First Discovery Hero Card */}
       <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
           <div className="space-y-1">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900">
               Find &amp; Score Metro Manila Rentals
             </h1>
             <p className="text-xs sm:text-sm text-slate-600">
-              Search live public listings across Rent.ph, DotProperty, Lamudi, Rentpad &amp; Carousell—or paste a Facebook Marketplace post—then audit any unit with a 0–100 UN?T Score.
+              Search live PH portals or paste a Facebook listing, then audit any unit with a 0–100 UN?T Score.
             </p>
           </div>
-          <div className="text-left sm:text-right shrink-0">
+          <div className="flex items-baseline justify-between sm:block sm:text-right rounded-xl bg-slate-50 sm:bg-transparent px-3 py-2 sm:p-0 border border-slate-100 sm:border-0 shrink-0">
             <div className="text-[11px] font-medium text-slate-500">
-              30-Day Area Median ({activeMedian.displayArea.split(',')[0]})
+              30d Median · {activeMedian.displayArea.split(',')[0]}
             </div>
             <div className="font-mono text-sm font-bold tabular-nums text-slate-900">
-              PHP {activeMedian.medianPhpPerSqm.toLocaleString()}/sqm
+              ₱{activeMedian.medianPhpPerSqm.toLocaleString()}/sqm
               <span className="font-sans font-normal text-[11px] text-slate-500 ml-1.5">
                 {activeMedian.confidence === 'verified'
                   ? `· ${activeMedian.sampleSize} listings`
@@ -325,12 +325,13 @@ export function DiscoverView({
                 <span className="text-[11px] font-medium text-slate-500">Max Monthly Rent (PHP)</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={3000}
                   step={1000}
                   value={maxBudgetStr}
                   onChange={(e) => setMaxBudgetStr(e.target.value)}
                   placeholder="Any budget"
-                  className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
                 />
               </label>
               <label className="block space-y-1">
@@ -338,7 +339,7 @@ export function DiscoverView({
                 <select
                   value={unitType}
                   onChange={(e) => setUnitType(e.target.value as UnitType | 'any')}
-                  className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
                 >
                   <option value="any">Any Condo / Apartment</option>
                   <option value="studio">Studio</option>
@@ -353,7 +354,7 @@ export function DiscoverView({
                 <select
                   value={defaultCbdId}
                   onChange={(e) => onCbdChange(e.target.value as CbdId)}
-                  className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
+                  className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 px-3 text-xs font-semibold text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
                 >
                   {METRO_MANILA_CBDS.map((cbd) => (
                     <option key={cbd.id} value={cbd.id}>
@@ -364,55 +365,67 @@ export function DiscoverView({
               </label>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[11px] font-medium text-slate-500 mr-1">Portals:</span>
-              {SELECTABLE_PORTALS.map((p) => {
-                const active = selectedPortals.includes(p.id);
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => togglePortal(p.id)}
-                    className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold border transition-colors ${
-                      active
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
+            {/* Portals category label cleanly above chips */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                Portals
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {SELECTABLE_PORTALS.map((p) => {
+                  const active = selectedPortals.includes(p.id);
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => togglePortal(p.id)}
+                      className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
         )}
 
-        {/* Quick Metro Manila Areas + Facebook Paste / Manual Building Shortcuts */}
-        <div className="pt-2 border-t border-slate-100 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-[11px] font-medium text-slate-500 mr-1">Popular areas:</span>
-            {QUICK_AREAS.map((area) => (
-              <button
-                key={area}
-                type="button"
-                disabled={loading}
-                onClick={() => void runDiscovery(area)}
-                className={`min-h-[34px] px-2.5 rounded-lg text-xs font-medium transition-colors ${
-                  locationInput.toLowerCase() === area.toLowerCase()
-                    ? 'bg-teal-50 text-[#0F766E] border border-teal-200'
-                    : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                }`}
-              >
-                {area.split(',')[0]}
-              </button>
-            ))}
+        {/* Quick Metro Manila Areas (label cleanly above chips) + Facebook Paste / Manual Building Shortcuts */}
+        <div className="pt-3 border-t border-slate-100 flex flex-col lg:flex-row lg:items-end justify-between gap-3.5">
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Popular Areas
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {QUICK_AREAS.map((area) => {
+                const isSelected = locationInput.toLowerCase() === area.toLowerCase();
+                return (
+                  <button
+                    key={area}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void runDiscovery(area)}
+                    className={`min-h-[40px] px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-[#0F766E]/50 hover:text-[#0F766E] hover:bg-teal-50/40'
+                    }`}
+                  >
+                    {area.split(',')[0]}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setShowPasteSheet(true)}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
             >
               <ClipboardPaste className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
               <span>Paste Facebook Listing</span>
@@ -420,7 +433,7 @@ export function DiscoverView({
             <button
               type="button"
               onClick={onJumpToManualEvaluate}
-              className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl px-3 text-xs font-semibold text-[#0F766E] hover:bg-teal-50"
+              className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl px-3.5 text-xs font-semibold text-[#0F766E] hover:bg-teal-50 cursor-pointer"
             >
               <Building2 className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Score a Specific Building</span>
@@ -527,7 +540,7 @@ export function DiscoverView({
                 <select
                   value={sortBy}
                   onChange={(e) => setSortBy(e.target.value as SortKey)}
-                  className="min-h-[36px] rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:border-[#0F766E] focus:outline-none"
+                  className="min-h-[40px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-[#0F766E] focus:outline-none"
                 >
                   <option value="best_value">Best Value (Est. S1)</option>
                   <option value="lowest_rent">Lowest Monthly Rent</option>
@@ -587,41 +600,49 @@ export function DiscoverView({
                     className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors"
                   >
                     <div className="space-y-2.5">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-[11px] text-slate-500 truncate">
-                            {listing.barangay}
-                            {listing.city && !listing.barangay.toLowerCase().includes(listing.city.toLowerCase())
-                              ? `, ${listing.city}`
-                              : ''}{' '}
-                            · {UNIT_TYPE_LABELS[listing.unitType]}
-                            {furnishingText ? ` · ${furnishingText}` : ''}
-                          </div>
-                          <h2 className="text-base font-bold text-slate-900 leading-snug mt-0.5">
+                      <div className="space-y-1">
+                        <div className="flex items-start justify-between gap-3">
+                          <h2 className="text-base font-bold text-slate-900 leading-snug">
                             {listing.buildingName}
                           </h2>
-                          {listing.title.toLowerCase() !== listing.buildingName.toLowerCase() && (
-                            <p className="text-xs text-slate-600 line-clamp-1 mt-0.5">
-                              {listing.title}
-                            </p>
+
+                          {s1 && (
+                            <div className="flex items-baseline gap-1 shrink-0">
+                              <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                                S1
+                              </span>
+                              <span
+                                className={`text-lg font-mono font-bold tabular-nums leading-none ${
+                                  s1.estimatedS1Score >= 75
+                                    ? 'text-emerald-700'
+                                    : s1.estimatedS1Score >= 50
+                                      ? 'text-amber-700'
+                                      : 'text-orange-700'
+                                }`}
+                              >
+                                {s1.estimatedS1Score}
+                              </span>
+                            </div>
                           )}
                         </div>
 
-                        {s1 && (
-                          <div className="text-right shrink-0">
-                            <div className="text-[11px] text-slate-500">Est. S1</div>
-                            <div
-                              className={`text-lg font-mono font-bold tabular-nums leading-tight ${
-                                s1.estimatedS1Score >= 75
-                                  ? 'text-emerald-700'
-                                  : s1.estimatedS1Score >= 50
-                                    ? 'text-amber-700'
-                                    : 'text-orange-700'
-                              }`}
-                            >
-                              {s1.estimatedS1Score}
-                            </div>
-                          </div>
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          {[
+                            listing.barangay +
+                              (listing.city && !listing.barangay.toLowerCase().includes(listing.city.toLowerCase())
+                                ? `, ${listing.city}`
+                                : ''),
+                            UNIT_TYPE_LABELS[listing.unitType],
+                            furnishingText,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        </p>
+
+                        {listing.title.toLowerCase() !== listing.buildingName.toLowerCase() && (
+                          <p className="text-xs text-slate-600 leading-snug">
+                            {listing.title}
+                          </p>
                         )}
                       </div>
 
@@ -781,6 +802,7 @@ export function DiscoverView({
                 <span className="text-[11px] font-medium text-slate-500">Monthly Rent (PHP)</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={1000}
                   step={500}
                   value={confirmRent}
@@ -792,6 +814,7 @@ export function DiscoverView({
                 <span className="text-[11px] font-medium text-slate-500">Floor Area (sqm)</span>
                 <input
                   type="number"
+                  inputMode="numeric"
                   min={6}
                   step={1}
                   value={confirmSqm}

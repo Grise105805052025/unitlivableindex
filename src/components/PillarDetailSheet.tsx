@@ -103,38 +103,36 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
         className="w-full sm:max-w-xl max-h-[88vh] flex flex-col rounded-t-3xl sm:rounded-2xl bg-white border border-slate-200 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="pt-3 pb-2 px-5 border-b border-slate-100 shrink-0">
-          <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto mb-3 sm:hidden" />
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-xs font-medium text-slate-500">
-                Pillar {pillar.key} · Effective weight{' '}
-                <span className="font-mono tabular-nums text-slate-800">
-                  {Math.round(pillar.effectiveWeight * 100)}%
-                </span>
-              </div>
-              <h2 className="text-lg font-bold text-slate-900 mt-0.5">{pillar.title}</h2>
+        <div className="pt-3 pb-3 px-5 border-b border-slate-100 shrink-0 space-y-1.5">
+          <div className="w-10 h-1.5 bg-slate-200 rounded-full mx-auto mb-2 sm:hidden" />
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs font-medium text-slate-500">
+              Pillar {pillar.key} · Effective weight{' '}
+              <span className="font-mono tabular-nums text-slate-800">
+                {Math.round(pillar.effectiveWeight * 100)}%
+              </span>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="text-right">
-                <div className="text-xl font-mono font-bold tabular-nums text-slate-900">
-                  {pillar.score !== null ? pillar.score : '—'}
-                </div>
-                <div className={`text-[11px] font-semibold ${colors.text}`}>{tier}</div>
-              </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close pillar detail sheet"
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
-              >
-                <X className="w-5 h-5" />
-              </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close pillar detail sheet"
+              className="min-h-[40px] min-w-[40px] -mr-1.5 flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 shrink-0"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-lg font-bold text-slate-900 leading-snug">{pillar.title}</h2>
+            <div className="flex items-baseline gap-1.5 shrink-0">
+              <span className="text-xl font-mono font-bold tabular-nums text-slate-900">
+                {pillar.score !== null ? pillar.score : '—'}
+              </span>
+              <span className={`text-xs font-semibold ${colors.text}`}>{tier}</span>
             </div>
           </div>
         </div>
 
-        <div className="overflow-y-auto px-5 py-4 space-y-5 flex-1">
+        <div className="overflow-y-auto scrollbar-subtle px-5 py-4 space-y-5 flex-1">
           {/* Transparent formula breakdown */}
           <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3.5 space-y-1">
             <div className="text-xs font-semibold text-slate-700">Formula Breakdown</div>
@@ -174,6 +172,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                   <span className="text-xs font-medium text-slate-600">Monthly Rent (PHP)</span>
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={1000}
                     step={500}
                     value={evaluation.monthlyRentPhp}
@@ -187,6 +186,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                   <span className="text-xs font-medium text-slate-600">Floor Area (sqm)</span>
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={6}
                     step={1}
                     value={evaluation.floorAreaSqm}
@@ -200,6 +200,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                   <span className="text-xs font-medium text-slate-600">Area Median (PHP/sqm)</span>
                   <input
                     type="number"
+                    inputMode="numeric"
                     min={100}
                     step={20}
                     value={evaluation.areaMedianPricePerSqm}
@@ -431,10 +432,10 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                         href={c.url}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center gap-1.5 text-xs text-[#0F766E] hover:underline truncate"
+                        className="flex items-start gap-1.5 text-xs text-[#0F766E] hover:underline leading-snug"
                       >
-                        <ExternalLink className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{c.title}</span>
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                        <span className="break-words">{c.title}</span>
                       </a>
                     ))}
                   </div>
