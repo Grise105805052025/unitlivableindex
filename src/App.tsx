@@ -1248,8 +1248,8 @@ export default function App() {
                             }}
                             className={`min-h-[40px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                               activeEval.id === bm.id
-                                ? 'bg-slate-900 text-white'
-                                : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
+                                ? 'bg-[#0F766E] text-white'
+                                : 'bg-slate-100 text-slate-600 hover:text-slate-900'
                             }`}
                           >
                             {bm.buildingName}

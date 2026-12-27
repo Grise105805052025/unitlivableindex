@@ -83,7 +83,7 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
                   key={preset.id}
                   type="button"
                   onClick={() => applyPreset(preset.weights)}
-                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 text-xs font-medium text-slate-700 hover:bg-slate-200 transition-colors"
+                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
                 >
                   {preset.shortLabel}
                 </button>

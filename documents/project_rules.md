@@ -56,9 +56,10 @@ Viewport tiers referenced below:
   - Replace text-heavy telemetry, multi-clause formula strings, and raw enum tokens (`gt_1km`, `200m_to_1km`) with semantic icons, color-coded severity dots, Fiber signal bars, proportional SVG stacked weight bars, SVG score bars, and tier-colored Saved pillar indicators.
   - Humanize all risk/proximity labels (`Low`, `Moderate`, `High`, `> 1 km`, `200m–1km`, `< 200m`).
   - Adapt circular gauge sizes across viewports (`104px` on **Mobile**, `132px` on **Tablet & Desktop**) so adjacent confidence readouts remain balanced.
-- **Labels Above Chips & High-Contrast Chip Styling** *(All Screens)*:
+- **Labels Above Chips & Unified Chip Design (Maps Standard)** *(All Screens)*:
   - Always place category labels (`Popular Areas`, `Portals`, `Quick-Start Benchmarks`, `Nearby Layers`, `Presets`) cleanly **above** their chip groups—never inline on the same baseline.
-  - Keep interactive shortcut/filter chips visually crisp and distinct (bordered white surfaces with semibold labels and solid brand-colored active states) rather than overly muted flat fills.
+  - All interactive chips across the app follow the **Maps chip design**: borderless `rounded-xl`, `min-h-[40px] px-3 text-xs font-medium`, soft slate fill when unselected (`bg-slate-100 text-slate-600 hover:text-slate-900`), and solid brand teal when active (`bg-[#0F766E] text-white`).
+  - Never pre-select quick-shortcut chips (like `Popular Areas`) on initial load before the user actively chooses one.
   - Separate utility action buttons (`Walk to Transit`, `Drop Pin`, `Refresh Live Commute`) onto their own row apart from filter chips.
 
 ### 4.4 Scrollbar Hierarchy

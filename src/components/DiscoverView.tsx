@@ -74,7 +74,7 @@ export function DiscoverView({
   onScoreListing,
   onJumpToManualEvaluate,
 }: DiscoverViewProps) {
-  const [locationInput, setLocationInput] = useState('Greenfield, Mandaluyong');
+  const [locationInput, setLocationInput] = useState('');
   const [maxBudgetStr, setMaxBudgetStr] = useState('30000');
   const [unitType, setUnitType] = useState<UnitType | 'any'>('any');
   const [selectedPortals, setSelectedPortals] = useState<ListingPortal[]>([
@@ -91,7 +91,7 @@ export function DiscoverView({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchResult, setSearchResult] = useState<DiscoverListingsResponse | null>(null);
   const [liveMedian, setLiveMedian] = useState<BarangayMedianInfo>(() =>
-    buildBaselineMedianInfo('Greenfield, Mandaluyong', defaultCbdId)
+    buildBaselineMedianInfo('Metro Manila', defaultCbdId)
   );
 
   const [showPasteSheet, setShowPasteSheet] = useState(false);
@@ -102,7 +102,10 @@ export function DiscoverView({
   // Zero-API-cost barangay median lookup whenever location or CBD changes
   useEffect(() => {
     const trimmed = locationInput.trim();
-    if (trimmed.length < 2) return;
+    if (trimmed.length < 2) {
+      setLiveMedian(buildBaselineMedianInfo('Metro Manila', defaultCbdId));
+      return;
+    }
     let active = true;
     const timer = window.setTimeout(() => {
       fetch(
@@ -378,10 +381,10 @@ export function DiscoverView({
                       key={p.id}
                       type="button"
                       onClick={() => togglePortal(p.id)}
-                      className={`min-h-[40px] px-3.5 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                      className={`min-h-[40px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                         active
-                          ? 'bg-slate-900 text-white border-slate-900'
-                          : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                          ? 'bg-[#0F766E] text-white'
+                          : 'bg-slate-100 text-slate-600 hover:text-slate-900'
                       }`}
                     >
                       {p.label}
@@ -401,17 +404,19 @@ export function DiscoverView({
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {QUICK_AREAS.map((area) => {
-                const isSelected = locationInput.toLowerCase() === area.toLowerCase();
+                const isSelected =
+                  locationInput.trim().length > 0 &&
+                  locationInput.trim().toLowerCase() === area.toLowerCase();
                 return (
                   <button
                     key={area}
                     type="button"
                     disabled={loading}
                     onClick={() => void runDiscovery(area)}
-                    className={`min-h-[40px] px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-[#0F766E] text-white border-[#0F766E]'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-[#0F766E]/50 hover:text-[#0F766E] hover:bg-teal-50/40'
+                        ? 'bg-[#0F766E] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:text-slate-900'
                     }`}
                   >
                     {area.split(',')[0]}
