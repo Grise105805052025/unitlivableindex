@@ -28,14 +28,5 @@ A mobile-first Metro Manila rental discovery, livability evaluation, and side-by
 - `CompareView.tsx` & `CompareStoryDeck.tsx` — Zero-horizontal-scroll mobile portrait comparison, desktop table, and 8-slide swipeable Story Mode recap deck.
 - `ShareScorecardSheet.tsx` & `src/lib/shareScorecard.ts` — One-tap PNG scorecard & formatted chat text sharing.
 
-## 5. Artifact & Documentation Conventions
-- **Master Implementation Plan**: Core architecture, system standards, and UI modules.
-- **Livability Index Calculation**: Authoritative mathematical specification of all five pillars, persona weights, overrides, and composite scoring.
-- **Product Roadmap Proposals**: Living to-do list and feature backlog.
-- **`[Major] <Name of Feature>`**: Required feature plan created prior to building any major feature.
-- **`[Minor] <Name of Feature>`**: Required feature plan created prior to building any minor feature.
-- **Test Proposal**: Living test plan covering automated suites and manual verification.
-- **Persistent `/documents` Sync Rule**:
-  - `/documents` in the project root is the permanent, snapshot-safe source of truth for all project artifacts.
-  - Always load `/documents` into the AI Studio artifacts folder if any artifact is missing after a session reset.
-  - Whenever creating or updating any plan/artifact file, sync it to `/documents` so `/documents` and the AI Studio artifacts folder stay in lockstep with zero missing files.
+## 5. Project Rules & Documentation
+All standing workflow rules, artifact naming standards, and `/documents` sync rules are maintained in **Project Rules** (`documents/project_rules.md`).
