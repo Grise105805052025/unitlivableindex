@@ -7,6 +7,7 @@ This document serves as our living to-do list moving forward. Before implementin
 - [x] **[Major] Shareable Scorecard Summary** — Branded 2x-DPI PNG cards and structured chat summaries for Viber/Messenger/WhatsApp with opt-in PII-redacted notes and native Web Share.
 - [x] **[Major] Mobile Portrait Compare & Story Mode Deck** — Zero-horizontal-scroll portrait comparison and an 8-slide swipeable category-by-category Story Mode recap with persistent view toggle.
 - [x] **[Minor] Installable PWA, Tab State Preservation & Nested Page Transitions** — Custom logo/icons, preserved tab state and scroll offsets, hardware Back support, and synchronized directional push/pop transitions.
+- [x] **[Minor] Discovery Highlights Carousel** — Compact auto-advancing, swipeable zero-state carousel in Discover with hover highlight and pause-on-hover.
 
 ---
 

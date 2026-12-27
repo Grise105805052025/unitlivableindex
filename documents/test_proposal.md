@@ -53,4 +53,5 @@ Living test specification used to define automated unit/integration tests and ma
 - **Tab State & Scroll Preservation**: Filters, inputs, Map viewport, Compare Story Mode slide index, and per-tab scroll positions remain intact when switching tabs and returning.
 - **Mobile Portrait Compare & Story Mode**: Zero horizontal overflow on 2-unit and 3-unit portrait layouts; portaled Story Mode FAB remains viewport-anchored during page transitions.
 - **PWA Installability**: Valid manifest, crisp PNG icons (`192x192`, `512x512`, maskable, `apple-touch-icon`), and clean offline banner behavior.
+- **Discovery Highlights Carousel**: Auto-advances every 4.5s across all 3 items, supports touch/mouse left-right swipes, step bars, and arrow controls, and highlights + pauses cleanly while hovered or focused.
 - **Build & Typecheck**: `npm run lint` (`tsc --noEmit`) and `npm run build` succeed with zero errors.

@@ -975,6 +975,7 @@ export default function App() {
               <DiscoverView
                 defaultCbdId={activeEval.targetCbdId}
                 resolvingListingId={resolvingListingId}
+                isActive={activeTab === 'discover'}
                 onCbdChange={(nextCbd) => {
                   setActiveEval((curr) => ({ ...curr, targetCbdId: nextCbd }));
                   persistPreferences(activePersona, customWeights, nextCbd);

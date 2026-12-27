@@ -25,11 +25,13 @@ import {
 } from '../lib/listings';
 import type { CbdId } from '../lib/scoring';
 import { AreaAutocompleteInput } from './AreaAutocompleteInput';
+import { DiscoveryHighlightsCarousel } from './DiscoveryHighlightsCarousel';
 import { PasteListingSheet, type ListingHandoffPayload } from './PasteListingSheet';
 
 interface DiscoverViewProps {
   defaultCbdId: CbdId;
   resolvingListingId: string | null;
+  isActive?: boolean;
   onCbdChange: (cbdId: CbdId) => void;
   onScoreListing: (payload: ListingHandoffPayload, listingId?: string) => Promise<void>;
   onJumpToManualEvaluate: () => void;
@@ -67,6 +69,7 @@ function formatRelativeAge(isoString: string): string {
 export function DiscoverView({
   defaultCbdId,
   resolvingListingId,
+  isActive = true,
   onCbdChange,
   onScoreListing,
   onJumpToManualEvaluate,
@@ -725,28 +728,9 @@ export function DiscoverView({
         </section>
       )}
 
-      {/* Zero-State Guidance Card before First Search */}
+      {/* Zero-State Compact Highlights Carousel before First Search */}
       {!loading && !searchResult && !searchError && (
-        <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1.5">
-            <div className="text-xs font-bold text-slate-900">1. Multi-Portal Public Discovery</div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Searches live public listings on Rent.ph, DotProperty, Lamudi, Rentpad, and Carousell—deduplicated with 48-hour feed caching and instant PHP/sqm value checks.
-            </p>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1.5">
-            <div className="text-xs font-bold text-slate-900">2. Facebook Marketplace Bridge</div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Found a condo on Facebook Marketplace or a Viber group? Tap <strong>Paste Facebook Listing</strong> to extract rent, sqm, and condo tower with personal numbers automatically stripped.
-            </p>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-1.5">
-            <div className="text-xs font-bold text-slate-900">3. On-Demand 5-Pillar Audit</div>
-            <p className="text-xs text-slate-600 leading-relaxed">
-              Tap <strong>Score Livability</strong> on any unit you like to run live Google Maps walkability, rush-hour Traffic Tax, UP NOAH flood, PHIVOLCS fault, and building review checks.
-            </p>
-          </div>
-        </section>
+        <DiscoveryHighlightsCarousel isActive={isActive} />
       )}
 
       {/* Paste Facebook / External Listing Bottom Sheet */}
