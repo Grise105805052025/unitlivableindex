@@ -28,6 +28,11 @@ import {
   deduplicateListings,
 } from './server/listingAdapters';
 import { lookupSakayRouteCoverage } from './server/transitStore';
+import {
+  buildDeterministicHazardProfile,
+  gatherDirectPhHazardEvidence,
+  type DirectHazardProfileResult,
+} from './server/hazardIntelligence';
 import type {
   AffordabilityTier,
   CbdId,
@@ -808,7 +813,7 @@ function parseGeminiError(
       message:
         context === 'discover'
           ? 'Gemini Search quota was reached for Lamudi, Rentpad & Carousell. Enable Rent.ph or DotProperty in Filters for live listings, or paste any listing from Facebook Marketplace.'
-          : 'Gemini Search quota was reached for hazard & ISP web search. Live Google Maps pillars are still scored below — retry shortly or enter field notes manually in Pillar S3.',
+          : 'Gemini Search grounding quota was reached (429). Upgrade to a billing-enabled API key in Settings > Secrets, or enter hazard & fiber details manually in Pillar S3 & S6.',
     };
   }
 
@@ -844,6 +849,7 @@ app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
       lng,
       sampleReviews = [],
       forceRefresh = false,
+      deepVerify = false,
     } = req.body as {
       buildingName: string;
       address: string;
@@ -852,6 +858,7 @@ app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
       lng: number;
       sampleReviews?: ReviewSignal[];
       forceRefresh?: boolean;
+      deepVerify?: boolean;
     };
 
     if (!buildingName && !address) {
@@ -859,19 +866,41 @@ app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
       return;
     }
 
-    const hazardKey = `hazard:${normalizeBarangayKey(buildingName || address)}:${normalizeBarangayKey(barangay)}:${typeof lat === 'number' ? lat.toFixed(3) : '0'},${typeof lng === 'number' ? lng.toFixed(3) : '0'}`;
+    const safeLat = typeof lat === 'number' && Number.isFinite(lat) ? lat : 14.5764;
+    const safeLng = typeof lng === 'number' && Number.isFinite(lng) ? lng : 121.0507;
+    const hazardKey = `hazard:${normalizeBarangayKey(buildingName || address)}:${normalizeBarangayKey(barangay)}:${safeLat.toFixed(3)},${safeLng.toFixed(3)}`;
+
     if (!forceRefresh) {
       const persistedHazard = getCachedHazardProfile(hazardKey);
-      if (persistedHazard) {
+      if (
+        persistedHazard &&
+        (!deepVerify || persistedHazard.dataSourceMode === 'deep_web_verified')
+      ) {
         res.json({
           ...persistedHazard,
+          dataSourceMode: persistedHazard.dataSourceMode || 'direct_ph',
+          searchGrounded: persistedHazard.dataSourceMode === 'deep_web_verified',
           cached: true,
         });
         return;
       }
     }
 
-    const ai = getGeminiClient();
+    // PHASE A: Zero-Search-Quota Direct PH Fetchers (always runs first, parallel)
+    const evidence = await gatherDirectPhHazardEvidence({
+      buildingName: buildingName || address,
+      address: address || barangay || '',
+      barangay: barangay || '',
+      lat: safeLat,
+      lng: safeLng,
+      sampleReviews,
+    });
+    const baseline = buildDeterministicHazardProfile(evidence, sampleReviews);
+
+    const validFlood: FloodRiskTier[] = ['low', 'medium', 'high', 'unknown'];
+    const validFault: FaultProximityTier[] = ['gt_1km', '200m_to_1km', 'lt_200m', 'unknown'];
+    const validFire: FireRiskTier[] = ['low', 'moderate', 'high', 'unknown'];
+    const validSignal: IndoorSignalTier[] = ['strong', 'moderate', 'weak', 'unknown'];
 
     const reviewsBlock =
       sampleReviews.length > 0
@@ -883,36 +912,36 @@ app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
             .join('\n')
         : 'No individual review texts available.';
 
-    // Single Google Search-grounded call (cuts Gemini API quota consumption in half)
-    const prompt = `Research this exact Metro Manila residential location using Google Search and analyze the provided Google Reviews snippets.
+    // OPTIONAL PHASE C: Deep Web Verify (ONLY when explicitly requested by user)
+    let deepVerifyWarning: string | undefined;
+    if (deepVerify) {
+      try {
+        const ai = getGeminiClient();
+        const deepPrompt = `Research this exact Metro Manila residential location using Google Search and analyze the provided Google Reviews snippets.
 
 Location:
 - Building / Place: ${buildingName}
 - Address: ${address}
 - Barangay / City: ${barangay}
-- Coordinates: ${lat}, ${lng}
+- Coordinates: ${safeLat}, ${safeLng}
+- Computed PHIVOLCS West Valley Fault Distance: ${evidence.fault.distanceMeters} m (${evidence.fault.tier})
+- Direct PH Fiber Registry Baseline: ${evidence.fiber.fiberProviders.join(', ') || 'None'}
 
 Actual Google Reviews:
 ${reviewsBlock}
 
 Verify using Google Search:
-1. UP Project NOAH flood hazard susceptibility for this barangay/street ("low", "medium", "high", or "unknown").
-2. PHIVOLCS FaultFinder proximity to the West Valley Fault or nearest active fault ("gt_1km", "200m_to_1km", "lt_200m", or "unknown").
-3. Historical residential fire risk for this barangay/street using TXTFIRE Philippines alerts (site:txtfire.net) and Metro Manila news archives over the last 36 months. Strictly IGNORE false reports or "Negative Alarm" / "Fire Out Upon Arrival" grass fires. Classify as:
-   - "low": 0 confirmed residential/structural alarms (or modern concrete high-rise district with no recurring nearby alarms)
-   - "moderate": 1–2 confirmed 1st-alarm structural fires in the barangay in the last 36 months
-   - "high": 3+ confirmed fires, any 2nd+ alarm / Task Force Alpha+ blaze, or documented dense light-material residential fire corridor in the barangay
-   - "unknown": insufficient verifiable record.
-   Also estimate fireIncidentCount36m (integer 0..20, or null if unknown).
-4. Recent Meralco power interruptions or Maynilad / Manila Water recurring outage advisories (integer 0 to 4).
+1. UP Project NOAH flood hazard susceptibility for this exact street/barangay ("low", "medium", "high", or "unknown").
+2. Confirm PHIVOLCS FaultFinder proximity ("gt_1km", "200m_to_1km", "lt_200m", or "unknown").
+3. Confirmed residential/structural fire alarms over the last 36 months using TXTFIRE (site:txtfire.net) and PH news. Ignore false/negative alarms and grass fires. Classify fireRiskTier ("low", "moderate", "high", "unknown") and fireIncidentCount36m (0..20 or null).
+4. Recent Meralco power interruptions or Maynilad/Manila Water recurring outage advisories (integer 0 to 4).
 5. Confirmed Fiber ISP providers serving this condo/street (e.g., "PLDT Home Fibr", "Converge ICT", "Globe GFiber").
-6. Indoor cellular/5G signal quality if explicitly discussed in the provided reviews or search results ("strong", "moderate", "weak", or "unknown").
+6. Indoor cellular/5G signal quality if explicitly discussed ("strong", "moderate", "weak", or "unknown").
 7. Road chokepoints / one-way / U-turn artery friction getting onto EDSA, C5, Commonwealth, or nearest main road.
 8. Upcoming nearby condo construction, pile-driving, mall, or subway station works in recent news.
 9. One-sentence resident sentiment summary strictly grounded in the provided Google Reviews (or empty string if none).
 
-Do not fabricate facts; use "unknown" or empty array if uncertain.
-Return ONLY a single raw JSON object (no markdown fences, no extra prose) with these exact keys:
+Return ONLY a single raw JSON object (no markdown fences) with these exact keys:
 {
   "floodRiskTier": "low" | "medium" | "high" | "unknown",
   "floodSummary": string,
@@ -930,18 +959,9 @@ Return ONLY a single raw JSON object (no markdown fences, no extra prose) with t
   "sentimentSummary": string
 }`;
 
-    let rawOutputText = '';
-    let hazardCitations: Citation[] = [];
-    let searchGrounded = false;
-    let warning: string | undefined;
-
-    const shouldTrySearch = forceRefresh || Date.now() >= searchGroundingCooldownUntil;
-
-    if (shouldTrySearch) {
-      try {
         const groundedCall = ai.interactions.create({
           model: 'gemini-helium',
-          input: prompt,
+          input: deepPrompt,
           tools: [{ type: 'google_search' }],
           generation_config: { thinking_level: 'low' },
           store: false,
@@ -952,13 +972,13 @@ Return ONLY a single raw JSON object (no markdown fences, no extra prose) with t
             searchGroundingCooldownUntil = Date.now() + SEARCH_GROUNDING_COOLDOWN_MS;
           }
         });
+
         const groundedInteraction = await raceWithTimeout(
           groundedCall,
-          9000,
-          'Gemini Search grounding'
+          20000,
+          'Gemini Deep Web Verify'
         );
 
-        // Extract real url_citation annotations from the search-grounded response
         const citationMap = new Map<string, Citation>();
         for (const step of groundedInteraction.steps ?? []) {
           if (step.type === 'model_output') {
@@ -980,139 +1000,206 @@ Return ONLY a single raw JSON object (no markdown fences, no extra prose) with t
             }
           }
         }
-        hazardCitations = Array.from(citationMap.values()).slice(0, 6);
-        rawOutputText = groundedInteraction.output_text || '{}';
-        searchGrounded = true;
-      } catch (searchErr) {
-        const parsedSearchErr = parseGeminiError(searchErr, 'intelligence');
-        const isTimeout =
-          searchErr instanceof Error && searchErr.message.includes('timed out');
-        if (parsedSearchErr.code === 'QUOTA_EXCEEDED' || isTimeout) {
+        for (const cite of evidence.citations) {
+          if (!citationMap.has(cite.url) && citationMap.size < 6) {
+            citationMap.set(cite.url, cite);
+          }
+        }
+
+        const parsedDeep = extractJsonObject(groundedInteraction.output_text || '{}') as Partial<DirectHazardProfileResult>;
+        const deepFibers = Array.isArray(parsedDeep.fiberProviders)
+          ? parsedDeep.fiberProviders.filter((v): v is string => typeof v === 'string' && v.trim().length > 1)
+          : [];
+        const mergedFibers = Array.from(
+          new Set([...deepFibers, ...evidence.fiber.fiberProviders])
+        ).slice(0, 5);
+
+        const verifiedResult: DirectHazardProfileResult = {
+          floodRiskTier: validFlood.includes(parsedDeep.floodRiskTier as FloodRiskTier) && parsedDeep.floodRiskTier !== 'unknown'
+            ? (parsedDeep.floodRiskTier as FloodRiskTier)
+            : baseline.floodRiskTier,
+          floodSummary: parsedDeep.floodSummary || baseline.floodSummary,
+          // Anchor fault tier to deterministic West Valley Fault geometry so LLM never hallucinates distance
+          faultProximityTier: evidence.fault.tier,
+          faultDistanceMeters: evidence.fault.distanceMeters,
+          faultSummary: parsedDeep.faultSummary
+            ? `${parsedDeep.faultSummary} (Computed trace distance: ${evidence.fault.distanceMeters >= 1000 ? `${(evidence.fault.distanceMeters / 1000).toFixed(2)} km` : `${evidence.fault.distanceMeters} m`}).`
+            : baseline.faultSummary,
+          fireRiskTier: validFire.includes(parsedDeep.fireRiskTier as FireRiskTier) && parsedDeep.fireRiskTier !== 'unknown'
+            ? (parsedDeep.fireRiskTier as FireRiskTier)
+            : baseline.fireRiskTier,
+          fireSummary: parsedDeep.fireSummary || baseline.fireSummary,
+          fireIncidentCount36m:
+            typeof parsedDeep.fireIncidentCount36m === 'number' && !Number.isNaN(parsedDeep.fireIncidentCount36m)
+              ? Math.max(0, Math.min(30, Math.round(parsedDeep.fireIncidentCount36m)))
+              : baseline.fireIncidentCount36m,
+          utilityOutageClusters:
+            typeof parsedDeep.utilityOutageClusters === 'number' && !Number.isNaN(parsedDeep.utilityOutageClusters)
+              ? Math.max(0, Math.min(4, Math.round(parsedDeep.utilityOutageClusters)))
+              : baseline.utilityOutageClusters,
+          utilitySummary: parsedDeep.utilitySummary || baseline.utilitySummary,
+          fiberProviders: mergedFibers,
+          fiberChecked: mergedFibers.length > 0,
+          fiberSourceNote: deepFibers.length > 0
+            ? 'Verified via live Deep Web Verify + Metro Manila Fiber Registry (confirm open port slots with PMO).'
+            : baseline.fiberSourceNote,
+          indoorSignalTier:
+            validSignal.includes(parsedDeep.indoorSignalTier as IndoorSignalTier) && parsedDeep.indoorSignalTier !== 'unknown'
+              ? (parsedDeep.indoorSignalTier as IndoorSignalTier)
+              : baseline.indoorSignalTier,
+          chokepointSummary: parsedDeep.chokepointSummary || baseline.chokepointSummary,
+          constructionAdvisory: parsedDeep.constructionAdvisory || baseline.constructionAdvisory,
+          sentimentSummary: parsedDeep.sentimentSummary || baseline.sentimentSummary,
+          hazardCitations: Array.from(citationMap.values()).slice(0, 6),
+          dataSourceMode: 'deep_web_verified',
+        };
+
+        const savedDeep = saveHazardProfileCache(hazardKey, verifiedResult);
+        res.json({
+          ...savedDeep,
+          cached: false,
+          searchGrounded: true,
+          dataSourceMode: 'deep_web_verified',
+        });
+        return;
+      } catch (deepErr) {
+        const parsedErr = parseGeminiError(deepErr, 'intelligence');
+        const isTimeout = deepErr instanceof Error && deepErr.message.includes('timed out');
+        if (parsedErr.code === 'QUOTA_EXCEEDED' || isTimeout) {
           searchGroundingCooldownUntil = Date.now() + SEARCH_GROUNDING_COOLDOWN_MS;
-          console.log('[intelligence] Gemini Google Search grounding unavailable/rate-limited; using standard Gemini analysis for reviews & Metro Manila baseline.');
+          deepVerifyWarning =
+            'Deep Web Verify hit the Gemini Search quota limit (429). Your scorecard remains powered by live Direct PH Data (West Valley Fault geometry, UP NOAH flood index, PH News RSS & condo fiber registry). Select a billing-enabled API key in Settings > Secrets to enable Deep Web Verify.';
         } else {
-          throw searchErr;
+          deepVerifyWarning = `Deep Web Verify could not complete (${parsedErr.message}). Showing live Direct PH Data instead.`;
         }
       }
     }
 
-    if (!searchGrounded) {
-      warning =
-        'Live web search grounding is temporarily paused due to Gemini Search quota limits. Google Review sentiment and Metro Manila geographic baseline were analyzed — verify street-level UP NOAH flood and ISP fiber in Pillar S3.';
-      const fallbackPrompt = `Analyze this Metro Manila residential location based strictly on the provided Google Reviews and established Metro Manila geography (UP NOAH flood zones and PHIVOLCS West Valley Fault geography). Do NOT fabricate recent news, outages, or unverified ISP claims — use "unknown" or empty arrays whenever live web verification is needed.
+    // PHASE B: Plain Gemini JSON Synthesis (ZERO Search Grounding Quota)
+    let finalResult: DirectHazardProfileResult = baseline;
+    if (process.env.GEMINI_API_KEY) {
+      try {
+        const ai = getGeminiClient();
+        const rssDigest = [
+          evidence.fireNewsItems.length > 0
+            ? `Fire Headlines (36m PH News RSS):\n${evidence.fireNewsItems.map((i) => `- [${i.pubDate?.slice(0, 16) || 'recent'}] ${i.title} (${i.source})`).join('\n')}`
+            : 'Fire Headlines (36m PH News RSS): None found.',
+          evidence.txtfireItems.length > 0
+            ? `TXTFIRE Historical Archive (<=2022):\n${evidence.txtfireItems.map((i) => `- [${i.date}] ${i.title}`).join('\n')}`
+            : 'TXTFIRE Historical Archive: None matched.',
+          evidence.floodNewsItems.length > 0
+            ? `Flood Headlines (PH News RSS):\n${evidence.floodNewsItems.map((i) => `- [${i.pubDate?.slice(0, 16) || 'recent'}] ${i.title} (${i.source})`).join('\n')}`
+            : 'Flood Headlines (PH News RSS): None found.',
+          evidence.outageNewsItems.length > 0
+            ? `Meralco/Water Outage Headlines (18m PH News RSS):\n${evidence.outageNewsItems.map((i) => `- [${i.pubDate?.slice(0, 16) || 'recent'}] ${i.title} (${i.source})`).join('\n')}`
+            : 'Utility Outage Headlines: None found.',
+          evidence.constructionNewsItems.length > 0
+            ? `Nearby Construction Headlines (18m PH News RSS):\n${evidence.constructionNewsItems.map((i) => `- [${i.pubDate?.slice(0, 16) || 'recent'}] ${i.title} (${i.source})`).join('\n')}`
+            : 'Nearby Construction Headlines: None found.',
+        ].join('\n\n');
+
+        const synthesisPrompt = `You are synthesizing real, pre-fetched Metro Manila residential hazard data and Google Reviews into concise, honest summaries. Do NOT invent incidents or ISPs that are not in the provided evidence.
 
 Location:
 - Building / Place: ${buildingName}
 - Address: ${address}
 - Barangay / City: ${barangay}
-- Coordinates: ${lat}, ${lng}
+- Computed PHIVOLCS West Valley Fault Distance: ${evidence.fault.distanceMeters} m (tier: ${evidence.fault.tier}, nearest segment: ${evidence.fault.nearestSegmentLabel})
+- UP NOAH Barangay Flood Baseline: ${evidence.floodBaseline.tier} (${evidence.floodBaseline.matchedArea}) — ${evidence.floodBaseline.summary}
+- Detected Fiber ISPs (Reviews + Condo Registry): ${evidence.fiber.fiberProviders.join(', ') || 'None'}
+
+Fetched Live Philippine News & TXTFIRE Evidence:
+${rssDigest}
 
 Actual Google Reviews:
 ${reviewsBlock}
 
-Return ONLY a single raw JSON object (no markdown fences, no extra prose) with these exact keys:
+Instructions:
+1. Refine floodRiskTier ("low" | "medium" | "high") starting from the UP NOAH baseline and escalating only if the fetched flood headlines clearly describe severe local flooding in this barangay.
+2. Count ONLY confirmed structural/residential fires in THIS barangay/city from the fetched Fire Headlines (strictly ignore unrelated cities, grass fires, drills, or false alarms). Classify fireRiskTier ("low" = 0 confirmed, "moderate" = 1-2 1st-alarm fires or recurring historical TXTFIRE corridor, "high" = 3+ confirmed fires or any 2nd+ alarm/Task Force blaze) and fireIncidentCount36m (integer 0..20).
+3. Count relevant Meralco/Maynilad/Manila Water outage clusters for this area (integer 0..4) from the fetched Outage Headlines.
+4. Provide a concise 1-sentence chokepointSummary for getting onto major Metro Manila arteries from this exact address, a 1-sentence constructionAdvisory strictly grounded in the Construction Headlines (or note none surfaced), and a 1-sentence sentimentSummary strictly grounded in the provided Google Reviews (or empty string if no reviews).
+
+Return ONLY a valid JSON object with these exact keys:
 {
-  "floodRiskTier": "low" | "medium" | "high" | "unknown",
+  "floodRiskTier": "low" | "medium" | "high",
   "floodSummary": string,
-  "faultProximityTier": "gt_1km" | "200m_to_1km" | "lt_200m" | "unknown",
-  "faultSummary": string,
-  "fireRiskTier": "low" | "moderate" | "high" | "unknown",
+  "fireRiskTier": "low" | "moderate" | "high",
   "fireSummary": string,
-  "fireIncidentCount36m": null,
-  "utilityOutageClusters": 0,
+  "fireIncidentCount36m": number,
+  "utilityOutageClusters": number,
   "utilitySummary": string,
-  "fiberProviders": string[],
-  "indoorSignalTier": "strong" | "moderate" | "weak" | "unknown",
   "chokepointSummary": string,
   "constructionAdvisory": string,
   "sentimentSummary": string
 }`;
 
-      const standardInteraction = await ai.interactions.create({
-        model: 'gemini-helium',
-        input: fallbackPrompt,
-        generation_config: { thinking_level: 'low' },
-        store: false,
-      });
-      rawOutputText = standardInteraction.output_text || '{}';
+        const synthInteraction = await raceWithTimeout(
+          ai.interactions.create({
+            model: 'gemini-helium',
+            input: synthesisPrompt,
+            generation_config: { thinking_level: 'low' },
+            response_format: { type: 'text', mime_type: 'application/json' },
+            store: false,
+          }),
+          8000,
+          'Gemini hazard synthesis'
+        );
+
+        const parsed = extractJsonObject(synthInteraction.output_text || '{}') as Partial<DirectHazardProfileResult>;
+        finalResult = {
+          ...baseline,
+          floodRiskTier:
+            validFlood.includes(parsed.floodRiskTier as FloodRiskTier) && parsed.floodRiskTier !== 'unknown'
+              ? (parsed.floodRiskTier as FloodRiskTier)
+              : baseline.floodRiskTier,
+          floodSummary: parsed.floodSummary || baseline.floodSummary,
+          // Always keep deterministic PHIVOLCS West Valley Fault distance & tier
+          faultProximityTier: evidence.fault.tier,
+          faultDistanceMeters: evidence.fault.distanceMeters,
+          faultSummary: baseline.faultSummary,
+          fireRiskTier:
+            validFire.includes(parsed.fireRiskTier as FireRiskTier) && parsed.fireRiskTier !== 'unknown'
+              ? (parsed.fireRiskTier as FireRiskTier)
+              : baseline.fireRiskTier,
+          fireSummary: parsed.fireSummary || baseline.fireSummary,
+          fireIncidentCount36m:
+            typeof parsed.fireIncidentCount36m === 'number' && !Number.isNaN(parsed.fireIncidentCount36m)
+              ? Math.max(0, Math.min(30, Math.round(parsed.fireIncidentCount36m)))
+              : baseline.fireIncidentCount36m,
+          utilityOutageClusters:
+            typeof parsed.utilityOutageClusters === 'number' && !Number.isNaN(parsed.utilityOutageClusters)
+              ? Math.max(0, Math.min(4, Math.round(parsed.utilityOutageClusters)))
+              : baseline.utilityOutageClusters,
+          utilitySummary: parsed.utilitySummary || baseline.utilitySummary,
+          chokepointSummary: parsed.chokepointSummary || baseline.chokepointSummary,
+          constructionAdvisory: parsed.constructionAdvisory || baseline.constructionAdvisory,
+          sentimentSummary:
+            typeof parsed.sentimentSummary === 'string' && parsed.sentimentSummary.trim().length > 0
+              ? parsed.sentimentSummary.trim()
+              : baseline.sentimentSummary,
+          dataSourceMode: 'direct_ph',
+        };
+      } catch (synthErr) {
+        // Plain synthesis failed or timed out — deterministic Direct PH baseline is already complete
+        console.log(
+          '[intelligence] Plain Gemini synthesis unavailable; returning deterministic Direct PH hazard profile:',
+          synthErr instanceof Error ? synthErr.message : String(synthErr)
+        );
+      }
     }
 
-    const parsed = extractJsonObject(rawOutputText) as {
-      floodRiskTier?: FloodRiskTier;
-      floodSummary?: string;
-      faultProximityTier?: FaultProximityTier;
-      faultSummary?: string;
-      fireRiskTier?: FireRiskTier;
-      fireSummary?: string;
-      fireIncidentCount36m?: number | null;
-      utilityOutageClusters?: number;
-      utilitySummary?: string;
-      fiberProviders?: string[];
-      indoorSignalTier?: IndoorSignalTier;
-      chokepointSummary?: string;
-      constructionAdvisory?: string;
-      sentimentSummary?: string;
-    };
-
-    const validFlood: FloodRiskTier[] = ['low', 'medium', 'high', 'unknown'];
-    const validFault: FaultProximityTier[] = ['gt_1km', '200m_to_1km', 'lt_200m', 'unknown'];
-    const validFire: FireRiskTier[] = ['low', 'moderate', 'high', 'unknown'];
-    const validSignal: IndoorSignalTier[] = ['strong', 'moderate', 'weak', 'unknown'];
-
-    const result = {
-      floodRiskTier: validFlood.includes(parsed.floodRiskTier as FloodRiskTier)
-        ? (parsed.floodRiskTier as FloodRiskTier)
-        : 'unknown',
-      floodSummary: parsed.floodSummary || 'Check UP Project NOAH flood map for street-level verification.',
-      faultProximityTier: validFault.includes(parsed.faultProximityTier as FaultProximityTier)
-        ? (parsed.faultProximityTier as FaultProximityTier)
-        : 'unknown',
-      faultSummary: parsed.faultSummary || 'Verify exact distance on PHIVOLCS FaultFinder.',
-      fireRiskTier: validFire.includes(parsed.fireRiskTier as FireRiskTier)
-        ? (parsed.fireRiskTier as FireRiskTier)
-        : 'unknown',
-      fireSummary: parsed.fireSummary || 'Verify recent barangay fire alarms on TXTFIRE.net and inspect building fire exits.',
-      fireIncidentCount36m:
-        typeof parsed.fireIncidentCount36m === 'number' && !Number.isNaN(parsed.fireIncidentCount36m)
-          ? Math.max(0, Math.min(30, Math.round(parsed.fireIncidentCount36m)))
-          : null,
-      utilityOutageClusters:
-        typeof parsed.utilityOutageClusters === 'number' && !Number.isNaN(parsed.utilityOutageClusters)
-          ? Math.max(0, Math.min(4, Math.round(parsed.utilityOutageClusters)))
-          : 0,
-      utilitySummary: parsed.utilitySummary || 'Verify recent Meralco and water advisories locally.',
-      fiberProviders: Array.isArray(parsed.fiberProviders)
-        ? parsed.fiberProviders.filter((v): v is string => typeof v === 'string').slice(0, 5)
-        : [],
-      fiberChecked: searchGrounded,
-      indoorSignalTier: validSignal.includes(parsed.indoorSignalTier as IndoorSignalTier)
-        ? (parsed.indoorSignalTier as IndoorSignalTier)
-        : 'unknown',
-      chokepointSummary: parsed.chokepointSummary || 'Standard Metro Manila side-street access.',
-      constructionAdvisory: parsed.constructionAdvisory || 'Verify nearby construction during ocular visit.',
-      sentimentSummary: parsed.sentimentSummary || null,
-      hazardCitations,
-    };
-
-    if (searchGrounded) {
-      const savedHazard = saveHazardProfileCache(hazardKey, result);
-      res.json({ ...savedHazard, cached: false, searchGrounded: true });
-      return;
-    }
-
+    const savedDirect = saveHazardProfileCache(hazardKey, finalResult);
     res.json({
-      ...result,
+      ...savedDirect,
       cached: false,
       searchGrounded: false,
-      warning,
+      dataSourceMode: 'direct_ph',
+      ...(deepVerifyWarning ? { warning: deepVerifyWarning } : {}),
     });
   } catch (err) {
     const parsedErr = parseGeminiError(err, 'intelligence');
-    if (parsedErr.code === 'QUOTA_EXCEEDED') {
-      console.log(`[intelligence] Gemini quota limit (${parsedErr.status} ${parsedErr.code})`);
-    } else {
-      console.warn(`[intelligence] Gemini request failed (${parsedErr.status} ${parsedErr.code}): ${parsedErr.message}`);
-    }
+    console.warn(`[intelligence] Hazard pipeline failed (${parsedErr.status} ${parsedErr.code}): ${parsedErr.message}`);
     res.status(parsedErr.status).json({
       error: parsedErr.message,
       code: parsedErr.code,

@@ -537,9 +537,18 @@ export default function App() {
   );
 
   const runHazardIntelligence = useCallback(
-    async (targetEval: RentalEvaluation): Promise<boolean> => {
+    async (
+      targetEval: RentalEvaluation,
+      options?: { forceRefresh?: boolean; deepVerify?: boolean }
+    ): Promise<{ ok: boolean; deepVerified: boolean }> => {
+      const forceRefresh = Boolean(options?.forceRefresh);
+      const deepVerify = Boolean(options?.deepVerify);
       setIntelWarning(null);
-      setEvalStage('Checking UP NOAH flood, PHIVOLCS fault, TXTFIRE fire risk & ISP signals...');
+      setEvalStage(
+        deepVerify
+          ? 'Running Deep Web Verify across UP NOAH, TXTFIRE & Fiber ISPs...'
+          : 'Checking West Valley Fault, UP NOAH flood index, PH News fire alerts & fiber registry...'
+      );
       try {
         const intelResp = await fetch('/api/intelligence/hazards-and-sentiment', {
           method: 'POST',
@@ -551,6 +560,8 @@ export default function App() {
             lat: targetEval.lat,
             lng: targetEval.lng,
             sampleReviews: targetEval.rawSignals.sampleReviews || [],
+            forceRefresh,
+            deepVerify,
           }),
         });
 
@@ -560,10 +571,10 @@ export default function App() {
             code: intelJson?.code,
             message:
               intelJson?.error ||
-              'Hazard and ISP search could not complete right now. You can retry or enter field notes manually in Pillar S3 & S6.',
+              'Hazard check could not complete right now. You can retry or enter field notes manually in Pillar S3 & S6.',
           });
           setEvalStage(null);
-          return false;
+          return { ok: false, deepVerified: false };
         }
 
         if (intelJson?.warning) {
@@ -580,6 +591,10 @@ export default function App() {
             floodRiskTier: intelJson.floodRiskTier ?? curr.rawSignals.floodRiskTier,
             floodSummary: intelJson.floodSummary ?? curr.rawSignals.floodSummary,
             faultProximityTier: intelJson.faultProximityTier ?? curr.rawSignals.faultProximityTier,
+            faultDistanceMeters:
+              intelJson.faultDistanceMeters !== undefined
+                ? intelJson.faultDistanceMeters
+                : curr.rawSignals.faultDistanceMeters,
             faultSummary: intelJson.faultSummary ?? curr.rawSignals.faultSummary,
             fireRiskTier: intelJson.fireRiskTier ?? curr.rawSignals.fireRiskTier,
             fireSummary: intelJson.fireSummary ?? curr.rawSignals.fireSummary,
@@ -590,16 +605,21 @@ export default function App() {
             utilitySummary: intelJson.utilitySummary ?? curr.rawSignals.utilitySummary,
             fiberProviders: intelJson.fiberProviders ?? curr.rawSignals.fiberProviders,
             fiberChecked: Boolean(intelJson.fiberChecked),
+            fiberSourceNote: intelJson.fiberSourceNote ?? curr.rawSignals.fiberSourceNote,
             indoorSignalTier: intelJson.indoorSignalTier ?? curr.rawSignals.indoorSignalTier,
             chokepointSummary: intelJson.chokepointSummary ?? curr.rawSignals.chokepointSummary,
             constructionAdvisory:
               intelJson.constructionAdvisory ?? curr.rawSignals.constructionAdvisory,
             sentimentSummary: intelJson.sentimentSummary ?? curr.rawSignals.sentimentSummary,
             hazardCitations: intelJson.hazardCitations ?? curr.rawSignals.hazardCitations,
+            hazardDataSource: intelJson.dataSourceMode ?? curr.rawSignals.hazardDataSource,
           },
         }));
         setEvalStage(null);
-        return true;
+        return {
+          ok: true,
+          deepVerified: intelJson.dataSourceMode === 'deep_web_verified',
+        };
       } catch (err) {
         setEvalStage(null);
         setIntelWarning({
@@ -608,7 +628,7 @@ export default function App() {
               ? err.message
               : 'Network error while running hazard & ISP intelligence.',
         });
-        return false;
+        return { ok: false, deepVerified: false };
       }
     },
     []
@@ -744,10 +764,10 @@ export default function App() {
 
         setActiveEval(partialEval);
 
-        // Stage 2: Gemini Google Search grounded hazard, utility, ISP & review sentiment check (30d cached)
-        const intelOk = await runHazardIntelligence(partialEval);
+        // Stage 2: Zero-Search-quota Direct PH hazard, utility, fiber & review sentiment check (30d cached)
+        const intelRes = await runHazardIntelligence(partialEval);
         showToast(
-          intelOk
+          intelRes.ok
             ? `Scored ${partialEval.buildingName}`
             : `Maps pillars scored for ${partialEval.buildingName}`
         );
@@ -1369,27 +1389,34 @@ export default function App() {
                         type="button"
                         disabled={Boolean(evalStage)}
                         onClick={() => {
-                          void runHazardIntelligence(activeEval).then((ok) => {
-                            if (ok) showToast('Updated flood, fault & ISP signals');
+                          void runHazardIntelligence(activeEval, { forceRefresh: true }).then((res) => {
+                            if (res.ok) showToast('Updated Direct PH hazard & fiber signals');
                           });
                         }}
                         className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-amber-900 px-3.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
                       >
                         <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>Retry Hazard Check</span>
+                        <span>Refresh Direct PH Data</span>
                       </button>
                       <button
                         type="button"
                         onClick={() => setDetailPillar('S3')}
                         className="min-h-[40px] inline-flex items-center rounded-xl border border-amber-300 bg-white px-3.5 text-xs font-semibold text-amber-900 hover:bg-amber-100/60"
                       >
-                        Enter S3 Manually
+                        Edit S3 Manually
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIntelWarning(null)}
+                        className="min-h-[40px] inline-flex items-center rounded-xl px-2.5 text-xs font-medium text-amber-800 hover:bg-amber-100/80"
+                      >
+                        Dismiss
                       </button>
                     </div>
                   </div>
                 )}
 
-                {/* Composite Scorecard & 5-Pillar Interactive List */}
+                {/* Composite Scorecard & 6-Pillar Interactive List */}
                 <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
                   <div className="p-4 sm:p-5 space-y-4 border-b border-slate-100">
                     {/* Band 1: Full-width identity block (zero squeeze, zero ellipsis) */}
@@ -1405,6 +1432,13 @@ export default function App() {
                           <span className="font-medium text-slate-600">
                             {activeEval.isBenchmark ? 'Sample Benchmark' : 'Live Evaluation'}
                           </span>
+                          {!activeEval.isBenchmark && activeEval.rawSignals.hazardDataSource && (
+                            <span className="font-medium text-[#0F766E]">
+                              {activeEval.rawSignals.hazardDataSource === 'deep_web_verified'
+                                ? 'Deep Web Verified'
+                                : 'Direct PH Data'}
+                            </span>
+                          )}
                           {activeEval.medianConfidence === 'verified' && activeEval.medianSampleSize ? (
                             <span>30d Median ({activeEval.medianSampleSize} listings)</span>
                           ) : activeEval.medianConfidence === 'preliminary' && activeEval.medianSampleSize ? (
@@ -2205,6 +2239,23 @@ export default function App() {
             onUpdateUnitFields={(patch) =>
               setActiveEval((curr) => ({ ...curr, ...patch }))
             }
+            onDeepWebVerify={
+              activeEval.isBenchmark
+                ? undefined
+                : () => {
+                    void runHazardIntelligence(activeEval, {
+                      forceRefresh: true,
+                      deepVerify: true,
+                    }).then((res) => {
+                      if (res.deepVerified) {
+                        showToast('Deep Web Verify updated hazard & ISP signals');
+                      } else if (res.ok) {
+                        showToast('Kept live Direct PH Data (Search quota limited)');
+                      }
+                    });
+                  }
+            }
+            isVerifying={Boolean(evalStage)}
             onClose={() => setDetailPillar(null)}
           />
         )}

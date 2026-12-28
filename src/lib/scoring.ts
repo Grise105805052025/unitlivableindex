@@ -120,12 +120,14 @@ export interface RawEvaluationSignals {
   // S6: Digital Connectivity (Minor Index)
   fiberProviders: string[];
   fiberChecked: boolean;
+  fiberSourceNote?: string | null;
   indoorSignalTier?: IndoorSignalTier;
 
   // S3: Hazards, Resilience & Safety
   floodRiskTier: FloodRiskTier;
   floodSummary: string | null;
   faultProximityTier: FaultProximityTier;
+  faultDistanceMeters?: number | null;
   faultSummary: string | null;
   fireRiskTier?: FireRiskTier;
   fireSummary?: string | null;
@@ -135,6 +137,7 @@ export interface RawEvaluationSignals {
   open247Within500m: number;
   constructionAdvisory: string | null;
   hazardCitations: Citation[];
+  hazardDataSource?: 'direct_ph' | 'deep_web_verified' | null;
 
   // S4: Amenities & Daily Errands
   hasGrocery15Min: boolean;

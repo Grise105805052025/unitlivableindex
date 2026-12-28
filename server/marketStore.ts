@@ -60,6 +60,7 @@ export interface HazardProfileCacheRecord {
   floodRiskTier: FloodRiskTier;
   floodSummary: string;
   faultProximityTier: FaultProximityTier;
+  faultDistanceMeters?: number | null;
   faultSummary: string;
   fireRiskTier?: FireRiskTier;
   fireSummary?: string;
@@ -68,11 +69,13 @@ export interface HazardProfileCacheRecord {
   utilitySummary: string;
   fiberProviders: string[];
   fiberChecked: boolean;
+  fiberSourceNote?: string;
   indoorSignalTier?: IndoorSignalTier;
   chokepointSummary: string;
   constructionAdvisory: string;
   sentimentSummary: string | null;
   hazardCitations: Citation[];
+  dataSourceMode?: 'direct_ph' | 'deep_web_verified';
   updatedAt: string;
   expiresAt: string;
 }

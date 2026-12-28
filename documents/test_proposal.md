@@ -2,7 +2,7 @@
 
 Living test specification used to define automated unit/integration tests and manual verification criteria for every new feature moving forward.
 
-## 1. Automated Test Suite (`npm test` — 34/34 Passing across 5 Suites)
+## 1. Automated Test Suite (`npm test` — 40/40 Passing across 6 Suites)
 
 ### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 8 tests)
 1. Live discovery feed endpoint availability & response contract.
@@ -47,6 +47,14 @@ Living test specification used to define automated unit/integration tests and ma
 3. Handles missing pillar data (including `S5` and `S6`) and missing commute Traffic Tax gracefully.
 4. Ranks 3-unit comparisons highest score first, marks tied Top Picks, includes `S6` and fire risk, and filters unsafe URLs.
 5. Produces clean URL-safe PNG filenames for single and multi-unit shares.
+
+### Suite 6: Direct PH Hazard & ISP Intelligence (`tests/hazardIntelligence.test.ts` — 6 tests)
+1. Computes accurate PHIVOLCS West Valley Fault perpendicular distances and tiers across Metro Manila landmarks (`lt_200m`, `200m_to_1km`, `gt_1km`).
+2. Classifies Metro Manila UP NOAH barangay flood susceptibility baselines cleanly (`low`, `medium`, `high`).
+3. Parses Google News PH RSS XML and excludes stale (>36m), grass/rubbish, drill, and negative/false fire alarms.
+4. Extracts Fiber ISPs and indoor mobile signal from Google Reviews merged with the Metro Manila Condo Fiber Registry.
+5. Extracts clean barangay and city query terms from Metro Manila addresses.
+6. Builds deterministic Direct PH hazard profiles with flood escalation, high-alarm fire classification, and zero Search grounding quota usage.
 
 ---
 

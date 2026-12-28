@@ -1,5 +1,5 @@
 import React from 'react';
-import { ExternalLink, RotateCcw, X } from 'lucide-react';
+import { ExternalLink, Globe, Loader2, RotateCcw, X } from 'lucide-react';
 import type {
   AffordabilityTier,
   ComputedScorecard,
@@ -21,6 +21,8 @@ interface PillarDetailSheetProps {
   scorecard: ComputedScorecard;
   onUpdateOverrides: (next: FieldOverrides) => void;
   onUpdateUnitFields: (patch: Partial<Pick<RentalEvaluation, 'monthlyRentPhp' | 'floorAreaSqm' | 'areaMedianPricePerSqm'>>) => void;
+  onDeepWebVerify?: () => void;
+  isVerifying?: boolean;
   onClose: () => void;
 }
 
@@ -32,6 +34,8 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
   scorecard,
   onUpdateOverrides,
   onUpdateUnitFields,
+  onDeepWebVerify,
+  isVerifying = false,
   onClose,
 }) => {
   const pillar: PillarScoreResult = scorecard.pillars[pillarKey];
@@ -364,6 +368,36 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
 
           {pillarKey === 'S3' && (
             <div className="space-y-4">
+              {onDeepWebVerify && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-semibold text-slate-800">
+                      {sig.hazardDataSource === 'deep_web_verified'
+                        ? 'Deep Web Verified'
+                        : 'Direct PH Data (Zero Search Quota)'}
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      {sig.hazardDataSource === 'deep_web_verified'
+                        ? 'Cross-checked via live web search alongside PHIVOLCS fault geometry and PH News RSS.'
+                        : 'Computed from PHIVOLCS fault geometry, UP NOAH flood index, PH News RSS, and TXTFIRE logs.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isVerifying}
+                    onClick={onDeepWebVerify}
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 text-xs font-medium text-slate-700 hover:bg-slate-200 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  >
+                    {isVerifying ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>{isVerifying ? 'Verifying...' : 'Deep Web Verify'}</span>
+                  </button>
+                </div>
+              )}
+
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-slate-700">UP / Project NOAH Flood Susceptibility</div>
                 <div className="grid grid-cols-4 gap-1.5 bg-slate-100 p-1 rounded-xl">
@@ -389,7 +423,19 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
               </div>
 
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-slate-700">PHIVOLCS Active Fault Distance</div>
+                <div className="flex flex-wrap items-baseline justify-between gap-1.5">
+                  <div className="text-xs font-semibold text-slate-700">
+                    PHIVOLCS Active Fault Distance
+                  </div>
+                  {typeof sig.faultDistanceMeters === 'number' && (
+                    <span className="text-[11px] font-mono tabular-nums text-slate-500">
+                      Computed trace:{' '}
+                      {sig.faultDistanceMeters >= 1000
+                        ? `${(sig.faultDistanceMeters / 1000).toFixed(2)} km`
+                        : `${sig.faultDistanceMeters} m`}
+                    </span>
+                  )}
+                </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-100 p-1 rounded-xl">
                   {(
                     [
@@ -820,6 +866,35 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
 
           {pillarKey === 'S6' && (
             <div className="space-y-4">
+              {onDeepWebVerify && (
+                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+                  <div className="space-y-0.5">
+                    <div className="text-xs font-semibold text-slate-800">
+                      {sig.hazardDataSource === 'deep_web_verified'
+                        ? 'Deep Web Verified'
+                        : 'Direct PH Registry & Reviews'}
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed">
+                      {sig.fiberSourceNote ||
+                        'Detected from resident reviews and Metro Manila condo fiber registry. Confirm open fiber slots with PMO.'}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isVerifying}
+                    onClick={onDeepWebVerify}
+                    className="min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-100 px-3 text-xs font-medium text-slate-700 hover:bg-slate-200 hover:text-slate-900 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                  >
+                    {isVerifying ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                    )}
+                    <span>{isVerifying ? 'Verifying...' : 'Deep Web Verify'}</span>
+                  </button>
+                </div>
+              )}
+
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-slate-700">
                   Confirmed Fiber ISPs (0=0 pts · 1=40 · 2=75 · 3+=100)
@@ -843,6 +918,9 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                     );
                   })}
                 </div>
+                {!onDeepWebVerify && sig.fiberSourceNote && (
+                  <p className="text-xs text-slate-500">{sig.fiberSourceNote}</p>
+                )}
               </div>
 
               <div className="space-y-2">
@@ -854,7 +932,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                     [
                       { id: 'strong', label: 'Strong (100)' },
                       { id: 'moderate', label: 'Moderate (65)' },
-                      { id: 'weak', label: 'Weak (25)' },
+                      { id: 'weak', label: 'Weak (20)' },
                       { id: 'unknown', label: 'Unchecked' },
                     ] as Array<{ id: IndoorSignalTier; label: string }>
                   ).map((item) => {
