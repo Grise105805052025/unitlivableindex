@@ -301,7 +301,9 @@ export function PasteListingSheet({
 
             <div className="grid grid-cols-3 gap-2.5">
               <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-slate-500">Rent (PHP/mo) *</span>
+                <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                  Rent (₱/mo) *
+                </span>
                 <input
                   type="number"
                   inputMode="numeric"
@@ -314,7 +316,9 @@ export function PasteListingSheet({
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-slate-500">Area (sqm) *</span>
+                <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                  Area (sqm) *
+                </span>
                 <input
                   type="number"
                   inputMode="numeric"
@@ -327,7 +331,9 @@ export function PasteListingSheet({
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-slate-500">Unit Type</span>
+                <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                  Unit Type
+                </span>
                 <select
                   value={unitType}
                   onChange={(e) => setUnitType(e.target.value as UnitType)}

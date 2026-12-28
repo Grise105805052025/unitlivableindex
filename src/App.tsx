@@ -268,8 +268,19 @@ export default function App() {
   });
   const [showCustomWeights, setShowCustomWeights] = useState(false);
 
-  // Active rental evaluation & saved list
-  const [activeEval, setActiveEval] = useState<RentalEvaluation>(METRO_MANILA_BENCHMARKS[0]);
+  // Active rental evaluation (starts unselected so Quick-Start Benchmarks are opt-in) & saved list
+  const [activeEval, setActiveEval] = useState<RentalEvaluation | null>(null);
+  const [draftRentPhp, setDraftRentPhp] = useState<number>(22000);
+  const [draftFloorAreaSqm, setDraftFloorAreaSqm] = useState<number>(28);
+  const [draftAreaMedian, setDraftAreaMedian] = useState<number>(820);
+  const [draftTargetCbdId, setDraftTargetCbdId] = useState<CbdId>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LOCAL_PREFS_KEY) || '{}');
+      return (saved.defaultCbdId as CbdId) || 'bgc';
+    } catch {
+      return 'bgc';
+    }
+  });
   const [savedUnits, setSavedUnits] = useState<RentalEvaluation[]>(() => readLocalSaved());
   const [compareIds, setCompareIds] = useState<string[]>([
     METRO_MANILA_BENCHMARKS[0].id,
@@ -532,9 +543,14 @@ export default function App() {
     activePersona === 'custom' ? 'Custom Weights' : PERSONA_PRESETS[activePersona].label;
 
   const scorecard = useMemo(
-    () => computeLivableScorecard(activeEval, activeWeights),
+    () => (activeEval ? computeLivableScorecard(activeEval, activeWeights) : null),
     [activeEval, activeWeights]
   );
+
+  const effectiveRentPhp = activeEval?.monthlyRentPhp ?? draftRentPhp;
+  const effectiveFloorAreaSqm = activeEval?.floorAreaSqm ?? draftFloorAreaSqm;
+  const effectiveAreaMedian = activeEval?.areaMedianPricePerSqm ?? draftAreaMedian;
+  const effectiveTargetCbdId = activeEval?.targetCbdId ?? draftTargetCbdId;
 
   const runHazardIntelligence = useCallback(
     async (
@@ -584,37 +600,43 @@ export default function App() {
           });
         }
 
-        setActiveEval((curr) => ({
-          ...curr,
-          rawSignals: {
-            ...curr.rawSignals,
-            floodRiskTier: intelJson.floodRiskTier ?? curr.rawSignals.floodRiskTier,
-            floodSummary: intelJson.floodSummary ?? curr.rawSignals.floodSummary,
-            faultProximityTier: intelJson.faultProximityTier ?? curr.rawSignals.faultProximityTier,
-            faultDistanceMeters:
-              intelJson.faultDistanceMeters !== undefined
-                ? intelJson.faultDistanceMeters
-                : curr.rawSignals.faultDistanceMeters,
-            faultSummary: intelJson.faultSummary ?? curr.rawSignals.faultSummary,
-            fireRiskTier: intelJson.fireRiskTier ?? curr.rawSignals.fireRiskTier,
-            fireSummary: intelJson.fireSummary ?? curr.rawSignals.fireSummary,
-            fireIncidentCount36m:
-              intelJson.fireIncidentCount36m ?? curr.rawSignals.fireIncidentCount36m,
-            utilityOutageClusters:
-              intelJson.utilityOutageClusters ?? curr.rawSignals.utilityOutageClusters,
-            utilitySummary: intelJson.utilitySummary ?? curr.rawSignals.utilitySummary,
-            fiberProviders: intelJson.fiberProviders ?? curr.rawSignals.fiberProviders,
-            fiberChecked: Boolean(intelJson.fiberChecked),
-            fiberSourceNote: intelJson.fiberSourceNote ?? curr.rawSignals.fiberSourceNote,
-            indoorSignalTier: intelJson.indoorSignalTier ?? curr.rawSignals.indoorSignalTier,
-            chokepointSummary: intelJson.chokepointSummary ?? curr.rawSignals.chokepointSummary,
-            constructionAdvisory:
-              intelJson.constructionAdvisory ?? curr.rawSignals.constructionAdvisory,
-            sentimentSummary: intelJson.sentimentSummary ?? curr.rawSignals.sentimentSummary,
-            hazardCitations: intelJson.hazardCitations ?? curr.rawSignals.hazardCitations,
-            hazardDataSource: intelJson.dataSourceMode ?? curr.rawSignals.hazardDataSource,
-          },
-        }));
+        setActiveEval((curr) =>
+          curr
+            ? {
+                ...curr,
+                rawSignals: {
+                  ...curr.rawSignals,
+                  floodRiskTier: intelJson.floodRiskTier ?? curr.rawSignals.floodRiskTier,
+                  floodSummary: intelJson.floodSummary ?? curr.rawSignals.floodSummary,
+                  faultProximityTier:
+                    intelJson.faultProximityTier ?? curr.rawSignals.faultProximityTier,
+                  faultDistanceMeters:
+                    intelJson.faultDistanceMeters !== undefined
+                      ? intelJson.faultDistanceMeters
+                      : curr.rawSignals.faultDistanceMeters,
+                  faultSummary: intelJson.faultSummary ?? curr.rawSignals.faultSummary,
+                  fireRiskTier: intelJson.fireRiskTier ?? curr.rawSignals.fireRiskTier,
+                  fireSummary: intelJson.fireSummary ?? curr.rawSignals.fireSummary,
+                  fireIncidentCount36m:
+                    intelJson.fireIncidentCount36m ?? curr.rawSignals.fireIncidentCount36m,
+                  utilityOutageClusters:
+                    intelJson.utilityOutageClusters ?? curr.rawSignals.utilityOutageClusters,
+                  utilitySummary: intelJson.utilitySummary ?? curr.rawSignals.utilitySummary,
+                  fiberProviders: intelJson.fiberProviders ?? curr.rawSignals.fiberProviders,
+                  fiberChecked: Boolean(intelJson.fiberChecked),
+                  fiberSourceNote: intelJson.fiberSourceNote ?? curr.rawSignals.fiberSourceNote,
+                  indoorSignalTier: intelJson.indoorSignalTier ?? curr.rawSignals.indoorSignalTier,
+                  chokepointSummary:
+                    intelJson.chokepointSummary ?? curr.rawSignals.chokepointSummary,
+                  constructionAdvisory:
+                    intelJson.constructionAdvisory ?? curr.rawSignals.constructionAdvisory,
+                  sentimentSummary: intelJson.sentimentSummary ?? curr.rawSignals.sentimentSummary,
+                  hazardCitations: intelJson.hazardCitations ?? curr.rawSignals.hazardCitations,
+                  hazardDataSource: intelJson.dataSourceMode ?? curr.rawSignals.hazardDataSource,
+                },
+              }
+            : curr
+        );
         setEvalStage(null);
         return {
           ok: true,
@@ -803,17 +825,25 @@ export default function App() {
         }
         if (!resp.ok || typeof data.lat !== 'number' || typeof data.lng !== 'number') {
           // Still pre-fill rent, sqm, and median so user can pick the exact tower via autocomplete
-          setActiveEval((curr) => ({
-            ...curr,
-            monthlyRentPhp: payload.monthlyRentPhp,
-            floorAreaSqm: payload.floorAreaSqm,
-            areaMedianPricePerSqm: payload.areaMedianPhpPerSqm,
-            targetCbdId: payload.targetCbdId,
-            sourcePortal: payload.sourcePortal,
-            sourceListingUrl: payload.sourceListingUrl,
-            medianSampleSize: payload.medianSampleSize,
-            medianConfidence: payload.medianConfidence,
-          }));
+          setDraftRentPhp(payload.monthlyRentPhp);
+          setDraftFloorAreaSqm(payload.floorAreaSqm);
+          setDraftAreaMedian(payload.areaMedianPhpPerSqm);
+          setDraftTargetCbdId(payload.targetCbdId);
+          setActiveEval((curr) =>
+            curr
+              ? {
+                  ...curr,
+                  monthlyRentPhp: payload.monthlyRentPhp,
+                  floorAreaSqm: payload.floorAreaSqm,
+                  areaMedianPricePerSqm: payload.areaMedianPhpPerSqm,
+                  targetCbdId: payload.targetCbdId,
+                  sourcePortal: payload.sourcePortal,
+                  sourceListingUrl: payload.sourceListingUrl,
+                  medianSampleSize: payload.medianSampleSize,
+                  medianConfidence: payload.medianConfidence,
+                }
+              : null
+          );
           setEvalError(
             data?.error ||
               `Could not pinpoint "${payload.buildingName}" automatically. Search the tower or street name below — rent and sqm are already pre-filled.`
@@ -857,6 +887,7 @@ export default function App() {
   );
 
   const handleSaveCurrent = useCallback(async () => {
+    if (!activeEval) return;
     const toSave: RentalEvaluation = {
       ...activeEval,
       id: activeEval.isBenchmark
@@ -912,7 +943,7 @@ export default function App() {
     [user, showToast]
   );
 
-  const isCurrentSaved = savedUnits.some((u) => u.id === activeEval.id);
+  const isCurrentSaved = Boolean(activeEval && savedUnits.some((u) => u.id === activeEval.id));
 
   // Pool of selectable units for comparison (saved units + benchmarks)
   const allComparablePool = useMemo(() => {
@@ -976,16 +1007,18 @@ export default function App() {
     }
   };
 
-  const pillarList = [
-    scorecard.pillars.S1,
-    scorecard.pillars.S2,
-    scorecard.pillars.S3,
-    scorecard.pillars.S4,
-    scorecard.pillars.S5,
-    scorecard.pillars.S6,
-  ];
+  const pillarList = scorecard
+    ? [
+        scorecard.pillars.S1,
+        scorecard.pillars.S2,
+        scorecard.pillars.S3,
+        scorecard.pillars.S4,
+        scorecard.pillars.S5,
+        scorecard.pillars.S6,
+      ]
+    : [];
 
-  const cbdObj = getCbdById(activeEval.targetCbdId);
+  const cbdObj = getCbdById(effectiveTargetCbdId);
 
   return (
     <APIProvider apiKey={MAPS_API_KEY} language="en" region="PH">
@@ -1127,11 +1160,12 @@ export default function App() {
               aria-hidden={activeTab !== 'discover'}
             >
               <DiscoverView
-                defaultCbdId={activeEval.targetCbdId}
+                defaultCbdId={effectiveTargetCbdId}
                 resolvingListingId={resolvingListingId}
                 isActive={activeTab === 'discover'}
                 onCbdChange={(nextCbd) => {
-                  setActiveEval((curr) => ({ ...curr, targetCbdId: nextCbd }));
+                  setDraftTargetCbdId(nextCbd);
+                  setActiveEval((curr) => (curr ? { ...curr, targetCbdId: nextCbd } : curr));
                   persistPreferences(activePersona, customWeights, nextCbd);
                 }}
                 onScoreListing={handleScoreDiscoveredListing}
@@ -1154,14 +1188,14 @@ export default function App() {
               {/* Left / Primary Evaluation Column */}
               <div className="lg:col-span-7 space-y-4 sm:space-y-5">
                 {/* Compact Collapsible Summary Bar on Mobile when viewing a loaded unit */}
-                {!showEvalInputs && (
+                {activeEval && !showEvalInputs && (
                   <section className="lg:hidden bg-white border border-slate-200 rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
                     <div className="min-w-0 space-y-0.5">
                       <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">
                         Unit Parameters
                       </div>
                       <div className="text-xs font-mono font-semibold tabular-nums text-slate-800 leading-snug">
-                        ₱{activeEval.monthlyRentPhp.toLocaleString()}/mo · {activeEval.floorAreaSqm} sqm · {cbdObj.shortName}
+                        ₱{effectiveRentPhp.toLocaleString()}/mo · {effectiveFloorAreaSqm} sqm · {cbdObj.shortName}
                       </div>
                     </div>
                     <button
@@ -1176,10 +1210,10 @@ export default function App() {
                   </section>
                 )}
 
-                {/* Search & Unit Parameters Card (always visible on desktop; toggleable on mobile) */}
+                {/* Search & Unit Parameters Card (always visible when no unit selected or on desktop) */}
                 <section
                   className={`${
-                    showEvalInputs ? 'block' : 'hidden lg:block'
+                    !activeEval || showEvalInputs ? 'block' : 'hidden lg:block'
                   } bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4`}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -1191,14 +1225,16 @@ export default function App() {
                         0–100 scoring across rent value, transit & traffic, hazards, walkability, reviews, and fiber connectivity.
                       </p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => setShowEvalInputs(false)}
-                      aria-label="Hide search inputs"
-                      className="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 shrink-0 cursor-pointer"
-                    >
-                      <ChevronUp className="w-4 h-4" aria-hidden="true" />
-                    </button>
+                    {activeEval && (
+                      <button
+                        type="button"
+                        onClick={() => setShowEvalInputs(false)}
+                        aria-label="Hide search inputs"
+                        className="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 shrink-0 cursor-pointer"
+                      >
+                        <ChevronUp className="w-4 h-4" aria-hidden="true" />
+                      </button>
+                    )}
                   </div>
 
                   <PlaceSearchInput
@@ -1206,9 +1242,9 @@ export default function App() {
                     onSelect={(loc) => {
                       void runLiveEvaluation(
                         loc,
-                        activeEval.monthlyRentPhp,
-                        activeEval.floorAreaSqm,
-                        activeEval.targetCbdId
+                        effectiveRentPhp,
+                        effectiveFloorAreaSqm,
+                        effectiveTargetCbdId
                       );
                     }}
                   />
@@ -1216,7 +1252,7 @@ export default function App() {
                   {/* Unit Inputs Grid with mobile numeric keypads & inline units */}
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <label className="block space-y-1">
-                      <span className="text-[11px] font-medium text-slate-500">Monthly Rent</span>
+                      <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">Monthly Rent</span>
                       <div className="relative flex items-center">
                         <span className="pointer-events-none absolute left-3 text-xs font-mono font-semibold text-slate-400">
                           ₱
@@ -1226,32 +1262,30 @@ export default function App() {
                           inputMode="numeric"
                           min={1000}
                           step={500}
-                          value={activeEval.monthlyRentPhp}
-                          onChange={(e) =>
-                            setActiveEval((curr) => ({
-                              ...curr,
-                              monthlyRentPhp: Math.max(0, Number(e.target.value) || 0),
-                            }))
-                          }
+                          value={effectiveRentPhp}
+                          onChange={(e) => {
+                            const val = Math.max(0, Number(e.target.value) || 0);
+                            setDraftRentPhp(val);
+                            setActiveEval((curr) => (curr ? { ...curr, monthlyRentPhp: val } : curr));
+                          }}
                           className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 pl-7 pr-2.5 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
                         />
                       </div>
                     </label>
                     <label className="block space-y-1">
-                      <span className="text-[11px] font-medium text-slate-500">Floor Area</span>
+                      <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">Floor Area</span>
                       <div className="relative flex items-center">
                         <input
                           type="number"
                           inputMode="numeric"
                           min={6}
                           step={1}
-                          value={activeEval.floorAreaSqm}
-                          onChange={(e) =>
-                            setActiveEval((curr) => ({
-                              ...curr,
-                              floorAreaSqm: Math.max(1, Number(e.target.value) || 1),
-                            }))
-                          }
+                          value={effectiveFloorAreaSqm}
+                          onChange={(e) => {
+                            const val = Math.max(1, Number(e.target.value) || 1);
+                            setDraftFloorAreaSqm(val);
+                            setActiveEval((curr) => (curr ? { ...curr, floorAreaSqm: val } : curr));
+                          }}
                           className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 pl-3 pr-11 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
                         />
                         <span className="pointer-events-none absolute right-3 text-[11px] font-mono text-slate-400">
@@ -1260,7 +1294,7 @@ export default function App() {
                       </div>
                     </label>
                     <label className="block space-y-1">
-                      <span className="text-[11px] font-medium text-slate-500">Area Median</span>
+                      <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">Area Median</span>
                       <div className="relative flex items-center">
                         <span className="pointer-events-none absolute left-3 text-xs font-mono font-semibold text-slate-400">
                           ₱
@@ -1270,13 +1304,14 @@ export default function App() {
                           inputMode="numeric"
                           min={100}
                           step={20}
-                          value={activeEval.areaMedianPricePerSqm}
-                          onChange={(e) =>
-                            setActiveEval((curr) => ({
-                              ...curr,
-                              areaMedianPricePerSqm: Math.max(100, Number(e.target.value) || 100),
-                            }))
-                          }
+                          value={effectiveAreaMedian}
+                          onChange={(e) => {
+                            const val = Math.max(100, Number(e.target.value) || 100);
+                            setDraftAreaMedian(val);
+                            setActiveEval((curr) =>
+                              curr ? { ...curr, areaMedianPricePerSqm: val } : curr
+                            );
+                          }}
                           className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 pl-7 pr-11 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
                         />
                         <span className="pointer-events-none absolute right-2.5 text-[10px] font-mono text-slate-400">
@@ -1285,12 +1320,13 @@ export default function App() {
                       </div>
                     </label>
                     <label className="block space-y-1">
-                      <span className="text-[11px] font-medium text-slate-500">Target Work CBD</span>
+                      <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">Target Work CBD</span>
                       <select
-                        value={activeEval.targetCbdId}
+                        value={effectiveTargetCbdId}
                         onChange={(e) => {
                           const nextCbd = e.target.value as CbdId;
-                          setActiveEval((curr) => ({ ...curr, targetCbdId: nextCbd }));
+                          setDraftTargetCbdId(nextCbd);
+                          setActiveEval((curr) => (curr ? { ...curr, targetCbdId: nextCbd } : curr));
                           persistPreferences(activePersona, customWeights, nextCbd);
                         }}
                         className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-slate-50/70 px-2.5 text-xs font-semibold text-slate-900 focus:bg-white focus:border-[#0F766E] focus:outline-none"
@@ -1304,35 +1340,47 @@ export default function App() {
                     </label>
                   </div>
 
-                  {/* Quick-Start Benchmarks (Label clearly above chips) + Re-run Live Check */}
+                  {/* Quick-Start Benchmarks (Starts with no selection; opt-in sample chips) */}
                   <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
                     <div className="space-y-1.5">
                       <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
                         Quick-Start Benchmarks
                       </div>
                       <div className="flex flex-wrap items-center gap-2">
-                        {METRO_MANILA_BENCHMARKS.map((bm) => (
-                          <button
-                            key={bm.id}
-                            type="button"
-                            onClick={() => {
-                              setActiveEval(bm);
-                              setEvalError(null);
-                              setIntelWarning(null);
-                            }}
-                            className={`min-h-[40px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
-                              activeEval.id === bm.id
-                                ? 'bg-[#0F766E] text-white'
-                                : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-                            }`}
-                          >
-                            {bm.buildingName}
-                          </button>
-                        ))}
+                        {METRO_MANILA_BENCHMARKS.map((bm) => {
+                          const selected = activeEval?.id === bm.id;
+                          return (
+                            <button
+                              key={bm.id}
+                              type="button"
+                              aria-pressed={selected}
+                              onClick={() => {
+                                if (selected) {
+                                  setActiveEval(null);
+                                  setDetailPillar(null);
+                                } else {
+                                  setActiveEval(bm);
+                                  setDraftRentPhp(bm.monthlyRentPhp);
+                                  setDraftFloorAreaSqm(bm.floorAreaSqm);
+                                  setDraftAreaMedian(bm.areaMedianPricePerSqm);
+                                }
+                                setEvalError(null);
+                                setIntelWarning(null);
+                              }}
+                              className={`min-h-[40px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                                selected
+                                  ? 'bg-[#0F766E] text-white'
+                                  : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+                              }`}
+                            >
+                              {bm.buildingName}
+                            </button>
+                          );
+                        })}
                       </div>
                     </div>
 
-                    {!activeEval.isBenchmark && (
+                    {activeEval && !activeEval.isBenchmark && (
                       <div className="pt-1">
                         <button
                           type="button"
@@ -1378,7 +1426,7 @@ export default function App() {
                   </div>
                 )}
 
-                {intelWarning && (
+                {intelWarning && activeEval && (
                   <div
                     role="status"
                     className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3.5 text-xs text-amber-900 space-y-2.5"
@@ -1416,15 +1464,48 @@ export default function App() {
                   </div>
                 )}
 
-                {/* Composite Scorecard & 6-Pillar Interactive List */}
-                <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-                  <div className="p-4 sm:p-5 space-y-4 border-b border-slate-100">
-                    {/* Band 1: Full-width identity block (zero squeeze, zero ellipsis) */}
-                    <div className="space-y-3">
-                      <div className="space-y-1">
-                        <h2 className="text-lg sm:text-xl font-bold text-slate-900 leading-snug">
-                          {activeEval.buildingName}
-                        </h2>
+                {/* Composite Scorecard & 6-Pillar Interactive List — or Clean Zero-State Prompt */}
+                {!activeEval || !scorecard ? (
+                  <section className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-3">
+                    <div className="w-11 h-11 rounded-2xl bg-teal-50 text-[#0F766E] mx-auto flex items-center justify-center">
+                      <Compass className="w-5 h-5" aria-hidden="true" />
+                    </div>
+                    <div className="space-y-1 max-w-md mx-auto">
+                      <h2 className="text-base font-bold text-slate-900">
+                        Ready to score a Metro Manila rental
+                      </h2>
+                      <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+                        Search any condo or building above, drop a pin on the map, or tap a{' '}
+                        <strong className="text-slate-700">Quick-Start Benchmark</strong> to preview
+                        a sample 6-pillar scorecard.
+                      </p>
+                    </div>
+                    <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => navigateToTab('discover', { reset: true })}
+                        className="min-h-[42px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                      >
+                        Browse Discover Feed
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => navigateToTab('map', { reset: true })}
+                        className="min-h-[42px] px-4 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
+                      >
+                        Explore on Map
+                      </button>
+                    </div>
+                  </section>
+                ) : (
+                  <section className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
+                    <div className="p-4 sm:p-5 space-y-4 border-b border-slate-100">
+                      {/* Band 1: Full-width identity block (zero squeeze, zero ellipsis) */}
+                      <div className="space-y-3">
+                        <div className="space-y-1">
+                          <h2 className="text-lg sm:text-xl font-bold text-slate-900 leading-snug">
+                            {activeEval.buildingName}
+                          </h2>
                         <p className="text-xs text-slate-600 leading-relaxed">
                           {activeEval.address || activeEval.barangay}
                         </p>
@@ -1837,7 +1918,9 @@ export default function App() {
                         maxLength={2000}
                         value={activeEval.notes}
                         onChange={(e) =>
-                          setActiveEval((curr) => ({ ...curr, notes: e.target.value.slice(0, 2000) }))
+                          setActiveEval((curr) =>
+                            curr ? { ...curr, notes: e.target.value.slice(0, 2000) } : curr
+                          )
                         }
                         placeholder="e.g., Afternoon sun hits west window, strong water pressure on 18F, broker includes assoc dues..."
                         className="w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#0F766E] focus:outline-none"
@@ -1845,8 +1928,9 @@ export default function App() {
                     </label>
                   </div>
                 </section>
+                )}
 
-                {/* Persona Weighting Segmented Control with 5-Segment Visual Weight Bar */}
+                {/* Persona Weighting Segmented Control with 6-Segment Visual Weight Bar */}
                 <section className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="text-xs font-semibold text-slate-700">Lifestyle Weighting Persona</div>
@@ -1866,7 +1950,7 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setActivePersona(preset.id);
-                          persistPreferences(preset.id, customWeights, activeEval.targetCbdId);
+                          persistPreferences(preset.id, customWeights, effectiveTargetCbdId);
                         }}
                         className={`min-h-[42px] rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                           activePersona === preset.id
@@ -1943,9 +2027,9 @@ export default function App() {
                         lat,
                         lng,
                       },
-                      activeEval.monthlyRentPhp,
-                      activeEval.floorAreaSqm,
-                      activeEval.targetCbdId
+                      effectiveRentPhp,
+                      effectiveFloorAreaSqm,
+                      effectiveTargetCbdId
                     );
                   }}
                 />
@@ -1961,18 +2045,28 @@ export default function App() {
             >
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <h1 className="text-lg font-bold text-slate-900">{activeEval.buildingName}</h1>
+                  <h1 className="text-lg font-bold text-slate-900">
+                    {activeEval ? activeEval.buildingName : 'Metro Manila Explorer'}
+                  </h1>
                   <p className="text-xs text-slate-500">
-                    {activeEval.address} · UN?T Score{' '}
-                    <strong className="font-mono text-slate-900">{scorecard.livableIndex}/100</strong>
+                    {activeEval && scorecard ? (
+                      <>
+                        {activeEval.address} · UN?T Score{' '}
+                        <strong className="font-mono text-slate-900">
+                          {scorecard.livableIndex}/100
+                        </strong>
+                      </>
+                    ) : (
+                      'Tap Drop Pin to score any condo or neighborhood on the map.'
+                    )}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => navigateToTab('evaluate', { reset: true })}
-                  className="min-h-[40px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="min-h-[40px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
-                  Back to Scorecard
+                  {activeEval ? 'Back to Scorecard' : 'Go to Evaluate'}
                 </button>
               </div>
 
@@ -1989,9 +2083,9 @@ export default function App() {
                       lat,
                       lng,
                     },
-                    activeEval.monthlyRentPhp,
-                    activeEval.floorAreaSqm,
-                    activeEval.targetCbdId
+                    effectiveRentPhp,
+                    effectiveFloorAreaSqm,
+                    effectiveTargetCbdId
                   );
                 }}
               />
@@ -2228,16 +2322,16 @@ export default function App() {
         </nav>
 
         {/* Pillar Audit & Field Override Bottom Sheet */}
-        {detailPillar && (
+        {detailPillar && activeEval && scorecard && (
           <PillarDetailSheet
             pillarKey={detailPillar}
             evaluation={activeEval}
             scorecard={scorecard}
             onUpdateOverrides={(nextOverrides: FieldOverrides) =>
-              setActiveEval((curr) => ({ ...curr, overrides: nextOverrides }))
+              setActiveEval((curr) => (curr ? { ...curr, overrides: nextOverrides } : curr))
             }
             onUpdateUnitFields={(patch) =>
-              setActiveEval((curr) => ({ ...curr, ...patch }))
+              setActiveEval((curr) => (curr ? { ...curr, ...patch } : curr))
             }
             onDeepWebVerify={
               activeEval.isBenchmark
@@ -2267,7 +2361,7 @@ export default function App() {
             onApply={(w) => {
               setCustomWeights(w);
               setActivePersona('custom');
-              persistPreferences('custom', w, activeEval.targetCbdId);
+              persistPreferences('custom', w, effectiveTargetCbdId);
               showToast('Custom weights applied');
             }}
             onClose={() => setShowCustomWeights(false)}
@@ -2275,7 +2369,7 @@ export default function App() {
         )}
 
         {/* One-Tap Shareable Scorecard Summary Sheet */}
-        {shareMode && (
+        {shareMode && (shareMode === 'compare' || (activeEval && scorecard)) && (
           <ShareScorecardSheet
             mode={shareMode}
             entries={
@@ -2284,7 +2378,9 @@ export default function App() {
                     unit,
                     scorecard: computeLivableScorecard(unit, activeWeights),
                   }))
-                : [{ unit: activeEval, scorecard }]
+                : activeEval && scorecard
+                  ? [{ unit: activeEval, scorecard }]
+                  : []
             }
             personaLabel={activePersonaLabel}
             onClose={() => setShareMode(null)}

@@ -10,7 +10,7 @@ import { ExternalLink, Footprints, Navigation, X } from 'lucide-react';
 import type { NearbyPlaceItem, RentalEvaluation } from '../lib/scoring';
 
 interface MapExplorerProps {
-  evaluation: RentalEvaluation;
+  evaluation: RentalEvaluation | null;
   onMapClickEvaluate?: (lat: number, lng: number) => void;
   compact?: boolean;
   isActive?: boolean;
@@ -198,7 +198,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
   const [routeMetrics, setRouteMetrics] = useState<{ distanceMeters: number; durationMinutes: number } | null>(null);
   const [pinMode, setPinMode] = useState(false);
 
-  const nearbyPlaces = evaluation.rawSignals.nearbyPlaces || [];
+  const nearbyPlaces = evaluation?.rawSignals.nearbyPlaces || [];
   const filteredPlaces = useMemo(
     () =>
       activeLayer === 'all'
@@ -216,52 +216,58 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
     setSelectedPlace(null);
     setShowTransitRoute(false);
     setRouteMetrics(null);
-  }, [evaluation.id, evaluation.lat, evaluation.lng]);
+  }, [evaluation?.id, evaluation?.lat, evaluation?.lng]);
+
+  const mapCenter = evaluation
+    ? { lat: evaluation.lat, lng: evaluation.lng }
+    : { lat: 14.565, lng: 121.035 };
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col">
       {/* Layer filter toolbar: label above chip rail, separate clean action strip */}
       <div className="px-3.5 py-3 border-b border-slate-100 space-y-2.5">
-        <div className="space-y-1.5">
-          <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-            Nearby Layers
-          </div>
-          <div className="relative">
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6 py-0.5">
-              {(
-                [
-                  { id: 'all', label: 'All' },
-                  { id: 'transit', label: 'Transit' },
-                  { id: 'grocery', label: 'Grocery' },
-                  { id: 'convenience', label: '24/7' },
-                  { id: 'pharmacy', label: 'Pharmacy' },
-                  { id: 'hospital', label: 'Hospital' },
-                  { id: 'water', label: 'Water' },
-                  { id: 'laundry', label: 'Laundry' },
-                  { id: 'gym', label: 'Gym' },
-                  { id: 'park', label: 'Parks' },
-                ] as Array<{ id: LayerCategory; label: string }>
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => setActiveLayer(tab.id)}
-                  className={`min-h-[40px] px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                    activeLayer === tab.id
-                      ? 'bg-[#0F766E] text-white'
-                      : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
+        {evaluation && (
+          <div className="space-y-1.5">
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+              Nearby Layers
             </div>
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white to-transparent"
-            />
+            <div className="relative">
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6 py-0.5">
+                {(
+                  [
+                    { id: 'all', label: 'All' },
+                    { id: 'transit', label: 'Transit' },
+                    { id: 'grocery', label: 'Grocery' },
+                    { id: 'convenience', label: '24/7' },
+                    { id: 'pharmacy', label: 'Pharmacy' },
+                    { id: 'hospital', label: 'Hospital' },
+                    { id: 'water', label: 'Water' },
+                    { id: 'laundry', label: 'Laundry' },
+                    { id: 'gym', label: 'Gym' },
+                    { id: 'park', label: 'Parks' },
+                  ] as Array<{ id: LayerCategory; label: string }>
+                ).map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveLayer(tab.id)}
+                    className={`min-h-[40px] px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      activeLayer === tab.id
+                        ? 'bg-[#0F766E] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white to-transparent"
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {(nearestTransit || onMapClickEvaluate) && (
           <div className="flex flex-wrap items-center gap-2 pt-0.5">
@@ -305,8 +311,8 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
       >
         <GoogleMap
           mapId="DEMO_MAP_ID"
-          defaultCenter={{ lat: evaluation.lat, lng: evaluation.lng }}
-          defaultZoom={15}
+          defaultCenter={mapCenter}
+          defaultZoom={evaluation ? 15 : 12}
           gestureHandling="greedy"
           disableDefaultUI={false}
           streetViewControl={false}
@@ -318,23 +324,27 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
             onMapClickEvaluate(ev.detail.latLng.lat, ev.detail.latLng.lng);
           }}
         >
-          <WalkRadiusAndRouteOverlay
-            centerLat={evaluation.lat}
-            centerLng={evaluation.lng}
-            transitTarget={nearestTransit}
-            showTransitRoute={showTransitRoute}
-            isActive={isActive}
-            onRouteMetrics={setRouteMetrics}
-          />
+          {evaluation && (
+            <>
+              <WalkRadiusAndRouteOverlay
+                centerLat={evaluation.lat}
+                centerLng={evaluation.lng}
+                transitTarget={nearestTransit}
+                showTransitRoute={showTransitRoute}
+                isActive={isActive}
+                onRouteMetrics={setRouteMetrics}
+              />
 
-          {/* Evaluated Rental Unit Marker */}
-          <AdvancedMarker
-            position={{ lat: evaluation.lat, lng: evaluation.lng }}
-            title={evaluation.buildingName}
-            zIndex={20}
-          >
-            <Pin background="#0F766E" borderColor="#FFFFFF" glyphColor="#FFFFFF" scale={1.15} />
-          </AdvancedMarker>
+              {/* Evaluated Rental Unit Marker */}
+              <AdvancedMarker
+                position={{ lat: evaluation.lat, lng: evaluation.lng }}
+                title={evaluation.buildingName}
+                zIndex={20}
+              >
+                <Pin background="#0F766E" borderColor="#FFFFFF" glyphColor="#FFFFFF" scale={1.15} />
+              </AdvancedMarker>
+            </>
+          )}
 
           {/* Filtered Nearby Anchors */}
           {filteredPlaces.map((place) => {
@@ -355,6 +365,13 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
             );
           })}
         </GoogleMap>
+
+        {!evaluation && (
+          <div className="pointer-events-none absolute bottom-3 left-3 right-3 sm:right-auto sm:max-w-xs bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl px-3.5 py-2.5 shadow-sm text-xs text-slate-600 leading-relaxed">
+            Search a condo in <strong className="text-slate-900">Evaluate</strong> or tap{' '}
+            <strong className="text-slate-900">Drop Pin</strong> to score any Metro Manila spot.
+          </div>
+        )}
 
         {/* Walking route summary chip */}
         {routeMetrics && nearestTransit && (

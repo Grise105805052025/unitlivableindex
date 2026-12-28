@@ -325,7 +325,9 @@ export function DiscoverView({
           <div className="pt-3 border-t border-slate-100 space-y-3">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-slate-500">Max Monthly Rent (PHP)</span>
+                <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                  Max Monthly Rent (₱)
+                </span>
                 <input
                   type="number"
                   inputMode="numeric"
@@ -338,7 +340,9 @@ export function DiscoverView({
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-slate-500">Unit Type</span>
+                <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                  Unit Type
+                </span>
                 <select
                   value={unitType}
                   onChange={(e) => setUnitType(e.target.value as UnitType | 'any')}
@@ -353,7 +357,9 @@ export function DiscoverView({
                 </select>
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-slate-500">Target Work CBD (for Commute)</span>
+                <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                  Target Work CBD
+                </span>
                 <select
                   value={defaultCbdId}
                   onChange={(e) => onCbdChange(e.target.value as CbdId)}
@@ -804,7 +810,9 @@ export function DiscoverView({
 
             <div className="grid grid-cols-2 gap-3">
               <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-slate-500">Monthly Rent (PHP)</span>
+                <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                  Monthly Rent (₱)
+                </span>
                 <input
                   type="number"
                   inputMode="numeric"
@@ -816,7 +824,9 @@ export function DiscoverView({
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] font-medium text-slate-500">Floor Area (sqm)</span>
+                <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+                  Floor Area (sqm)
+                </span>
                 <input
                   type="number"
                   inputMode="numeric"

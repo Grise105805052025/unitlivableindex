@@ -6,6 +6,7 @@ Standing workflow, documentation, and UX rules that apply across all future work
 - **`/documents` is the permanent source of truth**: All project artifacts must be mirrored in the project root `/documents` folder so they survive workspace resets and snapshots.
 - **Auto-load on session resume**: Always load files from `/documents` into the AI Studio artifacts folder whenever any artifact is missing.
 - **Sync on every plan or update**: Every time a new plan or artifact is created or updated, sync it immediately with `/documents` so both folders stay identical with zero missing files.
+- **Documented plans only (no mockup files in artifacts)**: Only track documented plans, specifications, rules, and audits in `/documents` and the artifacts section—never keep generated mockup image files or temporary visual mockup docs in the artifacts section.
 
 ## 2. Artifact Naming & Structure
 - Do **not** include the application name or version numbers in artifact titles.
