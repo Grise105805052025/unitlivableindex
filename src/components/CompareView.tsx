@@ -14,7 +14,9 @@ import {
 import {
   computeLivableScorecard,
   type FaultProximityTier,
+  type FireRiskTier,
   type FloodRiskTier,
+  type PillarKey,
   type PillarWeights,
   type RentalEvaluation,
 } from '../lib/scoring';
@@ -79,8 +81,39 @@ function getTrafficDotClass(mult: number | null): string {
   return 'bg-red-500';
 }
 
+function formatFireLabel(tier?: FireRiskTier): string {
+  if (tier === 'low') return 'Low';
+  if (tier === 'moderate') return 'Moderate';
+  if (tier === 'high') return 'High';
+  return 'Unchecked';
+}
+
+function getFireDotClass(tier?: FireRiskTier): string {
+  if (tier === 'low') return 'bg-emerald-500';
+  if (tier === 'moderate') return 'bg-amber-500';
+  if (tier === 'high') return 'bg-red-500';
+  return 'bg-slate-300';
+}
+
+function getWalkAnchors(unit: RentalEvaluation) {
+  const sig = unit.rawSignals;
+  const ov = unit.overrides || {};
+  return [
+    { label: 'Grocery', ok: ov.hasGrocery15Min ?? sig.hasGrocery15Min },
+    { label: '24/7 Store', ok: ov.hasConvenience15Min ?? sig.hasConvenience15Min },
+    { label: 'Pharmacy', ok: ov.hasPharmacy15Min ?? sig.hasPharmacy15Min },
+    {
+      label: 'Hospital',
+      ok: Boolean(ov.hasHospital2km ?? sig.hasHospital2km ?? ov.hasUrgentClinic1km ?? sig.hasUrgentClinic1km),
+    },
+    { label: 'Water', ok: ov.hasWaterStation15Min ?? sig.hasWaterStation15Min ?? sig.hasLaundryWater15Min },
+    { label: 'Laundry', ok: ov.hasLaundry15Min ?? sig.hasLaundry15Min ?? sig.hasLaundryWater15Min },
+    { label: 'Gym', ok: Boolean(ov.hasGym1km ?? sig.hasGym1km) },
+  ];
+}
+
 function renderCompactPillarCue(
-  key: 'S1' | 'S2' | 'S3' | 'S4' | 'S5',
+  key: PillarKey,
   unit: RentalEvaluation,
   scorecard: ReturnType<typeof computeLivableScorecard>
 ): React.ReactNode {
@@ -95,21 +128,25 @@ function renderCompactPillarCue(
     );
   }
   if (key === 'S2') {
-    const fibers = ov.fiberProviders ?? sig.fiberProviders;
     const rush = scorecard.trafficTaxMultiplier;
+    const rWalk = ov.sakayRoutesWithinWalk ?? sig.sakayRoutesWithinWalk;
+    const rBrgy = ov.sakayRoutesInBarangay ?? sig.sakayRoutesInBarangay;
     return (
       <div className="text-[11px] text-slate-600 mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 leading-snug">
         <span className="inline-flex items-center gap-1 font-mono tabular-nums">
           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getTrafficDotClass(rush)}`} />
           {rush !== null ? `${rush.toFixed(2)}x rush` : 'No rush data'}
         </span>
-        <span className="font-mono tabular-nums">{fibers.length} ISP{fibers.length === 1 ? '' : 's'}</span>
+        {typeof rWalk === 'number' && typeof rBrgy === 'number' && rBrgy > 0 ? (
+          <span className="font-mono tabular-nums">{rWalk}/{rBrgy} routes</span>
+        ) : null}
       </div>
     );
   }
   if (key === 'S3') {
     const flood = ov.floodRiskTier ?? sig.floodRiskTier;
     const fault = ov.faultProximityTier ?? sig.faultProximityTier;
+    const fire = ov.fireRiskTier ?? sig.fireRiskTier ?? 'unknown';
     return (
       <div className="text-[11px] text-slate-600 mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 leading-snug">
         <span className="inline-flex items-center gap-1">
@@ -120,19 +157,29 @@ function renderCompactPillarCue(
           <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getFaultDotClass(fault)}`} />
           {formatFaultLabel(fault)}
         </span>
+        <span className="inline-flex items-center gap-1">
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getFireDotClass(fire)}`} />
+          Fire: {formatFireLabel(fire)}
+        </span>
       </div>
     );
   }
   if (key === 'S4') {
-    const count = [
-      ov.hasGrocery15Min ?? sig.hasGrocery15Min,
-      ov.hasPharmacy15Min ?? sig.hasPharmacy15Min,
-      ov.hasConvenience15Min ?? sig.hasConvenience15Min,
-      ov.hasLaundryWater15Min ?? sig.hasLaundryWater15Min,
-    ].filter(Boolean).length;
+    const anchors = getWalkAnchors(unit);
+    const count = anchors.filter((a) => a.ok).length;
     return (
       <div className="text-[11px] text-slate-600 mt-1.5 leading-snug">
-        <span className="font-mono font-semibold tabular-nums text-slate-800">{count}/4</span> walkable anchors
+        <span className="font-mono font-semibold tabular-nums text-slate-800">{count}/{anchors.length}</span> walkable anchors
+      </div>
+    );
+  }
+  if (key === 'S6') {
+    const fibers = ov.fiberProviders ?? sig.fiberProviders;
+    const indoor = ov.indoorSignalTier ?? sig.indoorSignalTier ?? 'unknown';
+    return (
+      <div className="text-[11px] font-mono tabular-nums text-slate-600 mt-1.5 leading-snug">
+        {fibers.length} Fiber ISP{fibers.length === 1 ? '' : 's'}
+        {indoor !== 'unknown' ? ` · ${indoor} 5G` : ''}
       </div>
     );
   }
@@ -205,7 +252,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
 
   const maxComposite = Math.max(...rows.map((r) => r.scorecard.livableIndex));
   const lowestPhpPerSqm = Math.min(...rows.map((r) => r.scorecard.pricePerSqm));
-  const pillarKeys: Array<'S1' | 'S2' | 'S3' | 'S4' | 'S5'> = ['S1', 'S2', 'S3', 'S4', 'S5'];
+  const pillarKeys: PillarKey[] = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
   const isTwoUnitPortrait = rows.length === 2;
 
   return (
@@ -314,7 +361,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
-                        {scorecard.availablePillarCount}/5 pillars
+                        {scorecard.availablePillarCount}/6 pillars
                       </div>
                     </div>
                   </div>
@@ -342,7 +389,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                         {unit.buildingName}
                       </div>
                       <div className="text-xs text-slate-500 leading-snug mt-0.5">
-                        {unit.barangay} · {scorecard.confidence} ({scorecard.availablePillarCount}/5)
+                        {unit.barangay} · {scorecard.confidence} ({scorecard.availablePillarCount}/6)
                       </div>
                     </button>
 
@@ -528,10 +575,10 @@ export const CompareView: React.FC<CompareViewProps> = ({
             </div>
           </div>
 
-          {/* Flood & Fault Profile */}
+          {/* Flood, Fault & Fire Profile */}
           <div>
             <div className="px-4 py-2 bg-slate-50/80 text-xs font-semibold text-slate-600">
-              Flood & Fault Profile
+              Flood, Fault & Fire Profile
             </div>
             <div
               className={
@@ -543,6 +590,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
               {rows.map(({ unit }) => {
                 const flood = unit.overrides?.floodRiskTier ?? unit.rawSignals.floodRiskTier;
                 const fault = unit.overrides?.faultProximityTier ?? unit.rawSignals.faultProximityTier;
+                const fire = unit.overrides?.fireRiskTier ?? unit.rawSignals.fireRiskTier ?? 'unknown';
                 return (
                   <div key={unit.id} className="p-3.5 min-w-0">
                     <div className="text-[11px] font-medium text-slate-500 leading-snug mb-1.5">
@@ -557,6 +605,10 @@ export const CompareView: React.FC<CompareViewProps> = ({
                         <span className={`w-2 h-2 rounded-full shrink-0 ${getFaultDotClass(fault)}`} aria-hidden="true" />
                         <span>Fault: <strong>{formatFaultLabel(fault)}</strong></span>
                       </div>
+                      <div className="inline-flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${getFireDotClass(fire)}`} aria-hidden="true" />
+                        <span>Fire: <strong>{formatFireLabel(fire)}</strong></span>
+                      </div>
                     </div>
                   </div>
                 );
@@ -564,10 +616,10 @@ export const CompareView: React.FC<CompareViewProps> = ({
             </div>
           </div>
 
-          {/* 15-Min Walk Anchors */}
+          {/* Walkable Essentials */}
           <div>
             <div className="px-4 py-2 bg-slate-50/80 text-xs font-semibold text-slate-600">
-              15-Min Walk Anchors
+              Walkable Daily & Health Anchors
             </div>
             <div
               className={
@@ -577,16 +629,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
               }
             >
               {rows.map(({ unit }) => {
-                const g = unit.overrides?.hasGrocery15Min ?? unit.rawSignals.hasGrocery15Min;
-                const p = unit.overrides?.hasPharmacy15Min ?? unit.rawSignals.hasPharmacy15Min;
-                const c = unit.overrides?.hasConvenience15Min ?? unit.rawSignals.hasConvenience15Min;
-                const l = unit.overrides?.hasLaundryWater15Min ?? unit.rawSignals.hasLaundryWater15Min;
-                const items = [
-                  { label: 'Grocery', ok: g },
-                  { label: 'Pharmacy', ok: p },
-                  { label: '24/7 Store', ok: c },
-                  { label: 'Laundry', ok: l },
-                ];
+                const items = getWalkAnchors(unit);
                 return (
                   <div key={unit.id} className="p-3.5 min-w-0">
                     <div className="text-[11px] font-medium text-slate-500 leading-snug mb-1.5">
@@ -661,7 +704,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                       )}
                     </div>
                     <div className="text-[11px] text-slate-500 font-normal mt-0.5">
-                      Confidence: {scorecard.confidence} · {scorecard.availablePillarCount}/5 pillars
+                      Confidence: {scorecard.confidence} · {scorecard.availablePillarCount}/6 pillars
                     </div>
                   </th>
                 );
@@ -777,10 +820,11 @@ export const CompareView: React.FC<CompareViewProps> = ({
             </tr>
 
             <tr>
-              <td className="p-3.5 text-xs font-semibold text-slate-600">Flood & Fault Profile</td>
+              <td className="p-3.5 text-xs font-semibold text-slate-600">Flood, Fault & Fire</td>
               {rows.map(({ unit }) => {
                 const flood = unit.overrides?.floodRiskTier ?? unit.rawSignals.floodRiskTier;
                 const fault = unit.overrides?.faultProximityTier ?? unit.rawSignals.faultProximityTier;
+                const fire = unit.overrides?.fireRiskTier ?? unit.rawSignals.fireRiskTier ?? 'unknown';
                 return (
                   <td key={unit.id} className="p-3.5 border-l border-slate-100 text-xs text-slate-700">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -792,6 +836,10 @@ export const CompareView: React.FC<CompareViewProps> = ({
                         <span className={`w-2 h-2 rounded-full shrink-0 ${getFaultDotClass(fault)}`} aria-hidden="true" />
                         Fault: <strong>{formatFaultLabel(fault)}</strong>
                       </span>
+                      <span className="inline-flex items-center gap-1.5">
+                        <span className={`w-2 h-2 rounded-full shrink-0 ${getFireDotClass(fire)}`} aria-hidden="true" />
+                        Fire: <strong>{formatFireLabel(fire)}</strong>
+                      </span>
                     </div>
                   </td>
                 );
@@ -799,18 +847,9 @@ export const CompareView: React.FC<CompareViewProps> = ({
             </tr>
 
             <tr>
-              <td className="p-3.5 text-xs font-semibold text-slate-600">15-Min Walk Anchors</td>
+              <td className="p-3.5 text-xs font-semibold text-slate-600">Walkable Anchors</td>
               {rows.map(({ unit }) => {
-                const g = unit.overrides?.hasGrocery15Min ?? unit.rawSignals.hasGrocery15Min;
-                const p = unit.overrides?.hasPharmacy15Min ?? unit.rawSignals.hasPharmacy15Min;
-                const c = unit.overrides?.hasConvenience15Min ?? unit.rawSignals.hasConvenience15Min;
-                const l = unit.overrides?.hasLaundryWater15Min ?? unit.rawSignals.hasLaundryWater15Min;
-                const items = [
-                  { label: 'Grocery', ok: g },
-                  { label: 'Pharmacy', ok: p },
-                  { label: '24/7 Store', ok: c },
-                  { label: 'Laundry', ok: l },
-                ];
+                const items = getWalkAnchors(unit);
                 return (
                   <td key={unit.id} className="p-3.5 border-l border-slate-100 text-xs">
                     <div className="grid grid-cols-2 gap-1">

@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   Bookmark,
   BookmarkCheck,
+  Bus,
   Car,
   Check,
   ChevronDown,
@@ -15,7 +16,10 @@ import {
   Columns2,
   Compass,
   Droplets,
+  Dumbbell,
   ExternalLink,
+  Flame,
+  Hospital,
   Loader2,
   LogIn,
   LogOut,
@@ -27,6 +31,7 @@ import {
   Share2,
   ShieldAlert,
   ShoppingBag,
+  Signal,
   SlidersHorizontal,
   Sparkles,
   Star,
@@ -39,10 +44,12 @@ import {
 import {
   computeLivableScorecard,
   getScoreTier,
+  normalizeWeights,
   PERSONA_PRESETS,
   type CbdId,
   type FieldOverrides,
   type PersonaId,
+  type PillarKey,
   type PillarWeights,
   type RawEvaluationSignals,
   type RentalEvaluation,
@@ -160,6 +167,32 @@ function getFaultDotClass(tier: string): string {
   }
 }
 
+function formatFireLabel(tier: string): string {
+  switch (tier) {
+    case 'low':
+      return 'Low Fire Risk';
+    case 'moderate':
+      return 'Moderate Fire Risk';
+    case 'high':
+      return 'High Fire Risk';
+    default:
+      return 'Fire Unchecked';
+  }
+}
+
+function getFireDotClass(tier: string): string {
+  switch (tier) {
+    case 'low':
+      return 'bg-emerald-500';
+    case 'moderate':
+      return 'bg-amber-500';
+    case 'high':
+      return 'bg-red-500';
+    default:
+      return 'bg-slate-300';
+  }
+}
+
 function getTrafficDotClass(multiplier: number | null): string {
   if (multiplier === null) return 'bg-slate-300';
   if (multiplier <= 1.45) return 'bg-emerald-500';
@@ -226,7 +259,9 @@ export default function App() {
   const [customWeights, setCustomWeights] = useState<PillarWeights>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(LOCAL_PREFS_KEY) || '{}');
-      return saved.customWeights || PERSONA_PRESETS.balanced.weights;
+      return saved.customWeights
+        ? normalizeWeights(saved.customWeights as Partial<PillarWeights>)
+        : PERSONA_PRESETS.balanced.weights;
     } catch {
       return PERSONA_PRESETS.balanced.weights;
     }
@@ -246,7 +281,7 @@ export default function App() {
   const [evalError, setEvalError] = useState<string | null>(null);
   const [intelWarning, setIntelWarning] = useState<{ message: string; code?: string } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [detailPillar, setDetailPillar] = useState<'S1' | 'S2' | 'S3' | 'S4' | 'S5' | null>(null);
+  const [detailPillar, setDetailPillar] = useState<PillarKey | null>(null);
   const [shareMode, setShareMode] = useState<'single' | 'compare' | null>(null);
   const [showEvalInputs, setShowEvalInputs] = useState(true);
   const [expandedSavedNotes, setExpandedSavedNotes] = useState<Record<string, boolean>>({});
@@ -504,7 +539,7 @@ export default function App() {
   const runHazardIntelligence = useCallback(
     async (targetEval: RentalEvaluation): Promise<boolean> => {
       setIntelWarning(null);
-      setEvalStage('Checking UP NOAH flood, PHIVOLCS fault, utility & review signals...');
+      setEvalStage('Checking UP NOAH flood, PHIVOLCS fault, TXTFIRE fire risk & ISP signals...');
       try {
         const intelResp = await fetch('/api/intelligence/hazards-and-sentiment', {
           method: 'POST',
@@ -525,7 +560,7 @@ export default function App() {
             code: intelJson?.code,
             message:
               intelJson?.error ||
-              'Hazard and ISP search could not complete right now. You can retry or enter field notes manually in Pillar S3.',
+              'Hazard and ISP search could not complete right now. You can retry or enter field notes manually in Pillar S3 & S6.',
           });
           setEvalStage(null);
           return false;
@@ -546,11 +581,16 @@ export default function App() {
             floodSummary: intelJson.floodSummary ?? curr.rawSignals.floodSummary,
             faultProximityTier: intelJson.faultProximityTier ?? curr.rawSignals.faultProximityTier,
             faultSummary: intelJson.faultSummary ?? curr.rawSignals.faultSummary,
+            fireRiskTier: intelJson.fireRiskTier ?? curr.rawSignals.fireRiskTier,
+            fireSummary: intelJson.fireSummary ?? curr.rawSignals.fireSummary,
+            fireIncidentCount36m:
+              intelJson.fireIncidentCount36m ?? curr.rawSignals.fireIncidentCount36m,
             utilityOutageClusters:
               intelJson.utilityOutageClusters ?? curr.rawSignals.utilityOutageClusters,
             utilitySummary: intelJson.utilitySummary ?? curr.rawSignals.utilitySummary,
             fiberProviders: intelJson.fiberProviders ?? curr.rawSignals.fiberProviders,
             fiberChecked: Boolean(intelJson.fiberChecked),
+            indoorSignalTier: intelJson.indoorSignalTier ?? curr.rawSignals.indoorSignalTier,
             chokepointSummary: intelJson.chokepointSummary ?? curr.rawSignals.chokepointSummary,
             constructionAdvisory:
               intelJson.constructionAdvisory ?? curr.rawSignals.constructionAdvisory,
@@ -621,15 +661,23 @@ export default function App() {
           nearestTransitDistanceKm: null,
           transitLinesWithin1km: 0,
           transitLineNames: [],
+          sakayRoutesWithinWalk: null,
+          sakayRoutesInBarangay: null,
+          sakayModesWithinWalk: null,
+          sakayRouteNames: [],
           peakCommuteMinutes: null,
           offPeakCommuteMinutes: null,
           chokepointSummary: null,
           fiberProviders: [],
           fiberChecked: false,
+          indoorSignalTier: 'unknown',
           floodRiskTier: 'unknown',
           floodSummary: null,
           faultProximityTier: 'unknown',
           faultSummary: null,
+          fireRiskTier: 'unknown',
+          fireSummary: null,
+          fireIncidentCount36m: null,
           utilityOutageClusters: null,
           utilitySummary: null,
           open247Within500m: 0,
@@ -638,7 +686,12 @@ export default function App() {
           hasGrocery15Min: false,
           hasPharmacy15Min: false,
           hasConvenience15Min: false,
+          hasWaterStation15Min: false,
+          hasLaundry15Min: false,
           hasLaundryWater15Min: false,
+          hasHospital2km: false,
+          hasUrgentClinic1km: false,
+          hasGym1km: false,
           groceryAffordabilityTier: null,
           deliveryHubsWithin2km: 0,
           hasParkWithin1km: false,
@@ -909,6 +962,7 @@ export default function App() {
     scorecard.pillars.S3,
     scorecard.pillars.S4,
     scorecard.pillars.S5,
+    scorecard.pillars.S6,
   ];
 
   const cbdObj = getCbdById(activeEval.targetCbdId);
@@ -1114,7 +1168,7 @@ export default function App() {
                         Evaluate a Metro Manila Rental
                       </h1>
                       <p className="text-xs sm:text-sm text-slate-600">
-                        0–100 scoring across rent value, rush-hour traffic, hazards, walkability, and building reviews.
+                        0–100 scoring across rent value, transit & traffic, hazards, walkability, reviews, and fiber connectivity.
                       </p>
                     </div>
                     <button
@@ -1416,6 +1470,7 @@ export default function App() {
                         tier={scorecard.tier}
                         confidence={scorecard.confidence}
                         availablePillars={scorecard.availablePillarCount}
+                        totalPillars={scorecard.totalPillarCount}
                       />
 
                       {(() => {
@@ -1424,6 +1479,10 @@ export default function App() {
                         const faultTier =
                           activeEval.overrides?.faultProximityTier ??
                           activeEval.rawSignals.faultProximityTier;
+                        const fireTier =
+                          activeEval.overrides?.fireRiskTier ??
+                          activeEval.rawSignals.fireRiskTier ??
+                          'unknown';
                         const fiberCount = (
                           activeEval.overrides?.fiberProviders ?? activeEval.rawSignals.fiberProviders
                         ).length;
@@ -1495,6 +1554,13 @@ export default function App() {
                                     aria-hidden="true"
                                   />
                                   <span>{formatFaultLabel(faultTier)}</span>
+                                </div>
+                                <div className="flex items-center gap-1.5">
+                                  <span
+                                    className={`w-2 h-2 rounded-full shrink-0 ${getFireDotClass(fireTier)}`}
+                                    aria-hidden="true"
+                                  />
+                                  <span>{formatFireLabel(fireTier)}</span>
                                 </div>
                               </div>
                             </div>
@@ -1598,19 +1664,26 @@ export default function App() {
                               <span className="inline-flex items-center gap-1">
                                 <TrainFront className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
                                 <span className="font-mono tabular-nums">
-                                  Transit <strong className="text-slate-900">{d.tDist ?? '—'}</strong>
+                                  Hub <strong className="text-slate-900">{d.tDist ?? '—'}</strong>
+                                </span>
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Bus className="w-3.5 h-3.5 text-sky-600" aria-hidden="true" />
+                                <span className="font-mono tabular-nums">
+                                  Routes{' '}
+                                  <strong className="text-slate-900">
+                                    {typeof d.sakayRoutesWithinWalk === 'number' &&
+                                    typeof d.sakayRoutesInBarangay === 'number' &&
+                                    d.sakayRoutesInBarangay > 0
+                                      ? `${d.sakayRoutesWithinWalk}/${d.sakayRoutesInBarangay}`
+                                      : d.tRoutes ?? '—'}
+                                  </strong>
                                 </span>
                               </span>
                               <span className="inline-flex items-center gap-1">
                                 <Car className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                                 <span className="font-mono tabular-nums">
                                   Rush <strong className="text-slate-900">{d.tTraffic ?? '—'}</strong>
-                                </span>
-                              </span>
-                              <span className="inline-flex items-center gap-1">
-                                <Wifi className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
-                                <span className="font-mono tabular-nums">
-                                  Fiber <strong className="text-slate-900">{d.fiberCount}</strong>
                                 </span>
                               </span>
                             </div>
@@ -1631,6 +1704,14 @@ export default function App() {
                                 />
                                 <span>{formatFaultLabel(String(d.faultTier))}</span>
                               </span>
+                              <span className="inline-flex items-center gap-1.5">
+                                <Flame className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${getFireDotClass(String(d.fireRisk))}`}
+                                  aria-hidden="true"
+                                />
+                                <span>{formatFireLabel(String(d.fireRisk))}</span>
+                              </span>
                               {Number(d.nightBonus) > 0 && (
                                 <span className="text-emerald-700 font-medium">+10 24/7 safety</span>
                               )}
@@ -1640,9 +1721,16 @@ export default function App() {
                               {(
                                 [
                                   { ok: Boolean(d.hasGrocery), label: 'Grocery', Icon: ShoppingBag },
-                                  { ok: Boolean(d.hasPharmacy), label: 'Pharmacy', Icon: Pill },
                                   { ok: Boolean(d.hasConvenience), label: '24/7', Icon: Store },
+                                  { ok: Boolean(d.hasPharmacy), label: 'Pharmacy', Icon: Pill },
+                                  {
+                                    ok: Boolean(d.hasHospital || d.hasUrgentClinic),
+                                    label: d.hasHospital ? 'Hospital' : 'Clinic',
+                                    Icon: Hospital,
+                                  },
+                                  { ok: Boolean(d.hasWaterStation), label: 'Water', Icon: Droplets },
                                   { ok: Boolean(d.hasLaundry), label: 'Laundry', Icon: Sparkles },
+                                  { ok: Boolean(d.hasGym), label: 'Gym', Icon: Dumbbell },
                                 ] as const
                               ).map(({ ok, label, Icon }) => (
                                 <span
@@ -1659,6 +1747,27 @@ export default function App() {
                                   <span>{label}</span>
                                 </span>
                               ))}
+                            </div>
+                          ) : pillar.key === 'S6' ? (
+                            <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1 text-xs text-slate-600">
+                              <span className="inline-flex items-center gap-1.5">
+                                <Wifi className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
+                                <span className="font-mono tabular-nums">
+                                  <strong className="text-slate-900">{d.fiberCount}</strong> Fiber ISP
+                                  {Number(d.fiberCount) === 1 ? '' : 's'}
+                                </span>
+                              </span>
+                              <span className="inline-flex items-center gap-1">
+                                <Signal className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
+                                <span className="capitalize">
+                                  5G/Cell:{' '}
+                                  <strong className="text-slate-800">
+                                    {d.indoorSignalTier && d.indoorSignalTier !== 'unknown'
+                                      ? String(d.indoorSignalTier)
+                                      : 'Unchecked'}
+                                  </strong>
+                                </span>
+                              </span>
                             </div>
                           ) : (
                             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
@@ -1736,7 +1845,7 @@ export default function App() {
                     ))}
                   </div>
 
-                  {/* Proportional 5-segment visual weight bar */}
+                  {/* Proportional 6-segment visual weight bar */}
                   {(() => {
                     const segs = [
                       { key: 'S1', label: 'Value', pct: Math.round(activeWeights.w1 * 100), fill: 'fill-[#0F766E]', dot: 'bg-[#0F766E]' },
@@ -1744,6 +1853,7 @@ export default function App() {
                       { key: 'S3', label: 'Hazards', pct: Math.round(activeWeights.w3 * 100), fill: 'fill-amber-500', dot: 'bg-amber-500' },
                       { key: 'S4', label: 'Walk', pct: Math.round(activeWeights.w4 * 100), fill: 'fill-violet-600', dot: 'bg-violet-600' },
                       { key: 'S5', label: 'Reviews', pct: Math.round(activeWeights.w5 * 100), fill: 'fill-rose-500', dot: 'bg-rose-500' },
+                      { key: 'S6', label: 'Fiber', pct: Math.round(activeWeights.w6 * 100), fill: 'fill-cyan-500', dot: 'bg-cyan-500' },
                     ];
                     let offset = 0;
                     return (
@@ -1925,8 +2035,8 @@ export default function App() {
                           ₱{unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm · ₱{sc.pricePerSqm}/sqm
                         </div>
 
-                        <div className="grid grid-cols-5 gap-1.5 pt-0.5 text-center font-mono text-[11px] tabular-nums">
-                          {(['S1', 'S2', 'S3', 'S4', 'S5'] as const).map((k) => {
+                        <div className="grid grid-cols-6 gap-1 pt-0.5 text-center font-mono text-[11px] tabular-nums">
+                          {(['S1', 'S2', 'S3', 'S4', 'S5', 'S6'] as const).map((k) => {
                             const pScore = sc.pillars[k].score;
                             const pColors = getTierColorClasses(getScoreTier(pScore));
                             return (

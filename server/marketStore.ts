@@ -8,7 +8,14 @@ import {
   type ListingPortal,
   type UnitType,
 } from '../src/lib/listings';
-import type { CbdId, Citation, FaultProximityTier, FloodRiskTier } from '../src/lib/scoring';
+import type {
+  CbdId,
+  Citation,
+  FaultProximityTier,
+  FireRiskTier,
+  FloodRiskTier,
+  IndoorSignalTier,
+} from '../src/lib/scoring';
 
 const CACHE_DIR = path.resolve(process.cwd(), '.cache');
 const STORE_PATH = path.join(CACHE_DIR, 'market-store.json');
@@ -54,10 +61,14 @@ export interface HazardProfileCacheRecord {
   floodSummary: string;
   faultProximityTier: FaultProximityTier;
   faultSummary: string;
+  fireRiskTier?: FireRiskTier;
+  fireSummary?: string;
+  fireIncidentCount36m?: number | null;
   utilityOutageClusters: number;
   utilitySummary: string;
   fiberProviders: string[];
   fiberChecked: boolean;
+  indoorSignalTier?: IndoorSignalTier;
   chokepointSummary: string;
   constructionAdvisory: string;
   sentimentSummary: string | null;

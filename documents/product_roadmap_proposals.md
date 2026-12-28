@@ -3,9 +3,10 @@
 This document serves as our living to-do list moving forward. Before implementing any item below, we create a dedicated feature plan artifact using `[Major] <Name of Feature>` or `[Minor] <Name of Feature>`.
 
 ## Completed
+- [x] **[Major] Six-Pillar Livability Index, Sakay.ph GTFS Route Coverage & Fire Risk** — Separated Digital Connectivity (`S6`) into a dedicated minor pillar with shifted persona weights, integrated zero-cost Sakay.ph GTFS spatial route coverage (`tRoutes`) in `S2`, added `txtfire.net` + PH news fire risk and ocular sprinkler/alley adjustments in `S3`, and upgraded `S4` to a 7-anchor 100-pt rubric (Grocery, 24/7 Convenience, Pharmacy, Hospital/Clinic, Water Station, Laundry, Gym) across Scorecard, Map, Compare, 9-slide Story Mode, and Shareable PNG/Text cards.
 - [x] **[Major] Rental Listing Discovery** — Area-first Metro Manila search, multi-portal adapters, messy listing paste parser with automatic PII redaction, split-TTL market cache, and instant zero-API-cost S1 Value Previews.
 - [x] **[Major] Shareable Scorecard Summary** — Branded 2x-DPI PNG cards and structured chat summaries for Viber/Messenger/WhatsApp with opt-in PII-redacted notes and native Web Share.
-- [x] **[Major] Mobile Portrait Compare & Story Mode Deck** — Zero-horizontal-scroll portrait comparison and an 8-slide swipeable category-by-category Story Mode recap with persistent view toggle.
+- [x] **[Major] Mobile Portrait Compare & Story Mode Deck** — Zero-horizontal-scroll portrait comparison and a 9-slide swipeable category-by-category Story Mode recap with persistent view toggle.
 - [x] **[Minor] Installable PWA, Tab State Preservation & Nested Page Transitions** — Custom logo/icons, preserved tab state and scroll offsets, hardware Back support, and synchronized directional push/pop transitions.
 - [x] **[Minor] Discovery Highlights Carousel** — Compact auto-advancing, swipeable zero-state carousel in Discover with hover highlight and pause-on-hover.
 
@@ -15,15 +16,31 @@ This document serves as our living to-do list moving forward. Before implementin
 
 ### High Priority
 - [ ] **[Major] Guided Ocular Visit Checklist & Photo Notes**
-  - Nested ocular mode launched from Evaluate to guide 15-minute condo viewings (water pressure, indoor cell signal, elevator wait time, hallway noise, sub-metering), store compressed photo reminders, and map findings directly into S3/S5 field overrides.
-- [ ] **[Major] True Monthly Cost Calculator ("All-In Rent")**
-  - Expandable All-In Monthly Budget breakdown inside Evaluate and Compare incorporating association dues, parking slot fees, fiber internet, utility estimates, and daily commute cost, with an S1 toggle between *Sticker Rent* and *True Monthly Cost*.
+  - Nested ocular mode launched from Evaluate to guide 15-minute condo viewings (water pressure, indoor cell signal, elevator wait time, hallway noise, sub-metering), store compressed photo reminders, and map findings directly into S3/S5/S6 field overrides.
+- [ ] **[Major] True Monthly Cost Calculator ("All-In Rent")** *(Realtor Metric #1)*
+  - Expandable All-In Monthly Budget breakdown inside Evaluate and Compare incorporating condo association dues (`Dues Included?` + `Monthly Assoc Dues PHP`), parking slot fees, fiber internet, utility estimates, and daily commute cost, with an S1 toggle between *Sticker Rent* and *True Monthly Cost*.
 
 ### Medium Priority
 - [ ] **[Minor] Lease Negotiation & Red-Flag Brief**
   - Generate a tailored, shareable broker question & lease checklist (PDC rules, deposit return terms, aircon maintenance, pet/visitor policies) automatically derived from the unit's weakest pillars and ocular overrides.
 - [ ] **[Major] Saved Area Watchlist & Price-Drop Alerts**
   - Pin favorite barangays/buildings in Discover and surface price-drop badges powered by `marketStore.ts` `dedupeKey` price history.
+
+### Deferred Realtor-Proposed Livability Metrics (Next Scoring Batch)
+- [ ] **[Minor] Backup Power & Water Supply Resilience (`S3`)** *(Realtor Metric #2)*
+  - Optional ocular/building resilience tiers (`Full 100% Unit Backup Generator` `+5`, `Common-Area Only` `0`, `No Backup Power` `-10`) plus dual cistern/overhead water tank check for Metro Manila brownouts and Maynilad/Manila Water rotational interruptions.
+- [ ] **[Minor] Elevator Congestion & Peak Wait Indicator (`S5` / Ocular)** *(Realtor Metric #3)*
+  - Dedicated Gemini sentiment extraction for elevator wait/breakdown complaints paired with an ocular peak-wait tag (`< 1 min`, `1–3 min`, `> 3 min`).
+- [ ] **[Minor] Developer & PMO Track Record (`S5`)** *(Realtor Metric #4)*
+  - Surface a dedicated PMO/Admin responsiveness red-flag rate (leaks, pest control, parcel receiving, security discipline) alongside general Google review ratings.
+- [ ] **[Minor] Unit Orientation ("Afternoon Sun / *Hapon Araw*") & Acoustic Exposure (`S4` / Ocular)** *(Realtor Metric #5)*
+  - Quick ocular tags (`Morning Sun / East`, `Afternoon Sun / West`, `Quiet Interior`, `Faces Highway / Active Construction`) with an estimated cooling/comfort warning badge.
+- [ ] **[Minor] Opt-In Parking Availability & Rates (`S2`)** *(Realtor Metric #6)*
+  - Activated only when a renter toggles *"I have a car / motorcycle"* so car-free renters are never penalized while car owners can factor slot availability and `₱5,000–₱8,000/mo` parking costs.
+- [ ] **[Minor] Security Posture & Street Lighting (`S3`)** *(Realtor Metric #7)*
+  - Pair the 24/7 store proxy with an ocular access-control tier (`24/7 Guard + RFID Lobby`, `Gated / Basic Guard`, `Open Walk-Up / Dim Street`).
+- [ ] **[Minor] Lease Terms & Cash-Out Friction Badges (Non-Scoring)** *(Realtor Metric #8)*
+  - Structured informational deal badges on Evaluate and Compare for upfront cash-out (`2+1` / `2+2`), PDC vs. bank transfer requirements, pet-friendly policy, and minimum lease lock-in (`6` vs. `12` months).
 
 ### Differentiators & Future Explorations
 - [ ] **[Minor] Commute Multi-Stop & Partner Split Mode**

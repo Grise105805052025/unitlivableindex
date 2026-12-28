@@ -16,14 +16,27 @@ interface MapExplorerProps {
   isActive?: boolean;
 }
 
-type LayerCategory = 'all' | 'transit' | 'grocery' | 'pharmacy' | 'convenience' | 'laundry' | 'park';
+type LayerCategory =
+  | 'all'
+  | 'transit'
+  | 'grocery'
+  | 'pharmacy'
+  | 'convenience'
+  | 'hospital'
+  | 'water'
+  | 'laundry'
+  | 'gym'
+  | 'park';
 
 const CATEGORY_COLORS: Record<string, { bgClass: string; glyph: string; label: string }> = {
   transit: { bgClass: 'bg-sky-700', glyph: 'T', label: 'Transit' },
   grocery: { bgClass: 'bg-emerald-600', glyph: 'G', label: 'Grocery' },
   pharmacy: { bgClass: 'bg-red-600', glyph: '+', label: 'Pharmacy' },
   convenience: { bgClass: 'bg-amber-600', glyph: '24', label: '24/7 Store' },
+  hospital: { bgClass: 'bg-rose-700', glyph: 'H', label: 'Hospital / Clinic' },
+  water: { bgClass: 'bg-cyan-600', glyph: 'W', label: 'Water Station' },
   laundry: { bgClass: 'bg-indigo-600', glyph: 'L', label: 'Laundry' },
+  gym: { bgClass: 'bg-violet-600', glyph: 'F', label: 'Gym' },
   park: { bgClass: 'bg-green-700', glyph: 'P', label: 'Park' },
 };
 
@@ -217,12 +230,15 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6 py-0.5">
               {(
                 [
-                  { id: 'all', label: 'All (1 km)' },
+                  { id: 'all', label: 'All' },
                   { id: 'transit', label: 'Transit' },
                   { id: 'grocery', label: 'Grocery' },
-                  { id: 'pharmacy', label: 'Pharmacy' },
                   { id: 'convenience', label: '24/7' },
+                  { id: 'pharmacy', label: 'Pharmacy' },
+                  { id: 'hospital', label: 'Hospital' },
+                  { id: 'water', label: 'Water' },
                   { id: 'laundry', label: 'Laundry' },
+                  { id: 'gym', label: 'Gym' },
                   { id: 'park', label: 'Parks' },
                 ] as Array<{ id: LayerCategory; label: string }>
               ).map((tab) => (

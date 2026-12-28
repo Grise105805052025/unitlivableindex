@@ -27,12 +27,15 @@ import {
   SearchGroundedPortalAdapter,
   deduplicateListings,
 } from './server/listingAdapters';
+import { lookupSakayRouteCoverage } from './server/transitStore';
 import type {
   AffordabilityTier,
   CbdId,
   Citation,
   FaultProximityTier,
+  FireRiskTier,
   FloodRiskTier,
+  IndoorSignalTier,
   NearbyPlaceItem,
   RawEvaluationSignals,
   ReviewSignal,
@@ -358,7 +361,7 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       return;
     }
 
-    // 2. Nearby Search (1 km) for 15-min walk anchors, transit hubs, parks
+    // 2. Nearby Search (1 km) for 15-min walk anchors, transit hubs, clinics, gyms, parks
     const nearby1kmPromise = fetch('https://places.googleapis.com/v1/places:searchNearby', {
       method: 'POST',
       headers: {
@@ -374,6 +377,9 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
           'pharmacy',
           'convenience_store',
           'laundry',
+          'gym',
+          'fitness_center',
+          'doctor',
           'transit_station',
           'subway_station',
           'light_rail_station',
@@ -391,17 +397,18 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       }),
     });
 
-    // 3. Nearby Search (2 km) for delivery/logistics hubs & budget food density
+    // 3. Nearby Search (2 km) for hospitals, delivery/logistics hubs & budget food density
     const nearby2kmPromise = fetch('https://places.googleapis.com/v1/places:searchNearby', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         'X-Goog-Api-Key': apiKey,
         'X-Goog-FieldMask':
-          'places.id,places.displayName,places.location,places.types,places.priceLevel,places.regularOpeningHours',
+          'places.id,places.displayName,places.location,places.types,places.priceLevel,places.regularOpeningHours,places.formattedAddress,places.googleMapsUri',
       },
       body: JSON.stringify({
         includedTypes: [
+          'hospital',
           'restaurant',
           'fast_food_restaurant',
           'hardware_store',
@@ -417,6 +424,30 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
         },
       }),
     });
+
+    // 3b. Lightweight Text Search (600m bias) for Metro Manila water refilling stations
+    const waterStationPromise = fetch('https://places.googleapis.com/v1/places:searchText', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Goog-Api-Key': apiKey,
+        'X-Goog-FieldMask':
+          'places.id,places.displayName,places.location,places.formattedAddress,places.googleMapsUri',
+      },
+      body: JSON.stringify({
+        textQuery: 'water refilling station',
+        maxResultCount: 3,
+        locationBias: {
+          circle: {
+            center: { latitude: lat, longitude: lng },
+            radius: 600.0,
+          },
+        },
+      }),
+    }).catch(() => null);
+
+    // 3c. Zero-cost Sakay.ph GTFS spatial transit route coverage
+    const sakayPromise = lookupSakayRouteCoverage(lat, lng).catch(() => null);
 
     // 4. Routes API — Peak (Tuesday 8:15 AM PHT) & Off-Peak (Sunday 2:00 AM PHT) to Target CBD
     const peakDeparture = nextWeekdayTimeIso(2, 8, 15);
@@ -451,18 +482,21 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       body: routePayload(offPeakDeparture),
     });
 
-    const [nearby1Resp, nearby2Resp, peakResp, offPeakResp] = await Promise.all([
+    const [nearby1Resp, nearby2Resp, peakResp, offPeakResp, waterResp, sakayCoverage] = await Promise.all([
       nearby1kmPromise,
       nearby2kmPromise,
       peakRoutePromise,
       offPeakRoutePromise,
+      waterStationPromise,
+      sakayPromise,
     ]);
 
-    const [nearby1Text, nearby2Text, peakText, offPeakText] = await Promise.all([
+    const [nearby1Text, nearby2Text, peakText, offPeakText, waterText] = await Promise.all([
       nearby1Resp.text(),
       nearby2Resp.text(),
       peakResp.text(),
       offPeakResp.text(),
+      waterResp ? waterResp.text() : Promise.resolve(''),
     ]);
 
     checkQuota(nearby1Resp.status, nearby1Text);
@@ -483,13 +517,19 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
     const nearby2Places: PlacesNewResult[] = nearby2Resp.ok
       ? (JSON.parse(nearby2Text).places || [])
       : [];
+    const waterPlaces: PlacesNewResult[] =
+      waterResp && waterResp.ok && waterText ? (JSON.parse(waterText).places || []) : [];
 
     const mappedPlaces: NearbyPlaceItem[] = [];
     const transitStops: NearbyPlaceItem[] = [];
     let hasGrocery15Min = false;
     let hasPharmacy15Min = false;
     let hasConvenience15Min = false;
-    let hasLaundryWater15Min = false;
+    let hasWaterStation15Min = false;
+    let hasLaundry15Min = false;
+    let hasHospital2km = false;
+    let hasUrgentClinic1km = false;
+    let hasGym1km = false;
     let hasParkWithin1km = false;
     let open247Within500m = 0;
     const priceLevels: number[] = [];
@@ -520,10 +560,17 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
         if (dist <= 1000) hasPharmacy15Min = true;
       } else if (types.includes('convenience_store')) {
         category = 'convenience';
-        if (dist <= 1000) hasConvenience15Min = true;
+        if (dist <= 600 || (open247 && dist <= 750)) hasConvenience15Min = true;
       } else if (types.includes('laundry')) {
         category = 'laundry';
-        if (dist <= 1000) hasLaundryWater15Min = true;
+        if (dist <= 1000) hasLaundry15Min = true;
+      } else if (types.some((t) => ['gym', 'fitness_center'].includes(t))) {
+        category = 'gym';
+        if (dist <= 1000) hasGym1km = true;
+      } else if (types.some((t) => ['hospital', 'doctor', 'medical_clinic'].includes(t))) {
+        category = 'hospital';
+        if (types.includes('hospital') && dist <= 2000) hasHospital2km = true;
+        if (dist <= 1000) hasUrgentClinic1km = true;
       } else if (types.includes('park')) {
         category = 'park';
         if (dist <= 1000) hasParkWithin1km = true;
@@ -550,18 +597,63 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       }
     }
 
+    for (const wp of waterPlaces) {
+      const pLat = wp.location?.latitude;
+      const pLng = wp.location?.longitude;
+      if (typeof pLat !== 'number' || typeof pLng !== 'number') continue;
+      const dist = haversineMeters(lat, lng, pLat, pLng);
+      if (dist <= 850) {
+        hasWaterStation15Min = true;
+        mappedPlaces.push({
+          id: wp.id || `water_${dist}_${mappedPlaces.length}`,
+          name: wp.displayName?.text || 'Water Refilling Station',
+          category: 'water',
+          lat: pLat,
+          lng: pLng,
+          distanceMeters: dist,
+          walkMinutes: Math.max(1, Math.round(dist / 78)),
+          priceLevel: 1,
+          isOpen247: false,
+          address: wp.formattedAddress,
+          googleMapsUri: wp.googleMapsUri,
+        });
+      }
+    }
+
     for (const p of nearby2Places) {
       const pl = parsePriceLevel(p.priceLevel);
       if (pl) priceLevels.push(pl);
       const pLat = p.location?.latitude;
       const pLng = p.location?.longitude;
+      const types = p.types || [];
       if (typeof pLat === 'number' && typeof pLng === 'number') {
         const dist = haversineMeters(lat, lng, pLat, pLng);
-        if (isLikelyOpen247(p.regularOpeningHours) && dist <= 500) {
+        const open247 = isLikelyOpen247(p.regularOpeningHours);
+        if (open247 && dist <= 500) {
           open247Within500m += 1;
+        }
+        if (types.includes('hospital') && dist <= 2000) {
+          hasHospital2km = true;
+          if (!mappedPlaces.some((m) => m.id === p.id)) {
+            mappedPlaces.push({
+              id: p.id || `hospital_${dist}_${mappedPlaces.length}`,
+              name: p.displayName?.text || 'Hospital',
+              category: 'hospital',
+              lat: pLat,
+              lng: pLng,
+              distanceMeters: dist,
+              walkMinutes: Math.max(1, Math.round(dist / 78)),
+              priceLevel: pl,
+              isOpen247: open247,
+              address: p.formattedAddress,
+              googleMapsUri: p.googleMapsUri,
+            });
+          }
         }
       }
     }
+
+    const hasLaundryWater15Min = hasWaterStation15Min || hasLaundry15Min;
 
     transitStops.sort((a, b) => a.distanceMeters - b.distanceMeters);
     const nearestTransit = transitStops[0] || null;
@@ -602,19 +694,28 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
         nearestTransit !== null ? Number((nearestTransit.distanceMeters / 1000).toFixed(2)) : null,
       transitLinesWithin1km: distinctTransitNames.length,
       transitLineNames: distinctTransitNames,
+      sakayRoutesWithinWalk: sakayCoverage ? sakayCoverage.routesWithinWalk : null,
+      sakayRoutesInBarangay: sakayCoverage ? sakayCoverage.routesInBarangay : null,
+      sakayModesWithinWalk: sakayCoverage ? sakayCoverage.modesWithinWalk : null,
+      sakayRouteNames: sakayCoverage ? sakayCoverage.sampleRouteNames : [],
       peakCommuteMinutes,
       offPeakCommuteMinutes,
       open247Within500m,
       hasGrocery15Min,
       hasPharmacy15Min,
       hasConvenience15Min,
+      hasWaterStation15Min,
+      hasLaundry15Min,
       hasLaundryWater15Min,
+      hasHospital2km,
+      hasUrgentClinic1km,
+      hasGym1km,
       groceryAffordabilityTier,
       deliveryHubsWithin2km: nearby2Places.length,
       hasParkWithin1km,
       distanceToHighwayOrMrtMeters: nearestTransit ? nearestTransit.distanceMeters : null,
       nearestNoiseSource: nearestTransit ? nearestTransit.name : null,
-      nearbyPlaces: mappedPlaces.slice(0, 18),
+      nearbyPlaces: mappedPlaces.slice(0, 24),
       googleRating: typeof placeDetails?.rating === 'number' ? placeDetails.rating : null,
       recencyWeightedRating: reviewStats.recencyWeightedRating,
       reviewCount: typeof placeDetails?.userRatingCount === 'number' ? placeDetails.userRatingCount : 0,
@@ -797,11 +898,18 @@ ${reviewsBlock}
 Verify using Google Search:
 1. UP Project NOAH flood hazard susceptibility for this barangay/street ("low", "medium", "high", or "unknown").
 2. PHIVOLCS FaultFinder proximity to the West Valley Fault or nearest active fault ("gt_1km", "200m_to_1km", "lt_200m", or "unknown").
-3. Recent Meralco power interruptions or Maynilad / Manila Water recurring outage advisories (integer 0 to 4).
-4. Confirmed Fiber ISP providers serving this condo/street (e.g., "PLDT Home Fibr", "Converge ICT", "Globe GFiber").
-5. Road chokepoints / one-way / U-turn artery friction getting onto EDSA, C5, Commonwealth, or nearest main road.
-6. Upcoming nearby condo construction, pile-driving, mall, or subway station works in recent news.
-7. One-sentence resident sentiment summary strictly grounded in the provided Google Reviews (or empty string if none).
+3. Historical residential fire risk for this barangay/street using TXTFIRE Philippines alerts (site:txtfire.net) and Metro Manila news archives over the last 36 months. Strictly IGNORE false reports or "Negative Alarm" / "Fire Out Upon Arrival" grass fires. Classify as:
+   - "low": 0 confirmed residential/structural alarms (or modern concrete high-rise district with no recurring nearby alarms)
+   - "moderate": 1–2 confirmed 1st-alarm structural fires in the barangay in the last 36 months
+   - "high": 3+ confirmed fires, any 2nd+ alarm / Task Force Alpha+ blaze, or documented dense light-material residential fire corridor in the barangay
+   - "unknown": insufficient verifiable record.
+   Also estimate fireIncidentCount36m (integer 0..20, or null if unknown).
+4. Recent Meralco power interruptions or Maynilad / Manila Water recurring outage advisories (integer 0 to 4).
+5. Confirmed Fiber ISP providers serving this condo/street (e.g., "PLDT Home Fibr", "Converge ICT", "Globe GFiber").
+6. Indoor cellular/5G signal quality if explicitly discussed in the provided reviews or search results ("strong", "moderate", "weak", or "unknown").
+7. Road chokepoints / one-way / U-turn artery friction getting onto EDSA, C5, Commonwealth, or nearest main road.
+8. Upcoming nearby condo construction, pile-driving, mall, or subway station works in recent news.
+9. One-sentence resident sentiment summary strictly grounded in the provided Google Reviews (or empty string if none).
 
 Do not fabricate facts; use "unknown" or empty array if uncertain.
 Return ONLY a single raw JSON object (no markdown fences, no extra prose) with these exact keys:
@@ -810,9 +918,13 @@ Return ONLY a single raw JSON object (no markdown fences, no extra prose) with t
   "floodSummary": string,
   "faultProximityTier": "gt_1km" | "200m_to_1km" | "lt_200m" | "unknown",
   "faultSummary": string,
+  "fireRiskTier": "low" | "moderate" | "high" | "unknown",
+  "fireSummary": string,
+  "fireIncidentCount36m": number | null,
   "utilityOutageClusters": number,
   "utilitySummary": string,
   "fiberProviders": string[],
+  "indoorSignalTier": "strong" | "moderate" | "weak" | "unknown",
   "chokepointSummary": string,
   "constructionAdvisory": string,
   "sentimentSummary": string
@@ -904,9 +1016,13 @@ Return ONLY a single raw JSON object (no markdown fences, no extra prose) with t
   "floodSummary": string,
   "faultProximityTier": "gt_1km" | "200m_to_1km" | "lt_200m" | "unknown",
   "faultSummary": string,
+  "fireRiskTier": "low" | "moderate" | "high" | "unknown",
+  "fireSummary": string,
+  "fireIncidentCount36m": null,
   "utilityOutageClusters": 0,
   "utilitySummary": string,
   "fiberProviders": string[],
+  "indoorSignalTier": "strong" | "moderate" | "weak" | "unknown",
   "chokepointSummary": string,
   "constructionAdvisory": string,
   "sentimentSummary": string
@@ -926,9 +1042,13 @@ Return ONLY a single raw JSON object (no markdown fences, no extra prose) with t
       floodSummary?: string;
       faultProximityTier?: FaultProximityTier;
       faultSummary?: string;
+      fireRiskTier?: FireRiskTier;
+      fireSummary?: string;
+      fireIncidentCount36m?: number | null;
       utilityOutageClusters?: number;
       utilitySummary?: string;
       fiberProviders?: string[];
+      indoorSignalTier?: IndoorSignalTier;
       chokepointSummary?: string;
       constructionAdvisory?: string;
       sentimentSummary?: string;
@@ -936,6 +1056,8 @@ Return ONLY a single raw JSON object (no markdown fences, no extra prose) with t
 
     const validFlood: FloodRiskTier[] = ['low', 'medium', 'high', 'unknown'];
     const validFault: FaultProximityTier[] = ['gt_1km', '200m_to_1km', 'lt_200m', 'unknown'];
+    const validFire: FireRiskTier[] = ['low', 'moderate', 'high', 'unknown'];
+    const validSignal: IndoorSignalTier[] = ['strong', 'moderate', 'weak', 'unknown'];
 
     const result = {
       floodRiskTier: validFlood.includes(parsed.floodRiskTier as FloodRiskTier)
@@ -946,6 +1068,14 @@ Return ONLY a single raw JSON object (no markdown fences, no extra prose) with t
         ? (parsed.faultProximityTier as FaultProximityTier)
         : 'unknown',
       faultSummary: parsed.faultSummary || 'Verify exact distance on PHIVOLCS FaultFinder.',
+      fireRiskTier: validFire.includes(parsed.fireRiskTier as FireRiskTier)
+        ? (parsed.fireRiskTier as FireRiskTier)
+        : 'unknown',
+      fireSummary: parsed.fireSummary || 'Verify recent barangay fire alarms on TXTFIRE.net and inspect building fire exits.',
+      fireIncidentCount36m:
+        typeof parsed.fireIncidentCount36m === 'number' && !Number.isNaN(parsed.fireIncidentCount36m)
+          ? Math.max(0, Math.min(30, Math.round(parsed.fireIncidentCount36m)))
+          : null,
       utilityOutageClusters:
         typeof parsed.utilityOutageClusters === 'number' && !Number.isNaN(parsed.utilityOutageClusters)
           ? Math.max(0, Math.min(4, Math.round(parsed.utilityOutageClusters)))
@@ -955,6 +1085,9 @@ Return ONLY a single raw JSON object (no markdown fences, no extra prose) with t
         ? parsed.fiberProviders.filter((v): v is string => typeof v === 'string').slice(0, 5)
         : [],
       fiberChecked: searchGrounded,
+      indoorSignalTier: validSignal.includes(parsed.indoorSignalTier as IndoorSignalTier)
+        ? (parsed.indoorSignalTier as IndoorSignalTier)
+        : 'unknown',
       chokepointSummary: parsed.chokepointSummary || 'Standard Metro Manila side-street access.',
       constructionAdvisory: parsed.constructionAdvisory || 'Verify nearby construction during ocular visit.',
       sentimentSummary: parsed.sentimentSummary || null,

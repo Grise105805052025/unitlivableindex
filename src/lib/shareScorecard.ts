@@ -3,6 +3,7 @@ import { isSafeHttpUrl, PORTAL_LABELS, stripPii, type ListingPortal } from './li
 import {
   getScoreTier,
   type ComputedScorecard,
+  type PillarKey,
   type RentalEvaluation,
   type ScoreTier,
 } from './scoring';
@@ -52,6 +53,33 @@ function formatFaultLabel(tier: string): string {
   }
 }
 
+function formatFireLabel(tier?: string): string {
+  switch (tier) {
+    case 'low':
+      return 'Low fire risk';
+    case 'moderate':
+      return 'Moderate fire risk';
+    case 'high':
+      return 'High fire risk';
+    default:
+      return 'Fire unverified';
+  }
+}
+
+function countWalkAnchors(unit: RentalEvaluation): number {
+  const sig = unit.rawSignals;
+  const ov = unit.overrides || {};
+  return [
+    ov.hasGrocery15Min ?? sig.hasGrocery15Min,
+    ov.hasConvenience15Min ?? sig.hasConvenience15Min,
+    ov.hasPharmacy15Min ?? sig.hasPharmacy15Min,
+    Boolean(ov.hasHospital2km ?? sig.hasHospital2km ?? ov.hasUrgentClinic1km ?? sig.hasUrgentClinic1km),
+    ov.hasWaterStation15Min ?? sig.hasWaterStation15Min ?? sig.hasLaundryWater15Min,
+    ov.hasLaundry15Min ?? sig.hasLaundry15Min ?? sig.hasLaundryWater15Min,
+    Boolean(ov.hasGym1km ?? sig.hasGym1km),
+  ].filter(Boolean).length;
+}
+
 function sanitizeNoteForShare(rawNote: string | undefined | null): string {
   if (!rawNote) return '';
   const cleaned = stripPii(rawNote).cleaned.replace(/\s+/g, ' ').trim();
@@ -89,14 +117,11 @@ export function formatSingleUnitShareText(
 
   const flood = unit.overrides?.floodRiskTier ?? unit.rawSignals.floodRiskTier;
   const fault = unit.overrides?.faultProximityTier ?? unit.rawSignals.faultProximityTier;
+  const fire = unit.overrides?.fireRiskTier ?? unit.rawSignals.fireRiskTier ?? 'unknown';
   const fibers = unit.overrides?.fiberProviders ?? unit.rawSignals.fiberProviders;
-
-  const anchorCount = [
-    unit.overrides?.hasGrocery15Min ?? unit.rawSignals.hasGrocery15Min,
-    unit.overrides?.hasPharmacy15Min ?? unit.rawSignals.hasPharmacy15Min,
-    unit.overrides?.hasConvenience15Min ?? unit.rawSignals.hasConvenience15Min,
-    unit.overrides?.hasLaundryWater15Min ?? unit.rawSignals.hasLaundryWater15Min,
-  ].filter(Boolean).length;
+  const rWalk = unit.overrides?.sakayRoutesWithinWalk ?? unit.rawSignals.sakayRoutesWithinWalk;
+  const rBrgy = unit.overrides?.sakayRoutesInBarangay ?? unit.rawSignals.sakayRoutesInBarangay;
+  const anchorCount = countWalkAnchors(unit);
 
   const pillarList = [
     scorecard.pillars.S1,
@@ -104,23 +129,28 @@ export function formatSingleUnitShareText(
     scorecard.pillars.S3,
     scorecard.pillars.S4,
     scorecard.pillars.S5,
+    scorecard.pillars.S6,
   ];
 
   const lines: string[] = [
     `UN?T SCORE: ${scorecard.livableIndex}/100 (${scorecard.tier})`,
     `${unit.buildingName} — ${unit.barangay}`,
-    `Persona: ${options.personaLabel} | Confidence: ${scorecard.confidence} (${scorecard.availablePillarCount}/5 pillars)`,
+    `Persona: ${options.personaLabel} | Confidence: ${scorecard.confidence} (${scorecard.availablePillarCount}/6 pillars)`,
     '',
     `Rent: PHP ${unit.monthlyRentPhp.toLocaleString()}/mo | ${unit.floorAreaSqm} sqm | PHP ${scorecard.pricePerSqm.toLocaleString()}/sqm (${scorecard.priceRatio.toFixed(2)}x area median)`,
     `Commute (${cbd.shortName}): ${
       scorecard.trafficTaxMultiplier !== null
         ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush Traffic Tax`
         : 'Not measured'
+    }${
+      typeof rWalk === 'number' && typeof rBrgy === 'number' && rBrgy > 0
+        ? ` · ${rWalk}/${rBrgy} Sakay.ph routes`
+        : ''
     }`,
-    `Hazards: ${formatFloodLabel(flood)} · ${formatFaultLabel(fault)} · ${fibers.length} Fiber ISP${fibers.length === 1 ? '' : 's'}`,
-    `15-Min Walk: ${anchorCount}/4 daily essentials (grocery, pharmacy, 24/7 store, laundry)`,
+    `Hazards: ${formatFloodLabel(flood)} · ${formatFaultLabel(fault)} · ${formatFireLabel(fire)}`,
+    `Walk & Fiber: ${anchorCount}/7 daily/health anchors · ${fibers.length} Fiber ISP${fibers.length === 1 ? '' : 's'}`,
     '',
-    '5-Pillar Breakdown:',
+    '6-Pillar Breakdown:',
     ...pillarList.map((p) => {
       const scoreText = p.score !== null ? `${p.score}/100` : 'No data';
       const overrideTag = p.status === 'overridden' ? ' [Field-verified]' : '';
@@ -169,6 +199,7 @@ export function formatComparisonShareText(
     const isTop = scorecard.livableIndex === topScore;
     const flood = unit.overrides?.floodRiskTier ?? unit.rawSignals.floodRiskTier;
     const fault = unit.overrides?.faultProximityTier ?? unit.rawSignals.faultProximityTier;
+    const fire = unit.overrides?.fireRiskTier ?? unit.rawSignals.fireRiskTier ?? 'unknown';
     const overriddenCount = Object.values(scorecard.pillars).filter(
       (p) => p.status === 'overridden'
     ).length;
@@ -180,14 +211,14 @@ export function formatComparisonShareText(
       `   Rent: PHP ${unit.monthlyRentPhp.toLocaleString()}/mo (${unit.floorAreaSqm} sqm · PHP ${scorecard.pricePerSqm.toLocaleString()}/sqm)`
     );
     lines.push(
-      `   Pillars: S1 ${scorecard.pillars.S1.score ?? '—'} · S2 ${scorecard.pillars.S2.score ?? '—'} · S3 ${scorecard.pillars.S3.score ?? '—'} · S4 ${scorecard.pillars.S4.score ?? '—'} · S5 ${scorecard.pillars.S5.score ?? '—'}${overriddenCount > 0 ? ' [Field-verified]' : ''}`
+      `   Pillars: S1 ${scorecard.pillars.S1.score ?? '—'} · S2 ${scorecard.pillars.S2.score ?? '—'} · S3 ${scorecard.pillars.S3.score ?? '—'} · S4 ${scorecard.pillars.S4.score ?? '—'} · S5 ${scorecard.pillars.S5.score ?? '—'} · S6 ${scorecard.pillars.S6.score ?? '—'}${overriddenCount > 0 ? ' [Field-verified]' : ''}`
     );
     lines.push(
       `   Signals: ${
         scorecard.trafficTaxMultiplier !== null
           ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush to ${cbd.shortName}`
           : 'Commute N/A'
-      } · ${formatFloodLabel(flood)} · ${formatFaultLabel(fault)}`
+      } · ${formatFloodLabel(flood)} · ${formatFaultLabel(fault)} · ${formatFireLabel(fire)}`
     );
 
     if (options.includeNotes) {
@@ -329,7 +360,7 @@ export async function renderSingleUnitPng(
   const hasNote = cleanNote.length > 0;
 
   const logicalW = 1080;
-  const logicalH = hasNote ? 820 : 736;
+  const logicalH = hasNote ? 876 : 792;
   const scale = 2;
 
   const canvas = document.createElement('canvas');
@@ -376,7 +407,7 @@ export async function renderSingleUnitPng(
   ctx.font = `600 16px ${SANS_FONT}`;
   ctx.textAlign = 'right';
   ctx.fillText(
-    `${options.personaLabel} · ${scorecard.confidence} Confidence (${scorecard.availablePillarCount}/5)`,
+    `${options.personaLabel} · ${scorecard.confidence} Confidence (${scorecard.availablePillarCount}/6)`,
     innerRight,
     y
   );
@@ -451,16 +482,17 @@ export async function renderSingleUnitPng(
   ctx.lineTo(innerRight, y);
   ctx.stroke();
 
-  // 5-Pillar Horizontal Bar Breakdown
+  // 6-Pillar Horizontal Bar Breakdown
   const pillars = [
     scorecard.pillars.S1,
     scorecard.pillars.S2,
     scorecard.pillars.S3,
     scorecard.pillars.S4,
     scorecard.pillars.S5,
+    scorecard.pillars.S6,
   ];
 
-  y += 38;
+  y += 36;
   const labelW = 290;
   const barX = innerX + labelW;
   const barW = 420;
@@ -481,7 +513,7 @@ export async function renderSingleUnitPng(
       p.status === 'overridden'
         ? `wt ${Math.round(p.effectiveWeight * 100)}% · Field-verified`
         : `wt ${Math.round(p.effectiveWeight * 100)}%`;
-    ctx.fillText(metaLabel, innerX, y + 20);
+    ctx.fillText(metaLabel, innerX, y + 19);
 
     // Bar track
     drawRoundedRect(ctx, barX, y - 9, barW, barH, 6);
@@ -506,7 +538,7 @@ export async function renderSingleUnitPng(
     ctx.font = `600 13px ${SANS_FONT}`;
     ctx.fillText(pTier, innerRight, y + 3);
 
-    y += 58;
+    y += 55;
   }
 
   // Divider before Key Signals Strip
@@ -522,13 +554,9 @@ export async function renderSingleUnitPng(
   y += 28;
   const flood = unit.overrides?.floodRiskTier ?? unit.rawSignals.floodRiskTier;
   const fault = unit.overrides?.faultProximityTier ?? unit.rawSignals.faultProximityTier;
+  const fire = unit.overrides?.fireRiskTier ?? unit.rawSignals.fireRiskTier ?? 'unknown';
   const fibers = unit.overrides?.fiberProviders ?? unit.rawSignals.fiberProviders;
-  const anchorCount = [
-    unit.overrides?.hasGrocery15Min ?? unit.rawSignals.hasGrocery15Min,
-    unit.overrides?.hasPharmacy15Min ?? unit.rawSignals.hasPharmacy15Min,
-    unit.overrides?.hasConvenience15Min ?? unit.rawSignals.hasConvenience15Min,
-    unit.overrides?.hasLaundryWater15Min ?? unit.rawSignals.hasLaundryWater15Min,
-  ].filter(Boolean).length;
+  const anchorCount = countWalkAnchors(unit);
 
   const stats = [
     {
@@ -538,9 +566,9 @@ export async function renderSingleUnitPng(
           ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush`
           : 'Not measured',
     },
-    { label: 'Flood & Fault', val: `${formatFloodLabel(flood)}` },
+    { label: 'Flood & Fire', val: `${formatFloodLabel(flood)} · ${formatFireLabel(fire).replace(' risk', '')}` },
     { label: 'West Valley Fault', val: formatFaultLabel(fault) },
-    { label: 'Walk & Fiber', val: `${anchorCount}/4 walk · ${fibers.length} ISP` },
+    { label: 'Walk & Fiber', val: `${anchorCount}/7 walk · ${fibers.length} ISP` },
   ];
 
   const colW = innerW / 4;
@@ -614,7 +642,7 @@ export async function renderComparisonPng(
     options.includeNotes && ranked.some((e) => sanitizeNoteForShare(e.unit.notes).length > 0);
 
   const logicalW = 1200;
-  const logicalH = hasAnyNote ? 800 : 720;
+  const logicalH = hasAnyNote ? 856 : 776;
   const scale = 2;
 
   const canvas = document.createElement('canvas');
@@ -719,7 +747,7 @@ export async function renderComparisonPng(
   });
 
   // Table Rows
-  const pillarKeys: Array<'S1' | 'S2' | 'S3' | 'S4' | 'S5'> = ['S1', 'S2', 'S3', 'S4', 'S5'];
+  const pillarKeys: PillarKey[] = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
   interface TableRowSpec {
     label: string;
     cells: Array<{ text: string; sub?: string; highlight?: boolean; mono?: boolean }>;
@@ -764,12 +792,13 @@ export async function renderComparisonPng(
       }),
     },
     {
-      label: 'Flood & Fault',
+      label: 'Flood, Fault & Fire',
       cells: ranked.map((e) => {
         const flood = e.unit.overrides?.floodRiskTier ?? e.unit.rawSignals.floodRiskTier;
         const fault = e.unit.overrides?.faultProximityTier ?? e.unit.rawSignals.faultProximityTier;
+        const fire = e.unit.overrides?.fireRiskTier ?? e.unit.rawSignals.fireRiskTier ?? 'unknown';
         return {
-          text: formatFloodLabel(flood),
+          text: `${formatFloodLabel(flood)} · ${formatFireLabel(fire).replace(' risk', '')}`,
           sub: formatFaultLabel(fault),
         };
       }),

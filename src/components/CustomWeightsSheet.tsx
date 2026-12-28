@@ -10,10 +10,11 @@ interface CustomWeightsSheetProps {
 
 const SLIDER_META: Array<{ key: keyof PillarWeights; label: string; sub: string }> = [
   { key: 'w1', label: 'S1 · Value for Money', sub: 'Unit PHP/sqm vs barangay median' },
-  { key: 'w2', label: 'S2 · Accessibility & Traffic', sub: 'Transit hubs, rush-hour Traffic Tax & Fiber' },
-  { key: 'w3', label: 'S3 · Hazards & Safety', sub: 'Flood, active fault, outages & 24/7 street life' },
-  { key: 'w4', label: 'S4 · Amenities & Walkability', sub: '15-min essentials, grocery tier & parks' },
+  { key: 'w2', label: 'S2 · Accessibility & Traffic', sub: 'Transit hub, Sakay.ph routes & rush-hour Traffic Tax' },
+  { key: 'w3', label: 'S3 · Hazards & Safety', sub: 'Flood, active fault, fire risk, outages & 24/7 life' },
+  { key: 'w4', label: 'S4 · Amenities & Walkability', sub: '7 daily anchors, grocery tier, hospital & gym' },
   { key: 'w5', label: 'S5 · Building Sentiment', sub: 'Recency reviews, elevator/pest/Airbnb flags' },
+  { key: 'w6', label: 'S6 · Digital Connectivity', sub: 'Fiber ISP redundancy & indoor mobile signal' },
 ];
 
 export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
@@ -21,12 +22,14 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
   onApply,
   onClose,
 }) => {
+  const initNorm = normalizeWeights(initialWeights);
   const [raw, setRaw] = useState<Record<keyof PillarWeights, number>>({
-    w1: Math.round(initialWeights.w1 * 100),
-    w2: Math.round(initialWeights.w2 * 100),
-    w3: Math.round(initialWeights.w3 * 100),
-    w4: Math.round(initialWeights.w4 * 100),
-    w5: Math.round(initialWeights.w5 * 100),
+    w1: Math.round(initNorm.w1 * 100),
+    w2: Math.round(initNorm.w2 * 100),
+    w3: Math.round(initNorm.w3 * 100),
+    w4: Math.round(initNorm.w4 * 100),
+    w5: Math.round(initNorm.w5 * 100),
+    w6: Math.round(initNorm.w6 * 100),
   });
 
   const normalized = normalizeWeights({
@@ -35,6 +38,7 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
     w3: raw.w3,
     w4: raw.w4,
     w5: raw.w5,
+    w6: raw.w6,
   });
 
   const applyPreset = (w: PillarWeights) => {
@@ -44,6 +48,7 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
       w3: Math.round(w.w3 * 100),
       w4: Math.round(w.w4 * 100),
       w5: Math.round(w.w5 * 100),
+      w6: Math.round(w.w6 * 100),
     });
   };
 
@@ -99,6 +104,7 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
               { key: 'w3', pct: normalized.w3 * 100, fill: 'fill-amber-500' },
               { key: 'w4', pct: normalized.w4 * 100, fill: 'fill-emerald-500' },
               { key: 'w5', pct: normalized.w5 * 100, fill: 'fill-indigo-500' },
+              { key: 'w6', pct: normalized.w6 * 100, fill: 'fill-cyan-500' },
             ];
             let acc = 0;
             return (

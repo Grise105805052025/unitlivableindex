@@ -6,6 +6,7 @@ interface ScoreGaugeProps {
   tier: ScoreTier;
   confidence: ConfidenceLevel;
   availablePillars: number;
+  totalPillars?: number;
   compact?: boolean;
 }
 
@@ -64,6 +65,7 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
   tier,
   confidence,
   availablePillars,
+  totalPillars = 6,
   compact = false,
 }) => {
   const viewSize = 120;
@@ -128,17 +130,17 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
           <div className="space-y-1">
             <div className="flex items-center gap-1.5">
               <div className="flex items-center gap-1" aria-hidden="true">
-                {[0, 1, 2, 3, 4].map((idx) => (
+                {Array.from({ length: totalPillars }, (_, idx) => (
                   <span
                     key={idx}
-                    className={`h-1.5 w-3 rounded-full ${
+                    className={`h-1.5 w-2.5 rounded-full ${
                       idx < availablePillars ? 'bg-[#0F766E]' : 'bg-slate-200'
                     }`}
                   />
                 ))}
               </div>
               <span className="text-[11px] font-mono tabular-nums font-semibold text-slate-700">
-                {availablePillars}/5
+                {availablePillars}/{totalPillars}
               </span>
             </div>
             <div className="text-xs text-slate-600">

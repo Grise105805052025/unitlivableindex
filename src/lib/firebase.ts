@@ -23,7 +23,14 @@ import {
   where,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
-import type { CbdId, PersonaId, PillarWeights, RentalEvaluation } from './scoring';
+import {
+  normalizeWeights,
+  PERSONA_PRESETS,
+  type CbdId,
+  type PersonaId,
+  type PillarWeights,
+  type RentalEvaluation,
+} from './scoring';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -133,13 +140,9 @@ export async function loadUserPreferences(uid: string): Promise<UserPreferencesP
     return {
       activePersona: (data.activePersona as PersonaId) || 'balanced',
       defaultCbdId: (data.defaultCbdId as CbdId) || 'ayala',
-      customWeights: (data.customWeights as PillarWeights) || {
-        w1: 0.25,
-        w2: 0.25,
-        w3: 0.2,
-        w4: 0.15,
-        w5: 0.15,
-      },
+      customWeights: data.customWeights
+        ? normalizeWeights(data.customWeights as Partial<PillarWeights>)
+        : PERSONA_PRESETS.balanced.weights,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -155,12 +158,14 @@ export async function saveUserPreferences(
   const ref = doc(db, 'userPreferences', docId);
   try {
     const existing = await getDoc(ref);
+    const normalized = normalizeWeights(prefs.customWeights);
     const weights: PillarWeights = {
-      w1: Math.min(1, Math.max(0, Number(prefs.customWeights.w1) || 0)),
-      w2: Math.min(1, Math.max(0, Number(prefs.customWeights.w2) || 0)),
-      w3: Math.min(1, Math.max(0, Number(prefs.customWeights.w3) || 0)),
-      w4: Math.min(1, Math.max(0, Number(prefs.customWeights.w4) || 0)),
-      w5: Math.min(1, Math.max(0, Number(prefs.customWeights.w5) || 0)),
+      w1: Math.min(1, Math.max(0, Number(normalized.w1) || 0)),
+      w2: Math.min(1, Math.max(0, Number(normalized.w2) || 0)),
+      w3: Math.min(1, Math.max(0, Number(normalized.w3) || 0)),
+      w4: Math.min(1, Math.max(0, Number(normalized.w4) || 0)),
+      w5: Math.min(1, Math.max(0, Number(normalized.w5) || 0)),
+      w6: Math.min(1, Math.max(0, Number(normalized.w6) || 0)),
     };
     if (!existing.exists()) {
       await setDoc(ref, {
@@ -229,7 +234,7 @@ export async function saveEvaluationToCloud(
 
   const sanitizedRawSignals = stripUndefined({
     ...evaluation.rawSignals,
-    nearbyPlaces: (evaluation.rawSignals.nearbyPlaces || []).slice(0, 20),
+    nearbyPlaces: (evaluation.rawSignals.nearbyPlaces || []).slice(0, 24),
     sampleReviews: (evaluation.rawSignals.sampleReviews || []).slice(0, 6),
     hazardCitations: (evaluation.rawSignals.hazardCitations || []).slice(0, 8),
   });

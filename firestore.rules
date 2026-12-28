@@ -38,12 +38,13 @@ service cloud.firestore {
     function isValidWeightsMap(w) {
       return w is map
         && w.keys().hasAll(['w1', 'w2', 'w3', 'w4', 'w5'])
-        && w.keys().hasOnly(['w1', 'w2', 'w3', 'w4', 'w5'])
+        && w.keys().hasOnly(['w1', 'w2', 'w3', 'w4', 'w5', 'w6'])
         && w.w1 is number && w.w1 >= 0 && w.w1 <= 1
         && w.w2 is number && w.w2 >= 0 && w.w2 <= 1
         && w.w3 is number && w.w3 >= 0 && w.w3 <= 1
         && w.w4 is number && w.w4 >= 0 && w.w4 <= 1
-        && w.w5 is number && w.w5 >= 0 && w.w5 <= 1;
+        && w.w5 is number && w.w5 >= 0 && w.w5 <= 1
+        && (!('w6' in w) || (w.w6 is number && w.w6 >= 0 && w.w6 <= 1));
     }
 
     function isValidUserPreference(data) {
@@ -84,8 +85,8 @@ service cloud.firestore {
         && data.areaMedianPricePerSqm is number && data.areaMedianPricePerSqm > 0 && data.areaMedianPricePerSqm <= 100000
         && isValidCbd(data.targetCbdId)
         && data.notes is string && data.notes.size() <= 2000
-        && data.rawSignals is map && data.rawSignals.size() <= 32
-        && data.overrides is map && data.overrides.size() <= 32
+        && data.rawSignals is map && data.rawSignals.size() <= 56
+        && data.overrides is map && data.overrides.size() <= 48
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }

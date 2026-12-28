@@ -9,12 +9,17 @@ export type CbdId =
   | 'alabang'
   | 'bay_area';
 
+export type PillarKey = 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6';
+
+export const PILLAR_KEYS: PillarKey[] = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
+
 export interface PillarWeights {
   w1: number; // Value for Money
-  w2: number; // Accessibility, Traffic & Connectivity
+  w2: number; // Accessibility & Mobility
   w3: number; // Hazards, Resilience & Safety
   w4: number; // Amenities, Walkability & Daily Errands
   w5: number; // Building Sentiment (Google Reviews)
+  w6: number; // Digital Connectivity (Minor Index: Fiber & Indoor Signal)
 }
 
 export const PERSONA_PRESETS: Record<
@@ -25,29 +30,29 @@ export const PERSONA_PRESETS: Record<
     id: 'balanced',
     label: 'Balanced Default',
     shortLabel: 'Balanced',
-    description: 'Even trade-off across rent value, commute, hazards, daily errands, and building health.',
-    weights: { w1: 0.25, w2: 0.25, w3: 0.20, w4: 0.15, w5: 0.15 },
+    description: 'Even trade-off across rent value, mobility, hazards, daily errands, reviews, and fiber.',
+    weights: { w1: 0.25, w2: 0.22, w3: 0.20, w4: 0.15, w5: 0.13, w6: 0.05 },
   },
   wfh: {
     id: 'wfh',
     label: 'WFH / Remote',
     shortLabel: 'WFH',
-    description: 'Prioritizes quiet building sentiment, fiber redundancy, and 15-min walkability.',
-    weights: { w1: 0.20, w2: 0.15, w3: 0.15, w4: 0.25, w5: 0.25 },
+    description: 'Elevates fiber & signal reliability, quiet building health, and 15-min walkability.',
+    weights: { w1: 0.20, w2: 0.10, w3: 0.15, w4: 0.20, w5: 0.20, w6: 0.15 },
   },
   commuter: {
     id: 'commuter',
     label: 'Daily Commuter',
     shortLabel: 'Commuter',
-    description: 'Heavily weights transit proximity, redundancy, and peak rush-hour Traffic Tax.',
-    weights: { w1: 0.20, w2: 0.40, w3: 0.15, w4: 0.15, w5: 0.10 },
+    description: 'Heavily weights rail proximity, transit route coverage, and peak rush-hour Traffic Tax.',
+    weights: { w1: 0.20, w2: 0.38, w3: 0.15, w4: 0.14, w5: 0.08, w6: 0.05 },
   },
   budget: {
     id: 'budget',
     label: 'Budget / Value',
     shortLabel: 'Budget',
     description: 'Maximizes PHP/sqm rent value and budget-friendly daily grocery access.',
-    weights: { w1: 0.40, w2: 0.15, w3: 0.15, w4: 0.20, w5: 0.10 },
+    weights: { w1: 0.40, w2: 0.14, w3: 0.15, w4: 0.18, w5: 0.08, w6: 0.05 },
   },
 };
 
@@ -58,12 +63,26 @@ export interface Citation {
 
 export type FloodRiskTier = 'low' | 'medium' | 'high' | 'unknown';
 export type FaultProximityTier = 'gt_1km' | '200m_to_1km' | 'lt_200m' | 'unknown';
+export type FireRiskTier = 'low' | 'moderate' | 'high' | 'unknown';
+export type IndoorSignalTier = 'strong' | 'moderate' | 'weak' | 'unknown';
 export type AffordabilityTier = 1 | 2 | 3 | null;
 
 export interface NearbyPlaceItem {
   id: string;
   name: string;
-  category: 'grocery' | 'pharmacy' | 'convenience' | 'laundry' | 'transit' | 'park' | 'delivery' | 'open247' | 'noise';
+  category:
+    | 'grocery'
+    | 'pharmacy'
+    | 'convenience'
+    | 'water'
+    | 'laundry'
+    | 'hospital'
+    | 'gym'
+    | 'transit'
+    | 'park'
+    | 'delivery'
+    | 'open247'
+    | 'noise';
   lat: number;
   lng: number;
   distanceMeters: number;
@@ -85,22 +104,32 @@ export interface ReviewSignal {
 }
 
 export interface RawEvaluationSignals {
-  // S2: Connectivity & Mobility
+  // S2: Accessibility & Mobility
   nearestTransitName: string | null;
   nearestTransitDistanceKm: number | null;
   transitLinesWithin1km: number;
   transitLineNames: string[];
+  sakayRoutesWithinWalk?: number | null;
+  sakayRoutesInBarangay?: number | null;
+  sakayModesWithinWalk?: number | null;
+  sakayRouteNames?: string[];
   peakCommuteMinutes: number | null;
   offPeakCommuteMinutes: number | null;
   chokepointSummary: string | null;
+
+  // S6: Digital Connectivity (Minor Index)
   fiberProviders: string[];
   fiberChecked: boolean;
+  indoorSignalTier?: IndoorSignalTier;
 
   // S3: Hazards, Resilience & Safety
   floodRiskTier: FloodRiskTier;
   floodSummary: string | null;
   faultProximityTier: FaultProximityTier;
   faultSummary: string | null;
+  fireRiskTier?: FireRiskTier;
+  fireSummary?: string | null;
+  fireIncidentCount36m?: number | null;
   utilityOutageClusters: number | null;
   utilitySummary: string | null;
   open247Within500m: number;
@@ -111,7 +140,12 @@ export interface RawEvaluationSignals {
   hasGrocery15Min: boolean;
   hasPharmacy15Min: boolean;
   hasConvenience15Min: boolean;
-  hasLaundryWater15Min: boolean;
+  hasLaundryWater15Min: boolean; // Legacy combined flag kept for backward compatibility
+  hasWaterStation15Min?: boolean;
+  hasLaundry15Min?: boolean;
+  hasHospital2km?: boolean;
+  hasUrgentClinic1km?: boolean;
+  hasGym1km?: boolean;
   groceryAffordabilityTier: AffordabilityTier;
   deliveryHubsWithin2km: number;
   hasParkWithin1km: boolean;
@@ -135,25 +169,41 @@ export interface RawEvaluationSignals {
 
 export interface FieldOverrides {
   // Mark entire pillar as unavailable (triggers dynamic weight re-normalization)
-  excludePillars?: Partial<Record<'S1' | 'S2' | 'S3' | 'S4' | 'S5', boolean>>;
-  // Granular field-visit overrides
+  excludePillars?: Partial<Record<PillarKey, boolean>>;
+  // S2 overrides
   nearestTransitDistanceKm?: number | null;
   transitLinesWithin1km?: number | null;
+  sakayRoutesWithinWalk?: number | null;
+  sakayRoutesInBarangay?: number | null;
+  sakayModesWithinWalk?: number | null;
   peakCommuteMinutes?: number | null;
   offPeakCommuteMinutes?: number | null;
+  // S6 overrides
   fiberProviders?: string[] | null;
+  indoorSignalTier?: IndoorSignalTier | null;
+  // S3 overrides
   floodRiskTier?: FloodRiskTier | null;
   faultProximityTier?: FaultProximityTier | null;
+  fireRiskTier?: FireRiskTier | null;
+  fireSprinklerVerified?: boolean | null;
+  narrowAlleyFireAccess?: boolean | null;
   utilityOutageClusters?: number | null;
   open247Within500m?: number | null;
+  // S4 overrides
   hasGrocery15Min?: boolean | null;
   hasPharmacy15Min?: boolean | null;
   hasConvenience15Min?: boolean | null;
   hasLaundryWater15Min?: boolean | null;
+  hasWaterStation15Min?: boolean | null;
+  hasLaundry15Min?: boolean | null;
+  hasHospital2km?: boolean | null;
+  hasUrgentClinic1km?: boolean | null;
+  hasGym1km?: boolean | null;
   groceryAffordabilityTier?: AffordabilityTier;
   deliveryHubsWithin2km?: number | null;
   hasParkWithin1km?: boolean | null;
   distanceToHighwayOrMrtMeters?: number | null;
+  // S5 overrides
   recencyWeightedRating?: number | null;
   reviewCount?: number | null;
   redFlagReviewPct?: number | null;
@@ -187,7 +237,7 @@ export type ScoreTier = 'Strong' | 'Fair' | 'Caution' | 'High Risk' | 'No Data';
 export type ConfidenceLevel = 'High' | 'Medium' | 'Low';
 
 export interface PillarScoreResult {
-  key: 'S1' | 'S2' | 'S3' | 'S4' | 'S5';
+  key: PillarKey;
   title: string;
   shortTitle: string;
   score: number | null;
@@ -204,6 +254,7 @@ export interface ComputedScorecard {
   tier: ScoreTier;
   confidence: ConfidenceLevel;
   availablePillarCount: number;
+  totalPillarCount: number;
   totalBaseWeightCovered: number;
   pricePerSqm: number;
   priceRatio: number;
@@ -214,6 +265,7 @@ export interface ComputedScorecard {
     S3: PillarScoreResult;
     S4: PillarScoreResult;
     S5: PillarScoreResult;
+    S6: PillarScoreResult;
   };
 }
 
@@ -229,21 +281,63 @@ export function getScoreTier(score: number | null): ScoreTier {
   return 'High Risk';
 }
 
-export function normalizeWeights(weights: PillarWeights): PillarWeights {
-  const sum = weights.w1 + weights.w2 + weights.w3 + weights.w4 + weights.w5;
+export function normalizeWeights(weights: Partial<PillarWeights>): PillarWeights {
+  const w1 = Math.max(0, Number(weights.w1) || 0);
+  const w2 = Math.max(0, Number(weights.w2) || 0);
+  const w3 = Math.max(0, Number(weights.w3) || 0);
+  const w4 = Math.max(0, Number(weights.w4) || 0);
+  const w5 = Math.max(0, Number(weights.w5) || 0);
+  // Migrate legacy 5-weight payloads gracefully by giving w6 a 0.05 share if omitted
+  const hasExplicitW6 = weights.w6 !== undefined && weights.w6 !== null;
+  const sum5 = w1 + w2 + w3 + w4 + w5;
+  const w6 = hasExplicitW6
+    ? Math.max(0, Number(weights.w6) || 0)
+    : sum5 > 0
+      ? Number((sum5 * 0.05).toFixed(4))
+      : 0;
+  const sum = w1 + w2 + w3 + w4 + w5 + w6;
   if (sum <= 0) return PERSONA_PRESETS.balanced.weights;
   return {
-    w1: Number((weights.w1 / sum).toFixed(4)),
-    w2: Number((weights.w2 / sum).toFixed(4)),
-    w3: Number((weights.w3 / sum).toFixed(4)),
-    w4: Number((weights.w4 / sum).toFixed(4)),
-    w5: Number((weights.w5 / sum).toFixed(4)),
+    w1: Number((w1 / sum).toFixed(4)),
+    w2: Number((w2 / sum).toFixed(4)),
+    w3: Number((w3 / sum).toFixed(4)),
+    w4: Number((w4 / sum).toFixed(4)),
+    w5: Number((w5 / sum).toFixed(4)),
+    w6: Number((w6 / sum).toFixed(4)),
+  };
+}
+
+export function computeSakayRouteCoverageScore(
+  routesWithinWalk: number,
+  routesInBarangay: number,
+  modesWithinWalk = 1
+): {
+  score: number;
+  captureRatio: number;
+  captureScore: number;
+  volumeScore: number;
+  modeBonus: number;
+} {
+  const safeWalk = Math.max(0, routesWithinWalk);
+  const safeBrgy = Math.max(1, Math.max(safeWalk, routesInBarangay));
+  const captureRatio = Math.min(1, safeWalk / safeBrgy);
+  const captureScore = 100 * captureRatio;
+  // Logarithmic diminishing-returns curve anchored at 15 distinct routes
+  const volumeScore = clamp(100 * (Math.log(1 + safeWalk) / Math.log(1 + 15)), 0, 100);
+  const modeBonus = safeWalk > 0 && modesWithinWalk >= 2 ? 5 : 0;
+  const score = clamp(0.4 * captureScore + 0.6 * volumeScore + modeBonus, 0, 100);
+  return {
+    score,
+    captureRatio,
+    captureScore,
+    volumeScore,
+    modeBonus,
   };
 }
 
 export function computeLivableScorecard(
   evaluation: RentalEvaluation,
-  rawWeights: PillarWeights
+  rawWeights: Partial<PillarWeights>
 ): ComputedScorecard {
   const weights = normalizeWeights(rawWeights);
   const sig = evaluation.rawSignals;
@@ -274,7 +368,7 @@ export function computeLivableScorecard(
     s1Score = clamp(100 - ((priceRatio - 0.7) / 0.6) * 100, 0, 100);
   }
 
-  // --- S2: Accessibility, Traffic & Connectivity ---
+  // --- S2: Accessibility & Mobility (Pure Physical Transit + Sakay.ph Routes + Traffic Tax) ---
   const transitDistKm =
     ov.nearestTransitDistanceKm !== undefined
       ? ov.nearestTransitDistanceKm
@@ -283,28 +377,46 @@ export function computeLivableScorecard(
     ov.transitLinesWithin1km !== undefined && ov.transitLinesWithin1km !== null
       ? ov.transitLinesWithin1km
       : sig.transitLinesWithin1km;
+  const routesWalk =
+    ov.sakayRoutesWithinWalk !== undefined
+      ? ov.sakayRoutesWithinWalk
+      : sig.sakayRoutesWithinWalk ?? null;
+  const routesBrgy =
+    ov.sakayRoutesInBarangay !== undefined
+      ? ov.sakayRoutesInBarangay
+      : sig.sakayRoutesInBarangay ?? null;
+  const modesWalk =
+    ov.sakayModesWithinWalk !== undefined
+      ? ov.sakayModesWithinWalk
+      : sig.sakayModesWithinWalk ?? null;
   const peakMin =
     ov.peakCommuteMinutes !== undefined ? ov.peakCommuteMinutes : sig.peakCommuteMinutes;
   const offPeakMin =
     ov.offPeakCommuteMinutes !== undefined
       ? ov.offPeakCommuteMinutes
       : sig.offPeakCommuteMinutes;
-  const fiberProviders =
-    ov.fiberProviders !== undefined && ov.fiberProviders !== null
-      ? ov.fiberProviders
-      : sig.fiberProviders;
 
   const s2HasOverride =
     ov.nearestTransitDistanceKm !== undefined ||
     ov.transitLinesWithin1km !== undefined ||
+    ov.sakayRoutesWithinWalk !== undefined ||
+    ov.sakayRoutesInBarangay !== undefined ||
+    ov.sakayModesWithinWalk !== undefined ||
     ov.peakCommuteMinutes !== undefined ||
-    ov.offPeakCommuteMinutes !== undefined ||
-    ov.fiberProviders !== undefined;
+    ov.offPeakCommuteMinutes !== undefined;
 
   let tDist: number | null = null;
   if (transitDistKm !== null && transitDistKm >= 0) {
     const baseDist = clamp(100 - transitDistKm * 50, 0, 100);
     tDist = clamp(baseDist + (transitLines >= 2 ? 10 : 0), 0, 100);
+  }
+
+  let tRoutes: number | null = null;
+  let routeCapturePct: number | null = null;
+  if (routesWalk !== null && routesWalk >= 0 && routesBrgy !== null && routesBrgy >= 1) {
+    const cov = computeSakayRouteCoverageScore(routesWalk, routesBrgy, modesWalk ?? 1);
+    tRoutes = cov.score;
+    routeCapturePct = Math.round(cov.captureRatio * 100);
   }
 
   let trafficTaxMultiplier: number | null = null;
@@ -314,12 +426,6 @@ export function computeLivableScorecard(
     tTraffic = clamp(100 - ((trafficTaxMultiplier - 1.0) / 2.0) * 100, 0, 100);
   }
 
-  let tIsp: number | null = null;
-  if (sig.fiberChecked || ov.fiberProviders !== undefined) {
-    const count = fiberProviders.length;
-    tIsp = count >= 3 ? 100 : count === 2 ? 75 : count === 1 ? 40 : 0;
-  }
-
   let s2Score: number | null = null;
   let s2Status: 'verified' | 'overridden' | 'missing' = s2HasOverride ? 'overridden' : 'verified';
   if (excluded.S2) {
@@ -327,9 +433,9 @@ export function computeLivableScorecard(
     s2Status = 'missing';
   } else {
     const subParts: Array<{ w: number; v: number }> = [];
-    if (tDist !== null) subParts.push({ w: 0.4, v: tDist });
+    if (tDist !== null) subParts.push({ w: 0.3, v: tDist });
+    if (tRoutes !== null) subParts.push({ w: 0.3, v: tRoutes });
     if (tTraffic !== null) subParts.push({ w: 0.4, v: tTraffic });
-    if (tIsp !== null) subParts.push({ w: 0.2, v: tIsp });
     if (subParts.length === 0) {
       s2Score = null;
       s2Status = 'missing';
@@ -343,7 +449,7 @@ export function computeLivableScorecard(
     }
   }
 
-  // --- S3: Hazards, Resilience & Safety ---
+  // --- S3: Hazards, Resilience & Safety (Flood + Fault + Fire + Outages + 24/7 Night Activity) ---
   const floodRisk: FloodRiskTier =
     ov.floodRiskTier !== undefined && ov.floodRiskTier !== null
       ? ov.floodRiskTier
@@ -352,6 +458,12 @@ export function computeLivableScorecard(
     ov.faultProximityTier !== undefined && ov.faultProximityTier !== null
       ? ov.faultProximityTier
       : sig.faultProximityTier;
+  const fireRisk: FireRiskTier =
+    ov.fireRiskTier !== undefined && ov.fireRiskTier !== null
+      ? ov.fireRiskTier
+      : sig.fireRiskTier ?? 'unknown';
+  const fireSprinklerVerified = Boolean(ov.fireSprinklerVerified);
+  const narrowAlleyFireAccess = Boolean(ov.narrowAlleyFireAccess);
   const outages =
     ov.utilityOutageClusters !== undefined
       ? ov.utilityOutageClusters
@@ -364,31 +476,65 @@ export function computeLivableScorecard(
   const s3HasOverride =
     ov.floodRiskTier !== undefined ||
     ov.faultProximityTier !== undefined ||
+    ov.fireRiskTier !== undefined ||
+    ov.fireSprinklerVerified !== undefined ||
+    ov.narrowAlleyFireAccess !== undefined ||
     ov.utilityOutageClusters !== undefined ||
     ov.open247Within500m !== undefined;
 
   let s3Score: number | null = null;
   let s3Status: 'verified' | 'overridden' | 'missing' = s3HasOverride ? 'overridden' : 'verified';
-  const floodPenalty = floodRisk === 'high' ? 55 : floodRisk === 'medium' ? 25 : 0;
-  const faultPenalty = faultTier === 'lt_200m' ? 35 : faultTier === '200m_to_1km' ? 15 : 0;
-  const outagePenalty = outages !== null ? Math.min(20, Math.max(0, outages) * 5) : 0;
+  const floodPenalty = floodRisk === 'high' ? 50 : floodRisk === 'medium' ? 25 : 0;
+  const faultPenalty = faultTier === 'lt_200m' ? 30 : faultTier === '200m_to_1km' ? 15 : 0;
+  const firePenalty = fireRisk === 'high' ? 25 : fireRisk === 'moderate' ? 10 : 0;
+  // Sprinklers/clear fire exits mitigate up to 5 pts of barangay fire penalty (never awards bonus above 0 penalty)
+  const fireSprinklerMitigation = fireSprinklerVerified ? Math.min(5, firePenalty) : 0;
+  const narrowAlleyPenalty = narrowAlleyFireAccess ? 10 : 0;
+  const outagePenalty = outages !== null ? Math.min(15, Math.max(0, outages) * 5) : 0;
   const nightBonus = open247Count >= 3 ? 10 : 0;
 
   if (
     excluded.S3 ||
-    (floodRisk === 'unknown' && faultTier === 'unknown' && outages === null)
+    (floodRisk === 'unknown' &&
+      faultTier === 'unknown' &&
+      fireRisk === 'unknown' &&
+      outages === null)
   ) {
     s3Score = null;
     s3Status = 'missing';
   } else {
-    s3Score = clamp(100 - floodPenalty - faultPenalty - outagePenalty + nightBonus, 0, 100);
+    s3Score = clamp(
+      100 -
+        floodPenalty -
+        faultPenalty -
+        firePenalty +
+        fireSprinklerMitigation -
+        narrowAlleyPenalty -
+        outagePenalty +
+        nightBonus,
+      0,
+      100
+    );
   }
 
-  // --- S4: Amenities, Walkability & Daily Errands ---
+  // --- S4: Amenities, Walkability & Daily Errands (100-pt rubric with 7 distinct anchors) ---
   const hasGrocery = ov.hasGrocery15Min ?? sig.hasGrocery15Min;
-  const hasPharmacy = ov.hasPharmacy15Min ?? sig.hasPharmacy15Min;
   const hasConvenience = ov.hasConvenience15Min ?? sig.hasConvenience15Min;
-  const hasLaundry = ov.hasLaundryWater15Min ?? sig.hasLaundryWater15Min;
+  const hasPharmacy = ov.hasPharmacy15Min ?? sig.hasPharmacy15Min;
+  const hasHospital = ov.hasHospital2km ?? sig.hasHospital2km ?? false;
+  const hasUrgentClinic = ov.hasUrgentClinic1km ?? sig.hasUrgentClinic1km ?? false;
+  const hasWater =
+    ov.hasWaterStation15Min ??
+    sig.hasWaterStation15Min ??
+    ov.hasLaundryWater15Min ??
+    sig.hasLaundryWater15Min;
+  const hasLaundry =
+    ov.hasLaundry15Min ??
+    sig.hasLaundry15Min ??
+    ov.hasLaundryWater15Min ??
+    sig.hasLaundryWater15Min;
+  const hasGym = ov.hasGym1km ?? sig.hasGym1km ?? false;
+
   const affordability =
     ov.groceryAffordabilityTier !== undefined
       ? ov.groceryAffordabilityTier
@@ -405,20 +551,35 @@ export function computeLivableScorecard(
     ov.hasPharmacy15Min !== undefined ||
     ov.hasConvenience15Min !== undefined ||
     ov.hasLaundryWater15Min !== undefined ||
+    ov.hasWaterStation15Min !== undefined ||
+    ov.hasLaundry15Min !== undefined ||
+    ov.hasHospital2km !== undefined ||
+    ov.hasUrgentClinic1km !== undefined ||
+    ov.hasGym1km !== undefined ||
     ov.groceryAffordabilityTier !== undefined ||
     ov.deliveryHubsWithin2km !== undefined ||
     ov.hasParkWithin1km !== undefined ||
     ov.distanceToHighwayOrMrtMeters !== undefined;
 
+  const medicalPts = hasHospital ? 10 : hasUrgentClinic ? 6 : 0;
   const anchorPts =
-    (hasGrocery ? 15 : 0) +
-    (hasPharmacy ? 15 : 0) +
-    (hasConvenience ? 15 : 0) +
-    (hasLaundry ? 15 : 0);
+    (hasGrocery ? 18 : 0) +
+    (hasConvenience ? 14 : 0) +
+    (hasPharmacy ? 10 : 0) +
+    medicalPts +
+    (hasWater ? 6 : 0) +
+    (hasLaundry ? 5 : 0) +
+    (hasGym ? 5 : 0);
   const affordPts =
-    affordability === 1 ? 20 : affordability === 2 ? 12 : affordability === 3 ? 5 : 12;
+    affordability === 1 ? 14 : affordability === 2 ? 9 : affordability === 3 ? 4 : 9;
   const deliveryPts = deliveryHubs >= 10 ? 10 : deliveryHubs >= 5 ? 5 : 0;
-  const greenNoisePts = hasPark && (noiseDist === null || noiseDist > 200) ? 10 : 0;
+  const isQuietFromHighway = noiseDist !== null && noiseDist > 200;
+  const greenNoisePts =
+    hasPark && (noiseDist === null || noiseDist > 200)
+      ? 8
+      : hasPark || isQuietFromHighway
+        ? 4
+        : 0;
 
   let s4Score: number | null = null;
   let s4Status: 'verified' | 'overridden' | 'missing' = s4HasOverride ? 'overridden' : 'verified';
@@ -465,9 +626,54 @@ export function computeLivableScorecard(
     }
   }
 
+  // --- S6: Digital Connectivity (Minor Pillar — Fiber Redundancy + Indoor Mobile Signal) ---
+  const fiberProviders =
+    ov.fiberProviders !== undefined && ov.fiberProviders !== null
+      ? ov.fiberProviders
+      : sig.fiberProviders;
+  const indoorSignalTier: IndoorSignalTier =
+    ov.indoorSignalTier !== undefined && ov.indoorSignalTier !== null
+      ? ov.indoorSignalTier
+      : sig.indoorSignalTier ?? 'unknown';
+
+  const s6HasOverride = ov.fiberProviders !== undefined || ov.indoorSignalTier !== undefined;
+
+  let tIsp: number | null = null;
+  if (sig.fiberChecked || ov.fiberProviders !== undefined) {
+    const count = fiberProviders.length;
+    tIsp = count >= 3 ? 100 : count === 2 ? 75 : count === 1 ? 40 : 0;
+  }
+
+  let tSignal: number | null = null;
+  if (indoorSignalTier !== 'unknown') {
+    tSignal = indoorSignalTier === 'strong' ? 100 : indoorSignalTier === 'moderate' ? 65 : 20;
+  }
+
+  let s6Score: number | null = null;
+  let s6Status: 'verified' | 'overridden' | 'missing' = s6HasOverride ? 'overridden' : 'verified';
+  if (excluded.S6) {
+    s6Score = null;
+    s6Status = 'missing';
+  } else {
+    const subParts: Array<{ w: number; v: number }> = [];
+    if (tIsp !== null) subParts.push({ w: 0.7, v: tIsp });
+    if (tSignal !== null) subParts.push({ w: 0.3, v: tSignal });
+    if (subParts.length === 0) {
+      s6Score = null;
+      s6Status = 'missing';
+    } else {
+      const subW = subParts.reduce((acc, p) => acc + p.w, 0);
+      s6Score = clamp(
+        subParts.reduce((acc, p) => acc + (p.w / subW) * p.v, 0),
+        0,
+        100
+      );
+    }
+  }
+
   // --- Dynamic Weight Re-Normalization ---
   const entries: Array<{
-    key: 'S1' | 'S2' | 'S3' | 'S4' | 'S5';
+    key: PillarKey;
     title: string;
     shortTitle: string;
     score: number | null;
@@ -495,23 +701,26 @@ export function computeLivableScorecard(
     },
     {
       key: 'S2',
-      title: 'Accessibility, Traffic & Connectivity',
+      title: 'Accessibility & Mobility',
       shortTitle: 'Mobility',
       score: s2Score !== null ? Math.round(s2Score) : null,
       baseWeight: weights.w2,
       status: s2Status,
       formulaNote:
         s2Score !== null
-          ? `Transit ${tDist !== null ? Math.round(tDist) : '—'} (40%) · Traffic Tax ${tTraffic !== null ? Math.round(tTraffic) : '—'} (40%) · Fiber ${tIsp !== null ? Math.round(tIsp) : '—'} (20%)`
+          ? `Hub ${tDist !== null ? Math.round(tDist) : '—'} (30%) · Sakay Routes ${tRoutes !== null ? `${Math.round(tRoutes)} (${routesWalk}/${routesBrgy})` : '—'} (30%) · Traffic Tax ${tTraffic !== null ? Math.round(tTraffic) : '—'} (40%)`
           : 'Transit and commute metrics unavailable — weight redistributed.',
       details: {
         tDist: tDist !== null ? Math.round(tDist) : null,
+        tRoutes: tRoutes !== null ? Math.round(tRoutes) : null,
         tTraffic: tTraffic !== null ? Math.round(tTraffic) : null,
-        tIsp: tIsp !== null ? Math.round(tIsp) : null,
         transitDistKm: transitDistKm !== null ? Number(transitDistKm.toFixed(2)) : null,
         transitLines,
+        routesWalk,
+        routesBrgy,
+        routeCapturePct,
+        modesWalk,
         trafficTaxK: trafficTaxMultiplier !== null ? Number(trafficTaxMultiplier.toFixed(2)) : null,
-        fiberCount: fiberProviders.length,
       },
     },
     {
@@ -523,13 +732,19 @@ export function computeLivableScorecard(
       status: s3Status,
       formulaNote:
         s3Score !== null
-          ? `100 - Flood (${floodPenalty}) - Fault (${faultPenalty}) - Outages (${outagePenalty}) + Night Activity (${nightBonus})`
+          ? `100 - Flood (${floodPenalty}) - Fault (${faultPenalty}) - Fire (${firePenalty}${fireSprinklerMitigation > 0 ? ` +${fireSprinklerMitigation} sprinkler` : ''}${narrowAlleyPenalty > 0 ? ` -${narrowAlleyPenalty} narrow alley` : ''}) - Outages (${outagePenalty}) + Night (${nightBonus})`
           : 'Hazard profile unavailable — weight redistributed.',
       details: {
         floodRisk,
         floodPenalty,
         faultTier,
         faultPenalty,
+        fireRisk,
+        firePenalty,
+        fireSprinklerVerified,
+        fireSprinklerMitigation,
+        narrowAlleyFireAccess,
+        narrowAlleyPenalty,
         outageClusters: outages,
         outagePenalty,
         open247Count,
@@ -545,7 +760,7 @@ export function computeLivableScorecard(
       status: s4Status,
       formulaNote:
         s4Score !== null
-          ? `Anchors ${anchorPts}/60 · Affordability ${affordPts}/20 · Delivery ${deliveryPts}/10 · Park/Noise ${greenNoisePts}/10`
+          ? `Anchors ${anchorPts}/68 · Affordability ${affordPts}/14 · Delivery ${deliveryPts}/10 · Park/Quiet ${greenNoisePts}/8`
           : 'Walkability data excluded — weight redistributed.',
       details: {
         anchorPts,
@@ -554,9 +769,13 @@ export function computeLivableScorecard(
         greenNoisePts,
         deliveryHubs,
         hasGrocery,
-        hasPharmacy,
         hasConvenience,
+        hasPharmacy,
+        hasHospital,
+        hasUrgentClinic,
+        hasWater,
         hasLaundry,
+        hasGym,
       },
     },
     {
@@ -577,6 +796,26 @@ export function computeLivableScorecard(
         kPenalty: Math.round(kPenalty),
         redFlagPct: redFlagPct !== null ? Math.round(redFlagPct) : null,
         bayesianApplied,
+      },
+    },
+    {
+      key: 'S6',
+      title: 'Digital Connectivity',
+      shortTitle: 'Connectivity',
+      score: s6Score !== null ? Math.round(s6Score) : null,
+      baseWeight: weights.w6,
+      status: s6Status,
+      formulaNote:
+        s6Score !== null
+          ? tSignal !== null
+            ? `Fiber ${tIsp !== null ? `${Math.round(tIsp)} (${fiberProviders.length} ISP${fiberProviders.length === 1 ? '' : 's'})` : '—'} (70%) · Indoor Signal ${Math.round(tSignal)} (30%)`
+            : `Fiber ${tIsp !== null ? `${Math.round(tIsp)} (${fiberProviders.length} confirmed ISP${fiberProviders.length === 1 ? '' : 's'})` : '—'} · Indoor signal unchecked`
+          : 'Fiber ISP availability unchecked — weight redistributed.',
+      details: {
+        tIsp: tIsp !== null ? Math.round(tIsp) : null,
+        tSignal: tSignal !== null ? Math.round(tSignal) : null,
+        fiberCount: fiberProviders.length,
+        indoorSignalTier,
       },
     },
   ];
@@ -609,7 +848,7 @@ export function computeLivableScorecard(
 
   const finalScore = available.length > 0 ? Math.round(clamp(composite, 0, 100)) : 0;
   const confidence: ConfidenceLevel =
-    available.length === 5 || (available.length === 4 && totalBaseWeightCovered >= 0.82)
+    available.length === 6 || (available.length >= 5 && totalBaseWeightCovered >= 0.82)
       ? 'High'
       : available.length >= 3
         ? 'Medium'
@@ -620,6 +859,7 @@ export function computeLivableScorecard(
     tier: available.length > 0 ? getScoreTier(finalScore) : 'No Data',
     confidence,
     availablePillarCount: available.length,
+    totalPillarCount: 6,
     totalBaseWeightCovered,
     pricePerSqm: Math.round(pricePerSqm),
     priceRatio: Number(priceRatio.toFixed(2)),

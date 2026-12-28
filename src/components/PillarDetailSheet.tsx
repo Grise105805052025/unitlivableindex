@@ -5,7 +5,10 @@ import type {
   ComputedScorecard,
   FaultProximityTier,
   FieldOverrides,
+  FireRiskTier,
   FloodRiskTier,
+  IndoorSignalTier,
+  PillarKey,
   PillarScoreResult,
   RentalEvaluation,
 } from '../lib/scoring';
@@ -13,7 +16,7 @@ import { getScoreTier } from '../lib/scoring';
 import { getTierColorClasses } from './ScoreGauge';
 
 interface PillarDetailSheetProps {
-  pillarKey: 'S1' | 'S2' | 'S3' | 'S4' | 'S5';
+  pillarKey: PillarKey;
   evaluation: RentalEvaluation;
   scorecard: ComputedScorecard;
   onUpdateOverrides: (next: FieldOverrides) => void;
@@ -59,19 +62,29 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
     if (pillarKey === 'S2') {
       delete next.nearestTransitDistanceKm;
       delete next.transitLinesWithin1km;
+      delete next.sakayRoutesWithinWalk;
+      delete next.sakayRoutesInBarangay;
+      delete next.sakayModesWithinWalk;
       delete next.peakCommuteMinutes;
       delete next.offPeakCommuteMinutes;
-      delete next.fiberProviders;
     } else if (pillarKey === 'S3') {
       delete next.floodRiskTier;
       delete next.faultProximityTier;
+      delete next.fireRiskTier;
+      delete next.fireSprinklerVerified;
+      delete next.narrowAlleyFireAccess;
       delete next.utilityOutageClusters;
       delete next.open247Within500m;
     } else if (pillarKey === 'S4') {
       delete next.hasGrocery15Min;
       delete next.hasPharmacy15Min;
       delete next.hasConvenience15Min;
+      delete next.hasWaterStation15Min;
+      delete next.hasLaundry15Min;
       delete next.hasLaundryWater15Min;
+      delete next.hasHospital2km;
+      delete next.hasUrgentClinic1km;
+      delete next.hasGym1km;
       delete next.groceryAffordabilityTier;
       delete next.deliveryHubsWithin2km;
       delete next.hasParkWithin1km;
@@ -80,6 +93,9 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
       delete next.recencyWeightedRating;
       delete next.reviewCount;
       delete next.redFlagReviewPct;
+    } else if (pillarKey === 'S6') {
+      delete next.fiberProviders;
+      delete next.indoorSignalTier;
     }
     onUpdateOverrides(next);
   };
@@ -227,6 +243,18 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                   {sig.transitLineNames.length > 1 && ` · Also nearby: ${sig.transitLineNames.slice(1).join(', ')}`}
                 </div>
               )}
+
+              {(sig.sakayRouteNames && sig.sakayRouteNames.length > 0) && (
+                <div className="text-xs text-slate-600 bg-sky-50/70 rounded-xl p-3 border border-sky-200/70 space-y-1">
+                  <div className="font-semibold text-slate-800">
+                    Sakay.ph Transit Route Coverage (GTFS)
+                  </div>
+                  <div className="text-slate-600 leading-relaxed">
+                    Sample routes within walk: {sig.sakayRouteNames.slice(0, 5).join(' · ')}
+                  </div>
+                </div>
+              )}
+
               {sig.chokepointSummary && (
                 <div className="text-xs text-slate-600 bg-slate-50 rounded-xl p-3 border border-slate-200/70">
                   <strong className="text-slate-800">Artery & Chokepoint Note:</strong> {sig.chokepointSummary}
@@ -251,15 +279,47 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-xs font-medium text-slate-600">Transit Lines (&le; 1 km)</span>
+                  <span className="text-xs font-medium text-slate-600">Distinct Transit Modes (1–3)</span>
                   <input
                     type="number"
                     min={0}
-                    max={10}
+                    max={3}
                     step={1}
-                    value={ov.transitLinesWithin1km ?? sig.transitLinesWithin1km}
+                    value={ov.sakayModesWithinWalk ?? sig.sakayModesWithinWalk ?? 1}
                     onChange={(e) =>
-                      patchOverride({ transitLinesWithin1km: Math.max(0, Number(e.target.value) || 0) })
+                      patchOverride({ sakayModesWithinWalk: Math.min(3, Math.max(0, Number(e.target.value) || 0)) })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Routes Within Walk (Sakay.ph)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={ov.sakayRoutesWithinWalk ?? sig.sakayRoutesWithinWalk ?? ''}
+                    onChange={(e) =>
+                      patchOverride({
+                        sakayRoutesWithinWalk: e.target.value === '' ? null : Math.max(0, Number(e.target.value)),
+                      })
+                    }
+                    className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
+                  />
+                </label>
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-slate-600">Total Barangay Routes</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={150}
+                    step={1}
+                    value={ov.sakayRoutesInBarangay ?? sig.sakayRoutesInBarangay ?? ''}
+                    onChange={(e) =>
+                      patchOverride({
+                        sakayRoutesInBarangay: e.target.value === '' ? null : Math.max(0, Number(e.target.value)),
+                      })
                     }
                     className="w-full min-h-[44px] rounded-xl border border-slate-300 px-3 text-sm font-mono tabular-nums"
                   />
@@ -296,30 +356,9 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                 </label>
               </div>
 
-              <div className="space-y-2">
-                <div className="text-xs font-semibold text-slate-700">
-                  Confirmed Fiber ISPs (0=0 pts · 1=40 · 2=75 · 3+=100)
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  {FIBER_OPTIONS.map((isp) => {
-                    const checked = activeFibers.includes(isp);
-                    return (
-                      <button
-                        key={isp}
-                        type="button"
-                        onClick={() => toggleFiber(isp)}
-                        className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium text-left transition-colors ${
-                          checked
-                            ? 'bg-[#0F766E] text-white border-[#0F766E]'
-                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                        }`}
-                      >
-                        {isp}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+              <p className="text-xs text-slate-500">
+                Fiber ISP redundancy and mobile signal are now scored separately in Pillar <strong className="text-slate-700">S6 · Digital Connectivity</strong>.
+              </p>
             </div>
           )}
 
@@ -356,7 +395,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                     [
                       { id: 'gt_1km', label: '> 1 km (-0)' },
                       { id: '200m_to_1km', label: '200m–1km (-15)' },
-                      { id: 'lt_200m', label: '< 200m (-35)' },
+                      { id: 'lt_200m', label: '< 200m (-30)' },
                       { id: 'unknown', label: 'Unknown' },
                     ] as Array<{ id: FaultProximityTier; label: string }>
                   ).map((item) => {
@@ -380,9 +419,75 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                 {sig.faultSummary && <p className="text-xs text-slate-600">{sig.faultSummary}</p>}
               </div>
 
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-700">
+                  Fire Risk History (TXTFIRE.net & PH News · 36 mo)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                  {(
+                    [
+                      { id: 'low', label: 'Low (-0)' },
+                      { id: 'moderate', label: 'Moderate (-10)' },
+                      { id: 'high', label: 'High (-25)' },
+                      { id: 'unknown', label: 'Unknown' },
+                    ] as Array<{ id: FireRiskTier; label: string }>
+                  ).map((item) => {
+                    const current = ov.fireRiskTier ?? sig.fireRiskTier ?? 'unknown';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => patchOverride({ fireRiskTier: item.id })}
+                        className={`min-h-[40px] rounded-lg text-xs font-medium px-2 transition-colors ${
+                          current === item.id
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                {sig.fireSummary && <p className="text-xs text-slate-600">{sig.fireSummary}</p>}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patchOverride({ fireSprinklerVerified: !(ov.fireSprinklerVerified ?? false) })
+                    }
+                    className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-medium text-left transition-colors ${
+                      ov.fireSprinklerVerified
+                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="font-semibold">Sprinklers & Clear Fire Exits</div>
+                    <div className="text-[11px] opacity-80">
+                      Ocular check · mitigates up to +5 of fire penalty
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      patchOverride({ narrowAlleyFireAccess: !(ov.narrowAlleyFireAccess ?? false) })
+                    }
+                    className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-medium text-left transition-colors ${
+                      ov.narrowAlleyFireAccess
+                        ? 'bg-red-50 border-red-300 text-red-900'
+                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="font-semibold">Narrow Alley (&lt; 4m truck access)</div>
+                    <div className="text-[11px] opacity-80">Ocular hazard · -10 pts penalty</div>
+                  </button>
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">
-                  <span className="text-xs font-medium text-slate-600">Utility Outage Clusters (-5 ea, max -20)</span>
+                  <span className="text-xs font-medium text-slate-600">Utility Outage Clusters (-5 ea, max -15)</span>
                   <input
                     type="number"
                     min={0}
@@ -448,31 +553,81 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
             <div className="space-y-4">
               <div className="space-y-2">
                 <div className="text-xs font-semibold text-slate-700">
-                  15-Minute Walkable Core Anchors (15 pts each)
+                  Walkable Daily & Health Anchors (up to 68 pts)
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {(
                     [
-                      { key: 'hasGrocery15Min', label: 'Grocery / Supermarket', val: ov.hasGrocery15Min ?? sig.hasGrocery15Min },
-                      { key: 'hasPharmacy15Min', label: 'Pharmacy / Clinic', val: ov.hasPharmacy15Min ?? sig.hasPharmacy15Min },
-                      { key: 'hasConvenience15Min', label: 'Convenience Store', val: ov.hasConvenience15Min ?? sig.hasConvenience15Min },
-                      { key: 'hasLaundryWater15Min', label: 'Laundry / Water Station', val: ov.hasLaundryWater15Min ?? sig.hasLaundryWater15Min },
+                      {
+                        key: 'hasGrocery15Min',
+                        label: 'Grocery / Supermarket',
+                        pts: 18,
+                        val: ov.hasGrocery15Min ?? sig.hasGrocery15Min,
+                      },
+                      {
+                        key: 'hasConvenience15Min',
+                        label: '24/7 Convenience Store',
+                        pts: 14,
+                        val: ov.hasConvenience15Min ?? sig.hasConvenience15Min,
+                      },
+                      {
+                        key: 'hasPharmacy15Min',
+                        label: 'Pharmacy (<= 1 km)',
+                        pts: 10,
+                        val: ov.hasPharmacy15Min ?? sig.hasPharmacy15Min,
+                      },
+                      {
+                        key: 'hasHospital2km',
+                        label: 'Hospital (<= 2 km)',
+                        pts: 10,
+                        val: ov.hasHospital2km ?? sig.hasHospital2km ?? false,
+                      },
+                      {
+                        key: 'hasUrgentClinic1km',
+                        label: 'Urgent Clinic (<= 1 km, fallback)',
+                        pts: 6,
+                        val: ov.hasUrgentClinic1km ?? sig.hasUrgentClinic1km ?? false,
+                      },
+                      {
+                        key: 'hasWaterStation15Min',
+                        label: 'Water Refilling Station',
+                        pts: 6,
+                        val: ov.hasWaterStation15Min ?? sig.hasWaterStation15Min ?? sig.hasLaundryWater15Min,
+                      },
+                      {
+                        key: 'hasLaundry15Min',
+                        label: 'Laundry / Self-Service',
+                        pts: 5,
+                        val: ov.hasLaundry15Min ?? sig.hasLaundry15Min ?? sig.hasLaundryWater15Min,
+                      },
+                      {
+                        key: 'hasGym1km',
+                        label: 'Gym (<= 1 km or Condo Gym)',
+                        pts: 5,
+                        val: ov.hasGym1km ?? sig.hasGym1km ?? false,
+                      },
                     ] as const
                   ).map((anchor) => (
                     <button
                       key={anchor.key}
                       type="button"
                       onClick={() => patchOverride({ [anchor.key]: !anchor.val })}
-                      className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium text-left transition-colors ${
+                      className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium text-left flex items-center justify-between gap-2 transition-colors ${
                         anchor.val
                           ? 'bg-[#0F766E] text-white border-[#0F766E]'
                           : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
                       }`}
                     >
-                      {anchor.label} · {anchor.val ? '+15' : '0'}
+                      <span>{anchor.label}</span>
+                      <span className="font-mono tabular-nums shrink-0">
+                        {anchor.val ? `+${anchor.pts}` : '0'}
+                      </span>
                     </button>
                   ))}
                 </div>
+                <p className="text-[11px] text-slate-500">
+                  Hospital &le;2 km awards +10 pts; if absent, an Urgent Clinic &le;1 km awards +6 pts.
+                </p>
               </div>
 
               <div className="space-y-2">
@@ -480,9 +635,9 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                 <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
                   {(
                     [
-                      { tier: 1 as AffordabilityTier, label: '$ Budget (+20)' },
-                      { tier: 2 as AffordabilityTier, label: '$$ Mid (+12)' },
-                      { tier: 3 as AffordabilityTier, label: '$$$+ Boutique (+5)' },
+                      { tier: 1 as AffordabilityTier, label: '$ Budget (+14)' },
+                      { tier: 2 as AffordabilityTier, label: '$$ Mid (+9)' },
+                      { tier: 3 as AffordabilityTier, label: '$$$+ Boutique (+4)' },
                     ]
                   ).map((item) => {
                     const current = ov.groceryAffordabilityTier ?? sig.groceryAffordabilityTier ?? 2;
@@ -506,7 +661,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">
-                  <span className="text-xs font-medium text-slate-600">Delivery Hubs within 2 km</span>
+                  <span className="text-xs font-medium text-slate-600">Delivery Hubs within 2 km (+10/+5)</span>
                   <input
                     type="number"
                     min={0}
@@ -544,7 +699,8 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                     : 'bg-white border-slate-200 text-slate-600'
                 }`}
               >
-                Park / Jogging Path within 1 km: <strong>{(ov.hasParkWithin1km ?? sig.hasParkWithin1km) ? 'Yes' : 'No'}</strong>
+                Park / Jogging Path within 1 km (+8 with quiet buffer / +4):{' '}
+                <strong>{(ov.hasParkWithin1km ?? sig.hasParkWithin1km) ? 'Yes' : 'No'}</strong>
               </button>
             </div>
           )}
@@ -659,6 +815,70 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                   <span>Read all reviews on Google Maps</span>
                 </a>
               )}
+            </div>
+          )}
+
+          {pillarKey === 'S6' && (
+            <div className="space-y-4">
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-700">
+                  Confirmed Fiber ISPs (0=0 pts · 1=40 · 2=75 · 3+=100)
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {FIBER_OPTIONS.map((isp) => {
+                    const checked = activeFibers.includes(isp);
+                    return (
+                      <button
+                        key={isp}
+                        type="button"
+                        onClick={() => toggleFiber(isp)}
+                        className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium text-left transition-colors ${
+                          checked
+                            ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {isp}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-slate-700">
+                  Indoor Mobile / 5G Signal (Ocular Check · 30% of S6 when set)
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                  {(
+                    [
+                      { id: 'strong', label: 'Strong (100)' },
+                      { id: 'moderate', label: 'Moderate (65)' },
+                      { id: 'weak', label: 'Weak (25)' },
+                      { id: 'unknown', label: 'Unchecked' },
+                    ] as Array<{ id: IndoorSignalTier; label: string }>
+                  ).map((item) => {
+                    const current = ov.indoorSignalTier ?? sig.indoorSignalTier ?? 'unknown';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => patchOverride({ indoorSignalTier: item.id })}
+                        className={`min-h-[40px] rounded-lg text-xs font-medium px-2 transition-colors ${
+                          current === item.id
+                            ? 'bg-white text-slate-900 shadow-xs'
+                            : 'text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {item.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-xs text-slate-500">
+                  When left unchecked, S6 dynamically uses 100% Fiber ISP Redundancy without penalizing the unit.
+                </p>
+              </div>
             </div>
           )}
         </div>

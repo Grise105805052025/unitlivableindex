@@ -10,7 +10,9 @@ import {
 import {
   type ComputedScorecard,
   type FaultProximityTier,
+  type FireRiskTier,
   type FloodRiskTier,
+  type PillarKey,
   type RentalEvaluation,
 } from '../lib/scoring';
 import { getCbdById } from '../lib/benchmarks';
@@ -77,6 +79,20 @@ function getFaultDotClass(tier: FaultProximityTier): string {
   return 'bg-slate-300';
 }
 
+function formatFireLabel(tier?: FireRiskTier): string {
+  if (tier === 'low') return 'Low';
+  if (tier === 'moderate') return 'Moderate';
+  if (tier === 'high') return 'High';
+  return 'Unchecked';
+}
+
+function getFireDotClass(tier?: FireRiskTier): string {
+  if (tier === 'low') return 'bg-emerald-500';
+  if (tier === 'moderate') return 'bg-amber-500';
+  if (tier === 'high') return 'bg-red-500';
+  return 'bg-slate-300';
+}
+
 interface StorySlide {
   id: string;
   kicker: string;
@@ -111,7 +127,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
     const rateWinners = rows.filter((r) => r.scorecard.pricePerSqm === lowestPhpPerSqm);
 
     const buildPillarSlide = (
-      key: 'S1' | 'S2' | 'S3' | 'S4' | 'S5',
+      key: PillarKey,
       kicker: string,
       verbPhrase: string,
       tiePhrase: string,
@@ -266,7 +282,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
                         {idx + 1}. {unit.buildingName}
                       </div>
                       <div className="text-xs text-slate-500 leading-snug mt-0.5">
-                        ₱{unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm · {scorecard.availablePillarCount}/5 pillars
+                        ₱{unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm · {scorecard.availablePillarCount}/6 pillars
                       </div>
                     </button>
                     <div className="text-right shrink-0">
@@ -398,13 +414,16 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
       'Tied on Mobility & Commute',
       ({ unit, scorecard }) => {
         const cbd = getCbdById(unit.targetCbdId);
-        const fibers = unit.overrides?.fiberProviders ?? unit.rawSignals.fiberProviders;
+        const rWalk = unit.overrides?.sakayRoutesWithinWalk ?? unit.rawSignals.sakayRoutesWithinWalk;
+        const rBrgy = unit.overrides?.sakayRoutesInBarangay ?? unit.rawSignals.sakayRoutesInBarangay;
         return (
           <div className="mt-1.5 text-[11px] font-mono tabular-nums text-slate-500">
             {scorecard.trafficTaxMultiplier !== null
               ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush multiplier to ${cbd.shortName}`
-              : 'Traffic Tax not measured'}{' '}
-            · {fibers.length} Fiber ISP{fibers.length === 1 ? '' : 's'}
+              : 'Traffic Tax not measured'}
+            {typeof rWalk === 'number' && typeof rBrgy === 'number' && rBrgy > 0
+              ? ` · ${rWalk}/${rBrgy} Sakay.ph routes`
+              : ''}
           </div>
         );
       }
@@ -418,6 +437,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
       ({ unit }) => {
         const flood = unit.overrides?.floodRiskTier ?? unit.rawSignals.floodRiskTier;
         const fault = unit.overrides?.faultProximityTier ?? unit.rawSignals.faultProximityTier;
+        const fire = unit.overrides?.fireRiskTier ?? unit.rawSignals.fireRiskTier ?? 'unknown';
         return (
           <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
             <span className="inline-flex items-center gap-1.5">
@@ -428,6 +448,10 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
               <span className={`w-2 h-2 rounded-full shrink-0 ${getFaultDotClass(fault)}`} aria-hidden="true" />
               Fault: <strong className="text-slate-800">{formatFaultLabel(fault)}</strong>
             </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className={`w-2 h-2 rounded-full shrink-0 ${getFireDotClass(fire)}`} aria-hidden="true" />
+              Fire: <strong className="text-slate-800">{formatFireLabel(fire)}</strong>
+            </span>
           </div>
         );
       }
@@ -435,9 +459,9 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
 
     const s4Slide = buildPillarSlide(
       'S4',
-      'Pillar S4 · 15-Min Walk & Amenities',
+      'Pillar S4 · Walk & Daily Amenities',
       'is the most walkable',
-      'Tied on 15-Min Walkability',
+      'Tied on Daily Walkability',
       ({ unit }) => {
         const anchors = [
           {
@@ -445,16 +469,39 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
             ok: unit.overrides?.hasGrocery15Min ?? unit.rawSignals.hasGrocery15Min,
           },
           {
-            label: 'Pharmacy',
-            ok: unit.overrides?.hasPharmacy15Min ?? unit.rawSignals.hasPharmacy15Min,
-          },
-          {
             label: '24/7 Store',
             ok: unit.overrides?.hasConvenience15Min ?? unit.rawSignals.hasConvenience15Min,
           },
           {
+            label: 'Pharmacy',
+            ok: unit.overrides?.hasPharmacy15Min ?? unit.rawSignals.hasPharmacy15Min,
+          },
+          {
+            label: 'Hospital',
+            ok: Boolean(
+              unit.overrides?.hasHospital2km ??
+                unit.rawSignals.hasHospital2km ??
+                unit.overrides?.hasUrgentClinic1km ??
+                unit.rawSignals.hasUrgentClinic1km
+            ),
+          },
+          {
+            label: 'Water',
+            ok:
+              unit.overrides?.hasWaterStation15Min ??
+              unit.rawSignals.hasWaterStation15Min ??
+              unit.rawSignals.hasLaundryWater15Min,
+          },
+          {
             label: 'Laundry',
-            ok: unit.overrides?.hasLaundryWater15Min ?? unit.rawSignals.hasLaundryWater15Min,
+            ok:
+              unit.overrides?.hasLaundry15Min ??
+              unit.rawSignals.hasLaundry15Min ??
+              unit.rawSignals.hasLaundryWater15Min,
+          },
+          {
+            label: 'Gym',
+            ok: Boolean(unit.overrides?.hasGym1km ?? unit.rawSignals.hasGym1km),
           },
         ];
         return (
@@ -484,6 +531,23 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
       'Pillar S5 · Building Sentiment',
       'leads on resident sentiment',
       'Tied on Building Sentiment'
+    );
+
+    const s6Slide = buildPillarSlide(
+      'S6',
+      'Pillar S6 · Digital Connectivity',
+      'has the strongest Fiber & signal',
+      'Tied on Digital Connectivity',
+      ({ unit }) => {
+        const fibers = unit.overrides?.fiberProviders ?? unit.rawSignals.fiberProviders;
+        const indoor = unit.overrides?.indoorSignalTier ?? unit.rawSignals.indoorSignalTier ?? 'unknown';
+        return (
+          <div className="mt-1.5 text-[11px] font-mono tabular-nums text-slate-500">
+            {fibers.length > 0 ? fibers.join(' · ') : 'No confirmed Fiber ISPs'}
+            {indoor !== 'unknown' ? ` · ${indoor} indoor 5G` : ''}
+          </div>
+        );
+      }
     );
 
     const wrapUpSlide: StorySlide = {
@@ -545,6 +609,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
       s3Slide,
       s4Slide,
       s5Slide,
+      s6Slide,
       wrapUpSlide,
     ];
   }, [rows, personaLabel, onSelectUnit, onShareComparison]);
@@ -622,7 +687,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
       <div
         role="tablist"
         aria-label="Comparison category slides"
-        className="grid grid-cols-8 gap-1.5"
+        className="grid grid-cols-9 gap-1.5"
       >
         {slides.map((slide, idx) => {
           const isCurrent = idx === activeIndex;

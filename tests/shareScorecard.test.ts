@@ -25,7 +25,7 @@ function makeTestUnit(overrides?: Partial<RentalEvaluation>): RentalEvaluation {
 }
 
 describe('One-Tap Shareable Scorecard Summary (src/lib/shareScorecard.ts)', () => {
-  it('formats single-unit summary with score, pricing, signals, pillars, and [Field-verified] overrides', () => {
+  it('formats single-unit summary with 6 pillars, Sakay.ph routes, fire risk, anchors, and [Field-verified] overrides', () => {
     const unit = makeTestUnit({
       sourcePortal: 'rentpad',
       sourceListingUrl: 'https://rentpad.com.ph/long-term-rentals/makati/sample-unit/12345',
@@ -47,9 +47,13 @@ describe('One-Tap Shareable Scorecard Summary (src/lib/shareScorecard.ts)', () =
 
     assert.ok(text.includes(`UN?T SCORE: ${scorecard.livableIndex}/100 (${scorecard.tier})`));
     assert.ok(text.includes(unit.buildingName));
-    assert.match(text, /Persona: Balanced/);
-    assert.match(text, /5-Pillar Breakdown:/);
+    assert.match(text, /Persona: Balanced \| Confidence: High \(6\/6 pillars\)/);
+    assert.match(text, /Sakay\.ph routes/);
+    assert.match(text, /fire risk/i);
+    assert.match(text, /\d+\/7 daily\/health anchors/);
+    assert.match(text, /6-Pillar Breakdown:/);
     assert.match(text, /- S3 Hazards: \d+\/100 \(\d+% wt\) \[Field-verified\]/);
+    assert.match(text, /- S6 Connectivity: \d+\/100 \(\d+% wt\)/);
     assert.doesNotMatch(text, /- S1 Value:.*\[Field-verified\]/);
     assert.match(text, /Listing \(Rentpad\): https:\/\/rentpad\.com\.ph\//i);
     // Personal notes excluded by default
@@ -109,8 +113,11 @@ describe('One-Tap Shareable Scorecard Summary (src/lib/shareScorecard.ts)', () =
         offPeakCommuteMinutes: null,
         nearestTransitDistanceKm: null,
         transitLinesWithin1km: 0,
+        sakayRoutesWithinWalk: null,
+        sakayRoutesInBarangay: null,
         fiberProviders: [],
         fiberChecked: false,
+        indoorSignalTier: 'unknown',
         googleRating: null,
         reviewCount: 0,
         sampleReviews: [],
@@ -129,10 +136,11 @@ describe('One-Tap Shareable Scorecard Summary (src/lib/shareScorecard.ts)', () =
 
     assert.match(text, /Commute \([^)]+\): Not measured/);
     assert.match(text, /- S5 Sentiment: No data \(0% wt\)/);
+    assert.match(text, /- S6 Connectivity: No data \(0% wt\)/);
     assert.match(text, /0 Fiber ISPs/);
   });
 
-  it('ranks 3-unit comparisons highest score first, marks tied Top Picks, and filters unsafe URLs', () => {
+  it('ranks 3-unit comparisons highest score first, marks tied Top Picks, includes S6 + fire risk, and filters unsafe URLs', () => {
     const lowUnit = makeTestUnit({
       id: 'unit-low',
       buildingName: 'Budget Tower',
@@ -186,6 +194,8 @@ describe('One-Tap Shareable Scorecard Summary (src/lib/shareScorecard.ts)', () =
     assert.match(textNoNotes, /2\. Prime Residences B .*★ Top Pick/);
     assert.match(textNoNotes, /3\. Budget Tower /);
     assert.doesNotMatch(textNoNotes, /3\. Budget Tower .*★ Top Pick/);
+    assert.match(textNoNotes, /S6 \d+/);
+    assert.match(textNoNotes, /fire risk/i);
     assert.match(textNoNotes, /\[Field-verified\]/);
     assert.match(textNoNotes, /Link: https:\/\/www\.dotproperty\.com\.ph\/ads\/prime-a/);
     assert.doesNotMatch(textNoNotes, /data:text\/html/i);

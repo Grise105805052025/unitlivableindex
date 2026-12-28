@@ -2,7 +2,7 @@
 
 Living test specification used to define automated unit/integration tests and manual verification criteria for every new feature moving forward.
 
-## 1. Automated Test Suite (`npm test` — 32/32 Passing across 5 Suites)
+## 1. Automated Test Suite (`npm test` — 34/34 Passing across 5 Suites)
 
 ### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 8 tests)
 1. Live discovery feed endpoint availability & response contract.
@@ -28,22 +28,24 @@ Living test specification used to define automated unit/integration tests and ma
 2. Enforces sample-size guardrails (`baseline` <3, `preliminary` 3–7, `verified` >=8) and rejects outliers/bedspaces.
 3. Caches non-Maps hazard profiles for 30 days and stores zero Google Maps Places/Routes data on disk.
 
-### Suite 4: Five-Pillar Scoring Engine (`tests/scoring.test.ts` — 9 tests)
-1. All persona presets sum cleanly to `1.00`.
-2. Uneven custom weights normalize proportionally and handle all-zero safely.
-3. S1 Value for Money boundaries (`<=0.7` → 100, `1.0` → 50, `>=1.3` → 0).
-4. S2 Traffic Tax multiplier and transit + fiber sub-scores.
-5. S3 hazard penalties and ocular field overrides apply immediately.
-6. S4 15-min walkability anchors, affordability, delivery, and park/noise scoring.
-7. S5 Bayesian `<10` review safeguard and red-flag penalties.
-8. Dynamic weight re-normalization when pillars are missing + confidence tiers.
-9. Score thresholds map to exact `ScoreTier` labels.
+### Suite 4: Six-Pillar Scoring Engine (`tests/scoring.test.ts` — 11 tests)
+1. All persona presets sum cleanly to `1.00` across all six pillars (`w1`–`w6`).
+2. Uneven custom weights normalize proportionally, legacy 5-weight payloads auto-migrate with a `~5%` `w6` share, and all-zero falls back safely.
+3. S1 Value for Money boundaries (`<=0.7` → 100, `1.0` → 50, `>=1.3` → 0, invalid `<=0` → missing).
+4. Sakay.ph route coverage (`computeSakayRouteCoverageScore`) ensures higher absolute route counts beat tiny-barangay 100% ratios and awards the `+5` multi-modal bonus.
+5. S2 pure physical mobility (`0.30*tDist + 0.30*tRoutes + 0.40*tTraffic`) runs independently of Fiber ISP.
+6. S3 flood (`-50`), fault (`-30`), and fire (`0/-10/-25`) penalties, capped ocular sprinkler mitigation (`min(5, firePenalty)`), narrow-alley `-10` deduction, and field overrides.
+7. S4 7-anchor 100-pt rubric (Grocery `+18`, 24/7 Convenience `+14`, Pharmacy `+10`, Hospital `+10` / Urgent Clinic `+6` fallback, Water `+6`, Laundry `+5`, Gym `+5`, Affordability `14/9/4`, Delivery `10/5/0`, Park/Quiet `8/4/0`).
+8. S5 Bayesian `<10` review safeguard and red-flag penalties.
+9. S6 Digital Connectivity with fiber-only dynamic fallback, blended `70/30` indoor mobile signal, and unchecked missing state.
+10. Dynamic weight re-normalization across 6 pillars and updated 6-pillar confidence tiers (`6/6` or `5/6 >= 82%` weight → High).
+11. Score thresholds map to exact `ScoreTier` labels.
 
 ### Suite 5: One-Tap Shareable Scorecard Summary (`tests/shareScorecard.test.ts` — 5 tests)
-1. Formats single-unit summary with score, pricing, signals, pillars, and `[Field-verified]` overrides.
+1. Formats single-unit summary with 6 pillars, Sakay.ph routes, fire risk, `X/7` daily/health anchors, and `[Field-verified]` overrides.
 2. Includes PII-redacted personal notes when opted in, truncates overly long notes, and never leaks raw Google reviews.
-3. Handles missing pillar data and missing commute Traffic Tax gracefully.
-4. Ranks 3-unit comparisons highest score first, marks tied Top Picks, and filters unsafe URLs.
+3. Handles missing pillar data (including `S5` and `S6`) and missing commute Traffic Tax gracefully.
+4. Ranks 3-unit comparisons highest score first, marks tied Top Picks, includes `S6` and fire risk, and filters unsafe URLs.
 5. Produces clean URL-safe PNG filenames for single and multi-unit shares.
 
 ---
@@ -51,8 +53,8 @@ Living test specification used to define automated unit/integration tests and ma
 ## 2. Manual UX & Mobile PWA Verification Checklist
 - **Root vs. Nested Navigation**: Switching between bottom tabs (`Discover`, `Evaluate`, `Map`, `Saved`) uses a quick fade and never displays a Back button; drilling into nested views (`Saved → Compare`, `Compare → Evaluate`, `Discover → Score`) slides content in from the right and reveals the contextual Back button in sync.
 - **Tab State & Scroll Preservation**: Filters, inputs, Map viewport, Compare Story Mode slide index, and per-tab scroll positions remain intact when switching tabs and returning.
-- **Mobile Portrait Compare & Story Mode**: Zero horizontal overflow on 2-unit and 3-unit portrait layouts; portaled Story Mode FAB remains viewport-anchored during page transitions.
+- **Mobile Portrait Compare & Story Mode**: Zero horizontal overflow on 2-unit and 3-unit portrait layouts across all 6 pillars; portaled 9-slide Story Mode FAB remains viewport-anchored during page transitions.
 - **PWA Installability**: Valid manifest, crisp PNG icons (`192x192`, `512x512`, maskable, `apple-touch-icon`), and clean offline banner behavior.
 - **Discovery Highlights Carousel**: Auto-advances every 4.5s across all 3 items, supports touch/mouse left-right swipes, step bars, and arrow controls, and highlights + pauses cleanly while hovered or focused.
-- **Mobile Layout, Visual Hierarchy & Scrollbars (2026-12-27 Audit)**: Full-width Evaluate scorecard header above 2-button action bar, collapsible Unit Parameters bar when arriving from Discover/Saved/Compare, zero unintended `truncate`/`line-clamp` ellipsis or inline `style` props across UI components, category labels stacked cleanly above chip groups (`Popular Areas`, `Portals`, `Quick-Start Benchmarks`, `Nearby Layers`, `Presets`), visual micro-indicators (Fiber signal bars, hazard dots, SVG stacked weight bar, Saved pillar tier bars), and single distinct page vertical scrollbar with muted `.scrollbar-subtle` nested scrollbars and `.no-scrollbar` horizontal rails.
+- **Mobile Layout, Visual Hierarchy & Scrollbars (2026-12-27 Audit)**: Full-width Evaluate scorecard header above 2-button action bar, collapsible Unit Parameters bar when arriving from Discover/Saved/Compare, zero unintended `truncate`/`line-clamp` ellipsis or inline `style` props across UI components, category labels stacked cleanly above chip groups (`Popular Areas`, `Portals`, `Quick-Start Benchmarks`, `Nearby Layers`, `Presets`), visual micro-indicators (Fiber signal bars, Flood/Fault/Fire hazard dots, 6-segment SVG stacked weight bar, Saved 6-pillar tier bars), and single distinct page vertical scrollbar with muted `.scrollbar-subtle` nested scrollbars and `.no-scrollbar` horizontal rails.
 - **Build & Typecheck**: `npm run lint` (`tsc --noEmit`) and `npm run build` succeed with zero errors.
