@@ -5,15 +5,18 @@ import {
   computeDedupeKey,
   computeS1Preview,
   detectPortalFromUrl,
+  inferMetroManilaCityFromText,
   isSafeHttpUrl,
   normalizeBarangayKey,
   normalizeBuildingAlias,
   parsePastedListingDeterministically,
+  sanitizeListingTitleAndLocation,
   stripPii,
   type DiscoveredListing,
 } from '../src/lib/listings';
 import {
   deduplicateListings,
+  parseDotPropertyCardHeader,
   parseFilipinoHomesHtml,
   parseHopplerHtml,
   type MetroManilaCitySlugInfo,
@@ -231,5 +234,54 @@ https://www.facebook.com/marketplace/item/123456789/`;
     assert.ok(shortcuts.some((s) => s.portal === 'rentpad' && s.url.includes('rentpad.com.ph')));
     assert.ok(shortcuts.some((s) => s.portal === 'carousell' && s.url.includes('carousell.ph')));
     assert.ok(shortcuts.some((s) => s.portal === 'facebook_paste' && s.url.includes('facebook.com')));
+  });
+
+  it('extracts real NCR cities and cleans DotProperty titles on broad Metro Manila searches', () => {
+    const trion = parseDotPropertyCardHeader(
+      '1 Bedroom Condo for Sale or Rent in The Trion Towers III, BGC, Metro Manila Taguig, Metro Manila',
+      'Metro Manila'
+    );
+    assert.ok(trion);
+    assert.equal(trion.buildingName, 'The Trion Towers III');
+    assert.equal(trion.city, 'Taguig');
+    assert.equal(trion.barangay, 'BGC, Taguig');
+    assert.ok(!/Metro Manila/i.test(trion.title));
+    assert.ok(!/for Sale or Rent/i.test(trion.title));
+    assert.ok(!trion.title.endsWith(','));
+
+    const radiance = parseDotPropertyCardHeader(
+      '1 Bedroom Condo for rent in The Radiance Manila Bay – South Tower, Barangay 2, Metro Manila Pasay, Metro Manila',
+      'Metro Manila'
+    );
+    assert.ok(radiance);
+    assert.equal(radiance.buildingName, 'The Radiance Manila Bay – South Tower');
+    assert.equal(radiance.city, 'Pasay');
+    assert.equal(radiance.barangay, 'Barangay 2, Pasay');
+    assert.ok(!radiance.title.endsWith(','));
+
+    // Legacy cached broken records also normalize cleanly on read
+    const cachedTrion = sanitizeListingTitleAndLocation({
+      title: '1 Bedroom Condo for Sale or Rent in The Trion Towers III, BGC, Metro Manila Taguig,',
+      buildingName: 'The Trion Towers III',
+      barangay: 'BGC, Metro Manila',
+      city: 'Metro Manila',
+    });
+    assert.equal(cachedTrion.city, 'Taguig');
+    assert.equal(cachedTrion.barangay, 'BGC, Taguig');
+    assert.ok(!/Metro Manila/i.test(cachedTrion.title));
+    assert.ok(!cachedTrion.title.endsWith(','));
+
+    const cachedRadiance = sanitizeListingTitleAndLocation({
+      title: '1 Bedroom Condo for Rent in The Radiance Manila Bay – South Tower, Barangay 2, Metro Manila',
+      buildingName: 'The Radiance Manila Bay – South Tower',
+      barangay: 'Barangay 2, Metro Manila',
+      city: 'Metro Manila',
+    });
+    assert.equal(cachedRadiance.city, 'Pasay');
+    assert.equal(cachedRadiance.barangay, 'Barangay 2, Pasay');
+
+    // Bare "Metro Manila" must not falsely match City of Manila; explicit city beats "near" hint
+    assert.equal(inferMetroManilaCityFromText('Barangay 2, Metro Manila'), null);
+    assert.equal(inferMetroManilaCityFromText('1BR Condo in Makati near BGC'), 'Makati');
   });
 });

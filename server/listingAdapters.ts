@@ -5,6 +5,7 @@ import {
   isSafeHttpUrl,
   normalizeBuildingAlias,
   PORTAL_LABELS,
+  sanitizeListingTitleAndLocation,
   stripPii,
   type DiscoveredListing,
   type FurnishingType,
@@ -368,6 +369,55 @@ export function deduplicateListings(items: DiscoveredListing[]): DiscoveredListi
   return merged;
 }
 
+export function parseDotPropertyCardHeader(
+  beforePrice: string,
+  fallbackCity: string
+): {
+  title: string;
+  buildingName: string;
+  barangay: string;
+  city: string;
+} | null {
+  const raw = (beforePrice || '').trim();
+  if (!raw || raw.length < 5) return null;
+
+  // First sanitize title & resolve actual NCR city (extracting trailing "<City>, Metro Manila" or "Metro Manila <City>,")
+  const initialSanitized = sanitizeListingTitleAndLocation({
+    title: raw,
+    buildingName: raw,
+    barangay: '',
+    city: fallbackCity,
+  });
+
+  const cleanForBuilding = initialSanitized.title;
+  if (!cleanForBuilding || cleanForBuilding.length < 5) return null;
+
+  // Extract building name & barangay from DotProperty pattern ("1 Bedroom Condo for Rent in The Trion Towers III, BGC")
+  let buildingName = cleanForBuilding;
+  let rawBarangay = '';
+  const inMatch = cleanForBuilding.match(/\bin\s+([^,]+)(?:,\s*([^,]+))?/i);
+  if (inMatch) {
+    buildingName = inMatch[1].replace(/\s+near\s+.*$/i, '').trim();
+    if (inMatch[2] && !/metro\s+manila/i.test(inMatch[2])) {
+      rawBarangay = inMatch[2].replace(/\s+near\s+.*$/i, '').trim();
+    }
+  }
+
+  const finalSanitized = sanitizeListingTitleAndLocation({
+    title: cleanForBuilding,
+    buildingName,
+    barangay: rawBarangay,
+    city: initialSanitized.city,
+  });
+
+  return {
+    title: finalSanitized.title,
+    buildingName: buildingName.slice(0, 110),
+    barangay: finalSanitized.barangay,
+    city: finalSanitized.city,
+  };
+}
+
 /**
  * Direct Live Public HTML Adapter: DotProperty Philippines (dotproperty.com.ph)
  * Zero Gemini quota usage, zero login walls, real live public condo/apartment listings.
@@ -430,24 +480,12 @@ export class DotPropertyAdapter implements ListingSourceAdapter {
       const monthlyRentPhp = priceMatch ? parsePositiveNum(priceMatch[1], 3500, 500000) : null;
       if (!monthlyRentPhp) continue;
 
-      // Title is text before the price (and city line)
+      // Title & location are text before the price
       const beforePrice = cleanInfo.slice(0, priceMatch?.index ?? 180).trim();
-      const titleClean = beforePrice
-        .replace(new RegExp(`${cityInfo.displayCity},\\s*Metro Manila$`, 'i'), '')
-        .replace(/Metro Manila$/i, '')
-        .trim();
-      if (!titleClean || titleClean.length < 5) continue;
+      const parsedHeader = parseDotPropertyCardHeader(beforePrice, cityInfo.displayCity);
+      if (!parsedHeader) continue;
 
-      // Extract building name & barangay from standard DotProperty title ("2 Bedroom Condo for rent in Axis Residences, Highway Hills, Metro Manila near MRT-3 Boni")
-      let buildingName = titleClean;
-      let barangay = cityInfo.displayCity;
-      const inMatch = titleClean.match(/\bin\s+([^,]+)(?:,\s*([^,]+))?/i);
-      if (inMatch) {
-        buildingName = inMatch[1].replace(/\s+near\s+.*$/i, '').trim();
-        if (inMatch[2] && !/metro manila/i.test(inMatch[2])) {
-          barangay = `${inMatch[2].replace(/\s+near\s+.*$/i, '').trim()}, ${cityInfo.displayCity}`;
-        }
-      }
+      const { title: titleClean, buildingName, barangay, city } = parsedHeader;
 
       // Floor area: "51.82 m 2" or "47 m²"
       const sqmMatch = cleanInfo.match(/\b(\d{1,3}(?:\.\d{1,2})?)\s*m\s*2\b/i);
@@ -470,10 +508,10 @@ export class DotPropertyAdapter implements ListingSourceAdapter {
       const item: DiscoveredListing = {
         id: `dp_${dedupeKey}_${monthlyRentPhp}_${i}`,
         dedupeKey,
-        title: titleClean.slice(0, 120),
-        buildingName: buildingName.slice(0, 110),
-        barangay: barangay.slice(0, 80),
-        city: cityInfo.displayCity,
+        title: titleClean,
+        buildingName,
+        barangay,
+        city,
         monthlyRentPhp,
         previousRentPhp: null,
         priceChangedAt: null,

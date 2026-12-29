@@ -4,9 +4,11 @@ import fs from 'fs';
 import path from 'path';
 import { estimateAreaMedianRate, lookupAreaCentroid } from '../src/lib/benchmarks';
 import {
+  applyDiscoverDisplayOrder,
   computeBuildingPreviewKey,
   computeS1Preview,
   computeWeightedPreviewScore,
+  getSeverePillarWarnings,
   sortDiscoverItems,
   type BuildingPreviewProfile,
   type DiscoveredListing,
@@ -377,5 +379,80 @@ describe('Progressive Discover Livability Preview', () => {
     assert.equal(enriched[0].previewProfile?.source, 'evaluate_refresh');
     // Second listing in Quezon City must get QC median (690), NOT BGC (1200)
     assert.equal(enriched[1].localMedianPhpPerSqm, 690);
+  });
+
+  it('keeps Complete (6/6) cards strictly sorted even while Estimated cards are scroll-pinned and flags <40 pillars', () => {
+    const freshSorted = [
+      { id: 'radiance_79', completeness: 'complete' as const, score: 79 },
+      { id: 'trion_77', completeness: 'complete' as const, score: 77 },
+      { id: 'est_a', completeness: 'estimated' as const, score: 85 },
+      { id: 'est_b', completeness: 'estimated' as const, score: 72 },
+    ];
+
+    // Even if a stale pin had trion before radiance and est_b before est_a,
+    // Complete cards MUST stay in freshSorted order (79 above 77) while Estimated keeps pin order
+    const displayed = applyDiscoverDisplayOrder(
+      freshSorted,
+      ['trion_77', 'radiance_79', 'est_b', 'est_a'],
+      'highest_score'
+    );
+    assert.deepEqual(
+      displayed.map((d) => d.id),
+      ['radiance_79', 'trion_77', 'est_b', 'est_a']
+    );
+
+    // Severe pillar warning detection (<40)
+    const trionWarnings = getSeverePillarWarnings({
+      S1: 95,
+      S2: 79,
+      S3: 85,
+      S4: 80,
+      S5: 17,
+      S6: 100,
+    });
+    assert.equal(trionWarnings.length, 1);
+    assert.equal(trionWarnings[0].key, 'S5');
+    assert.equal(trionWarnings[0].score, 17);
+    assert.equal(trionWarnings[0].label, 'Low resident sentiment');
+
+    const radianceWarnings = getSeverePillarWarnings({
+      S1: 93,
+      S2: 69,
+      S3: 85,
+      S4: 90,
+      S5: 40,
+      S6: 100,
+    });
+    assert.equal(radianceWarnings.length, 0);
+
+    // Legacy cached DotProperty record with "Barangay 2, Metro Manila" normalizes to Pasay on attach
+    const now = new Date().toISOString();
+    const [repaired] = attachLocalMediansAndCachedPreviews(
+      [
+        {
+          id: 'dp_radiance',
+          dedupeKey: 'radiancemanilabay_1br_42',
+          title: '1 Bedroom Condo for Sale or Rent in The Radiance Manila Bay – South Tower, Barangay 2, Metro Manila Pasay,',
+          buildingName: 'The Radiance Manila Bay – South Tower',
+          barangay: 'Barangay 2, Metro Manila',
+          city: 'Metro Manila',
+          monthlyRentPhp: 28000,
+          previousRentPhp: null,
+          priceChangedAt: null,
+          floorAreaSqm: 40,
+          unitType: '1br',
+          furnishing: 'fully_furnished',
+          sources: [{ portal: 'dotproperty', label: 'DotProperty', url: 'https://www.dotproperty.com.ph/ads/rad' }],
+          highlights: [],
+          observedAt: now,
+          expiresAt: now,
+        },
+      ],
+      'bgc'
+    );
+    assert.equal(repaired.city, 'Pasay');
+    assert.equal(repaired.barangay, 'Barangay 2, Pasay');
+    assert.ok(!repaired.title.endsWith(','));
+    assert.ok(!/for Sale or Rent/i.test(repaired.title));
   });
 });

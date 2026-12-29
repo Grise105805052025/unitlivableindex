@@ -4,6 +4,7 @@ import { estimateAreaMedianRate } from '../src/lib/benchmarks';
 import {
   computeBuildingPreviewKey,
   normalizeBarangayKey,
+  sanitizeListingTitleAndLocation,
   type BarangayMedianInfo,
   type BuildingPreviewProfile,
   type DiscoveredListing,
@@ -567,8 +568,14 @@ export function attachLocalMediansAndCachedPreviews(
   pruneExpiredRecords();
 
   return listings.map((listing) => {
-    const cleanBrgy = (listing.barangay || '').trim();
-    const cleanCity = (listing.city || '').trim();
+    const cleaned = sanitizeListingTitleAndLocation({
+      title: listing.title,
+      buildingName: listing.buildingName,
+      barangay: listing.barangay,
+      city: listing.city,
+    });
+    const cleanBrgy = cleaned.barangay.trim();
+    const cleanCity = cleaned.city.trim();
     const areaParts: string[] = [];
     if (cleanBrgy && cleanBrgy.toLowerCase() !== 'metro manila') {
       areaParts.push(cleanBrgy);
@@ -587,13 +594,14 @@ export function attachLocalMediansAndCachedPreviews(
       cleanCity && cleanCity.toLowerCase() !== 'metro manila'
         ? `${cleanBrgy} ${cleanCity}`.trim()
         : `${cleanBrgy} ${listing.buildingName}`.trim() || 'Metro Manila';
-    const buildingKey =
-      listing.buildingKey ||
-      computeBuildingPreviewKey(listing.buildingName, cityContext);
+    const buildingKey = computeBuildingPreviewKey(listing.buildingName, cityContext);
     const cachedPreview = getCachedBuildingPreview(buildingKey);
 
     return {
       ...listing,
+      title: cleaned.title,
+      barangay: cleaned.barangay,
+      city: cleaned.city,
       buildingKey,
       localMedianPhpPerSqm: localMedian.medianPhpPerSqm,
       localMedianArea: localMedian.displayArea,

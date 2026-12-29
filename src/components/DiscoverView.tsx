@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowRight,
   ArrowUpDown,
   Building2,
@@ -13,6 +14,7 @@ import {
 } from 'lucide-react';
 import { METRO_MANILA_CBDS } from '../lib/benchmarks';
 import {
+  applyDiscoverDisplayOrder,
   buildBaselineMedianInfo,
   buildExternalPortalSearchUrls,
   computeBuildingPreviewKey,
@@ -20,6 +22,7 @@ import {
   computeWeightedPreviewScore,
   DIRECT_ZERO_QUOTA_PORTALS,
   FURNISHING_LABELS,
+  getSeverePillarWarnings,
   OPT_IN_WEB_INDEX_PORTALS,
   PORTAL_LABELS,
   sortDiscoverItems,
@@ -155,15 +158,24 @@ function DiscoverListingCard({
   }, [buildingKey, onVisibilityChange]);
 
   const isComplete = completeness === 'complete';
+  const severeWarnings = isComplete ? getSeverePillarWarnings(pillars, 40) : [];
+  const isStrongCleanComplete =
+    isComplete && (effectiveScore ?? 0) >= 80 && severeWarnings.length === 0;
   const furnishingText = FURNISHING_LABELS[listing.furnishing];
   const shortMedianArea = model.localMedianLabel.split(',')[0].trim() || 'local';
+  const locationSubtitle =
+    listing.city &&
+    !/^metro\s+manila$/i.test(listing.city) &&
+    !listing.barangay.toLowerCase().includes(listing.city.toLowerCase())
+      ? `${listing.barangay}, ${listing.city}`
+      : listing.barangay;
 
   return (
     <article
       ref={cardRef}
       className={`rounded-2xl overflow-hidden flex flex-col justify-between transition-colors ${
-        isComplete
-          ? 'bg-white border border-teal-300/90 shadow-xs hover:border-teal-400'
+        isStrongCleanComplete
+          ? 'bg-white border border-teal-200/90 shadow-xs hover:border-teal-300'
           : 'bg-white border border-slate-200 hover:border-slate-300'
       }`}
     >
@@ -171,7 +183,11 @@ function DiscoverListingCard({
       <div className="flex-1 flex flex-col">
         <div
           className={`p-4 sm:p-5 pb-3 space-y-2.5 ${
-            isComplete ? 'bg-teal-50/35 border-b border-teal-100/80' : ''
+            isStrongCleanComplete
+              ? 'bg-teal-50/25 border-b border-teal-100/70'
+              : isComplete
+                ? 'bg-slate-50/60 border-b border-slate-100'
+                : ''
           }`}
         >
           <div className="flex items-start justify-between gap-3">
@@ -180,15 +196,7 @@ function DiscoverListingCard({
                 {listing.buildingName}
               </h2>
               <p className="text-[11px] text-slate-500 leading-relaxed">
-                {[
-                  listing.barangay +
-                    (listing.city &&
-                    !listing.barangay.toLowerCase().includes(listing.city.toLowerCase())
-                      ? `, ${listing.city}`
-                      : ''),
-                  UNIT_TYPE_LABELS[listing.unitType],
-                  furnishingText,
-                ]
+                {[locationSubtitle, UNIT_TYPE_LABELS[listing.unitType], furnishingText]
                   .filter(Boolean)
                   .join(' · ')}
               </p>
@@ -204,6 +212,22 @@ function DiscoverListingCard({
           </div>
 
           <PillarCoverageStrip completeness={completeness} pillars={pillars} />
+
+          {severeWarnings.length > 0 && (
+            <div className="flex items-start gap-1.5 pt-0.5 text-[11px] font-medium text-rose-700 leading-snug">
+              <AlertTriangle
+                className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-600"
+                aria-hidden="true"
+              />
+              <span>
+                Watch out:{' '}
+                {severeWarnings
+                  .slice(0, 2)
+                  .map((w) => `${w.label} (${w.key} ${w.score})`)
+                  .join(' · ')}
+              </span>
+            </div>
+          )}
         </div>
 
         {/* Body: Listing Title, Rent, Local S1 Verdict & Highlights */}
@@ -215,18 +239,18 @@ function DiscoverListingCard({
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
             <span className="text-base sm:text-lg font-mono font-bold tabular-nums text-slate-900">
               {listing.monthlyRentPhp
-                ? `PHP ${listing.monthlyRentPhp.toLocaleString()}/mo`
+                ? `₱${listing.monthlyRentPhp.toLocaleString()}/mo`
                 : 'Rent not listed'}
             </span>
             {priceDropPhp && (
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
                 <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>−PHP {priceDropPhp.toLocaleString()}</span>
+                <span>−₱{priceDropPhp.toLocaleString()}</span>
               </span>
             )}
             <span className="text-xs font-mono tabular-nums text-slate-600">
               {listing.floorAreaSqm ? `${listing.floorAreaSqm} sqm` : 'Area not listed'}
-              {s1 ? ` · PHP ${s1.pricePerSqm.toLocaleString()}/sqm` : ''}
+              {s1 ? ` · ₱${s1.pricePerSqm.toLocaleString()}/sqm` : ''}
             </span>
           </div>
 
@@ -761,26 +785,40 @@ export function DiscoverView({
     return sortDiscoverItems(wrapped, sortBy).map((w) => w.listing);
   }, [resolvedModels, sortBy]);
 
-  // Capture pinned order once if the user is scrolled down and background batches finish
+  // Clear stale scroll pin whenever the user's completed evaluations set changes
+  const completeEvalSignature = useMemo(
+    () =>
+      completeEvaluations
+        .map((e) => `${e.listingId || ''}:${e.buildingKey}:${e.evaluation.updatedAt || ''}`)
+        .sort()
+        .join('|'),
+    [completeEvaluations]
+  );
+
+  useEffect(() => {
+    setPinnedOrderIds(null);
+    setHasPendingResort(false);
+  }, [completeEvalSignature]);
+
+  // Capture pinned order ONLY for non-complete cards if scrolled down while background batches finish
   useEffect(() => {
     if (hasPendingResort && !pinnedOrderIds && freshSortedModels.length > 0) {
-      setPinnedOrderIds(freshSortedModels.map((m) => m.listing.id));
+      setPinnedOrderIds(
+        freshSortedModels
+          .filter((m) => m.completeness !== 'complete')
+          .map((m) => m.listing.id)
+      );
     }
   }, [hasPendingResort, pinnedOrderIds, freshSortedModels]);
 
+  // Complete (6/6) cards ALWAYS stay strictly live-sorted; only Estimated/Calculating cards respect scroll pins
   const displayedModels = useMemo(() => {
-    if (!pinnedOrderIds || sortBy !== 'highest_score') {
-      return freshSortedModels;
-    }
-    const orderIdx = new Map(pinnedOrderIds.map((id, i) => [id, i]));
-    return [...freshSortedModels].sort((a, b) => {
-      const ia = orderIdx.get(a.listing.id);
-      const ib = orderIdx.get(b.listing.id);
-      if (ia !== undefined && ib !== undefined) return ia - ib;
-      if (ia !== undefined) return -1;
-      if (ib !== undefined) return 1;
-      return 0;
-    });
+    const keyed = freshSortedModels.map((m) => ({
+      id: m.listing.id,
+      completeness: m.completeness,
+      model: m,
+    }));
+    return applyDiscoverDisplayOrder(keyed, pinnedOrderIds, sortBy).map((k) => k.model);
   }, [freshSortedModels, pinnedOrderIds, sortBy]);
 
   const completeModels = useMemo(
@@ -1186,19 +1224,6 @@ export function DiscoverView({
                 <RefreshCw className="w-3 h-3" aria-hidden="true" />
                 <span>Refresh</span>
               </button>
-              {hasPendingResort && sortBy === 'highest_score' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPinnedOrderIds(null);
-                    setHasPendingResort(false);
-                  }}
-                  className="inline-flex items-center gap-1 rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-[#0F766E] hover:bg-teal-100 transition-colors cursor-pointer"
-                >
-                  <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
-                  <span>Scores updated · Re-sort</span>
-                </button>
-              )}
             </div>
 
             {displayedModels.length > 1 && (
@@ -1216,12 +1241,29 @@ export function DiscoverView({
                   <option value="highest_score">Highest Score (Complete First)</option>
                   <option value="best_value">Best Value (Local S1)</option>
                   <option value="lowest_rent">Lowest Monthly Rent</option>
-                  <option value="lowest_sqm">Lowest PHP/sqm</option>
+                  <option value="lowest_sqm">Lowest ₱/sqm</option>
                   <option value="price_drops">Price Drops First</option>
                 </select>
               </div>
             )}
           </div>
+
+          {/* Sticky visible re-sort cue whenever background Estimated previews finish while scrolled down */}
+          {hasPendingResort && sortBy === 'highest_score' && (
+            <div className="sticky top-16 z-20 flex justify-center pointer-events-none">
+              <button
+                type="button"
+                onClick={() => {
+                  setPinnedOrderIds(null);
+                  setHasPendingResort(false);
+                }}
+                className="pointer-events-auto min-h-[38px] inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3.5 text-xs font-semibold text-white shadow-md hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <ArrowUpDown className="w-3.5 h-3.5 text-teal-300" aria-hidden="true" />
+                <span>Estimated scores updated · Re-sort</span>
+              </button>
+            </div>
+          )}
 
           {displayedModels.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-3">

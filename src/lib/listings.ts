@@ -423,6 +423,268 @@ export function sortDiscoverItems<T>(
   });
 }
 
+/**
+ * Applies scroll-pin anti-jump ordering strictly to non-complete (Estimated/Calculating) cards.
+ * Complete (6/6) cards ALWAYS remain strictly sorted by freshSorted so higher audited scores
+ * are never trapped below lower scores when returning from Evaluate or while scrolled down.
+ */
+export function applyDiscoverDisplayOrder<
+  T extends { id: string; completeness: DiscoverCompletenessState },
+>(
+  freshSorted: T[],
+  pinnedNonCompleteIds: string[] | null,
+  sortBy: DiscoverSortKey
+): T[] {
+  if (!pinnedNonCompleteIds || pinnedNonCompleteIds.length === 0 || sortBy !== 'highest_score') {
+    return freshSorted;
+  }
+
+  const completeItems = freshSorted.filter((item) => item.completeness === 'complete');
+  const nonCompleteItems = freshSorted.filter((item) => item.completeness !== 'complete');
+
+  const orderIdx = new Map(pinnedNonCompleteIds.map((id, idx) => [id, idx]));
+  const pinnedNonComplete = [...nonCompleteItems].sort((a, b) => {
+    const ia = orderIdx.get(a.id);
+    const ib = orderIdx.get(b.id);
+    if (ia !== undefined && ib !== undefined) return ia - ib;
+    if (ia !== undefined) return -1;
+    if (ib !== undefined) return 1;
+    return 0;
+  });
+
+  return [...completeItems, ...pinnedNonComplete];
+}
+
+export interface SeverePillarWarning {
+  key: 'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6';
+  label: string;
+  score: number;
+}
+
+const SEVERE_PILLAR_LABELS: Record<SeverePillarWarning['key'], string> = {
+  S1: 'Above-market rent',
+  S2: 'Weak transit access',
+  S3: 'Elevated hazard risk',
+  S4: 'Limited daily amenities',
+  S5: 'Low resident sentiment',
+  S6: 'Weak internet coverage',
+};
+
+/**
+ * Surfaces severe low-scoring pillars (<40) on Complete cards so strong headline scores
+ * or card chrome never visually obscure a major risk (e.g., S5 = 17 resident sentiment).
+ */
+export function getSeverePillarWarnings(
+  pillars: Record<'S1' | 'S2' | 'S3' | 'S4' | 'S5' | 'S6', number | null>,
+  threshold = 40
+): SeverePillarWarning[] {
+  const keys: Array<SeverePillarWarning['key']> = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
+  const warnings: SeverePillarWarning[] = [];
+  for (const key of keys) {
+    const val = pillars[key];
+    if (typeof val === 'number' && Number.isFinite(val) && val < threshold) {
+      warnings.push({
+        key,
+        label: SEVERE_PILLAR_LABELS[key],
+        score: Math.round(val),
+      });
+    }
+  }
+  return warnings.sort((a, b) => a.score - b.score);
+}
+
+const NCR_EXPLICIT_CITY_PATTERNS: Array<{ regex: RegExp; city: string }> = [
+  { regex: /\bquezon\s+city\b/i, city: 'Quezon City' },
+  { regex: /\blas\s+pi[nñ]as(?:\s+city)?\b/i, city: 'Las Piñas' },
+  { regex: /\bsan\s+juan(?:\s+city)?\b/i, city: 'San Juan' },
+  { regex: /\bmakati(?:\s+city)?\b/i, city: 'Makati' },
+  { regex: /\btaguig(?:\s+city)?\b/i, city: 'Taguig' },
+  { regex: /\bpasay(?:\s+city)?\b/i, city: 'Pasay' },
+  { regex: /\bpasig(?:\s+city)?\b/i, city: 'Pasig' },
+  { regex: /\bmandaluyong(?:\s+city)?\b/i, city: 'Mandaluyong' },
+  { regex: /\bpara[nñ]aque(?:\s+city)?\b/i, city: 'Parañaque' },
+  { regex: /\bmuntinlupa(?:\s+city)?\b/i, city: 'Muntinlupa' },
+  { regex: /\bmarikina(?:\s+city)?\b/i, city: 'Marikina' },
+  { regex: /\bcaloocan(?:\s+city)?\b/i, city: 'Caloocan' },
+  { regex: /\bvalenzuela(?:\s+city)?\b/i, city: 'Valenzuela' },
+  { regex: /\bmalabon(?:\s+city)?\b/i, city: 'Malabon' },
+  { regex: /\bnavotas(?:\s+city)?\b/i, city: 'Navotas' },
+  { regex: /\bpateros\b/i, city: 'Pateros' },
+  { regex: /\bmanila(?:\s+city)?\b/i, city: 'Manila' },
+];
+
+const NCR_LANDMARK_CITY_PATTERNS: Array<{ regex: RegExp; city: string }> = [
+  {
+    regex: /\b(bgc|bonifacio\s+global\s+city|fort\s+bonifacio|mckinley|acacia\s+estates|uptown\s+bonifacio|trion\s+towers)\b/i,
+    city: 'Taguig',
+  },
+  {
+    regex: /\b(manila\s+bay|radiance\s+manila\s+bay|roxas\s+blvd|roxas\s+boulevard|mall\s+of\s+asia|moa\s+complex|\bmoa\b|bay\s+city|bay\s+area|newport\s+city)\b/i,
+    city: 'Pasay',
+  },
+  {
+    regex: /\b(salcedo\s+village|legaz?pi\s+village|rockwell|poblacion|bel-?air|san\s+lorenzo|pio\s+del\s+pilar|chino\s+roces|ayala\s+avenue|guadalupe\s+(?:nuevo|viejo))\b/i,
+    city: 'Makati',
+  },
+  {
+    regex: /\b(ortigas(?:\s+center)?|kapitolyo|tiendesitas|arcovia|ugong)\b/i,
+    city: 'Pasig',
+  },
+  {
+    regex: /\b(greenfield(?:\s+district)?|highway\s+hills|shaw\s+blvd|barangka|wack-?wack|pioneer\s+st)\b/i,
+    city: 'Mandaluyong',
+  },
+  {
+    regex: /\b(katipunan|cubao|eastwood|diliman|timog|tomas\s+morato|vertis\s+north|trinoma|new\s+manila|commonwealth|fairview|novaliches|\bqc\b)\b/i,
+    city: 'Quezon City',
+  },
+  {
+    regex: /\b(bf\s+homes|bicutan|sucat|aseana|moonwalk)\b/i,
+    city: 'Parañaque',
+  },
+  {
+    regex: /\b(alabang|filinvest\s+city|cupang)\b/i,
+    city: 'Muntinlupa',
+  },
+  {
+    regex: /\b(greenhills|little\s+baguio)\b/i,
+    city: 'San Juan',
+  },
+  {
+    regex: /\b(taft(?:\s+avenue)?|ermita|malate|binondo|sampaloc|intramuros|paco|sta\.?\s*mesa|espa[nñ]a)\b/i,
+    city: 'Manila',
+  },
+];
+
+const TRAILING_CITY_LIST =
+  'Quezon City|Las Pi[nñ]as(?:\\s+City)?|San Juan(?:\\s+City)?|Makati(?:\\s+City)?|Taguig(?:\\s+City)?|Pasay(?:\\s+City)?|Pasig(?:\\s+City)?|Mandaluyong(?:\\s+City)?|Manila(?:\\s+City)?|Para[nñ]aque(?:\\s+City)?|Muntinlupa(?:\\s+City)?|Marikina(?:\\s+City)?|Caloocan(?:\\s+City)?|Valenzuela(?:\\s+City)?|Malabon(?:\\s+City)?|Navotas(?:\\s+City)?|Pateros';
+
+/**
+ * Infers an explicit Metro Manila (NCR) city from scraped text, stripping "Metro Manila"
+ * first so "Metro Manila" never falsely resolves to the City of Manila.
+ */
+export function inferMetroManilaCityFromText(text: string): string | null {
+  if (!text) return null;
+  const withoutRegion = text
+    .replace(/\bmetro\s+manila\b/gi, ' ')
+    .replace(/\bnational\s+capital\s+region\b/gi, ' ')
+    .replace(/\bphilippines\b/gi, ' ');
+
+  // 1. Check explicit NCR cities (excluding bare "Manila") ignoring trailing "near ..." clauses first
+  const primaryText = withoutRegion.replace(/\bnear\s+.*$/i, ' ');
+  for (const entry of NCR_EXPLICIT_CITY_PATTERNS) {
+    if (entry.city === 'Manila') continue;
+    if (entry.regex.test(primaryText)) {
+      return entry.city;
+    }
+  }
+
+  // 2. Check specific landmarks (e.g. Manila Bay -> Pasay, New Manila -> Quezon City, BGC -> Taguig)
+  for (const entry of NCR_LANDMARK_CITY_PATTERNS) {
+    if (entry.regex.test(primaryText)) {
+      return entry.city;
+    }
+  }
+
+  // 3. Check bare "Manila" (after stripping "Manila Bay" / "New Manila" so they don't false-match)
+  const withoutManilaCompounds = primaryText
+    .replace(/\bmanila\s+bay\b/gi, ' ')
+    .replace(/\bnew\s+manila\b/gi, ' ');
+  if (/\bmanila(?:\s+city)?\b/i.test(withoutManilaCompounds)) {
+    return 'Manila';
+  }
+
+  // 4. Fallback to full text (including "near ..." if primary text had no city/landmark)
+  for (const entry of NCR_EXPLICIT_CITY_PATTERNS) {
+    if (entry.city === 'Manila') continue;
+    if (entry.regex.test(withoutRegion)) {
+      return entry.city;
+    }
+  }
+  for (const entry of NCR_LANDMARK_CITY_PATTERNS) {
+    if (entry.regex.test(withoutRegion)) {
+      return entry.city;
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Cleans scraped or cached portal titles and resolves missing/generic "Metro Manila"
+ * city tags into the listing's actual NCR city (e.g. "Barangay 2, Pasay", "BGC, Taguig").
+ */
+export function sanitizeListingTitleAndLocation(input: {
+  title: string;
+  buildingName: string;
+  barangay: string;
+  city: string;
+}): { title: string; barangay: string; city: string } {
+  const rawCity = (input.city || '').trim();
+  const isGenericCity = !rawCity || /^metro\s+manila$/i.test(rawCity);
+
+  // Extract explicit trailing "<City>, Metro Manila" or "Metro Manila <City>," before inferring
+  const trailingFooterRegex = new RegExp(
+    `(?:,\\s*|\\s+)?(${TRAILING_CITY_LIST})\\s*,\\s*Metro\\s+Manila[,\\s-]*$`,
+    'i'
+  );
+  const fusedRegionCityRegex = new RegExp(
+    `(?:,\\s*|\\s+)?Metro\\s+Manila\\s+(${TRAILING_CITY_LIST})[,\\s-]*$`,
+    'i'
+  );
+
+  let resolvedCity = isGenericCity ? '' : rawCity;
+  const footerMatch =
+    input.title.match(trailingFooterRegex) || input.title.match(fusedRegionCityRegex);
+  if (isGenericCity && footerMatch?.[1]) {
+    resolvedCity = inferMetroManilaCityFromText(footerMatch[1]) || footerMatch[1].trim();
+  }
+  if (!resolvedCity) {
+    resolvedCity =
+      inferMetroManilaCityFromText(`${input.barangay} ${input.title} ${input.buildingName}`) ||
+      'Metro Manila';
+  }
+
+  // Clean title: remove fused "Metro Manila <City>,", trailing "<City>, Metro Manila", bare ", Metro Manila", dangling punctuation
+  let cleanTitle = (input.title || '')
+    .replace(/\bfor\s+(?:sale\s+or\s+rent|rent\s+or\s+sale)\b/gi, 'for Rent')
+    .replace(trailingFooterRegex, '')
+    .replace(fusedRegionCityRegex, '')
+    .replace(/,?\s*Metro\s+Manila\s*$/i, '')
+    .replace(/,\s*Metro\s+Manila(?=\s*,|\s*$)/gi, '')
+    .replace(/\s*,\s*,+/g, ', ')
+    .replace(/[\s,\-–—|/:]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
+  // If stripping left a trailing standalone city duplicate right after comma (e.g. "... BGC, Taguig" is ok, "... BGC, Metro Manila Taguig" already stripped)
+  if (!cleanTitle) {
+    cleanTitle = input.buildingName || 'Rental Unit';
+  }
+
+  // Clean barangay: remove redundant ", Metro Manila" and attach resolved NCR city cleanly
+  let cleanBrgy = (input.barangay || '')
+    .replace(/,?\s*Metro\s+Manila\s*$/i, '')
+    .replace(/[\s,\-–—|/:]+$/g, '')
+    .trim();
+
+  if (!cleanBrgy || /^metro\s+manila$/i.test(cleanBrgy)) {
+    cleanBrgy = resolvedCity;
+  } else if (
+    resolvedCity &&
+    !/^metro\s+manila$/i.test(resolvedCity) &&
+    !cleanBrgy.toLowerCase().includes(resolvedCity.toLowerCase())
+  ) {
+    cleanBrgy = `${cleanBrgy}, ${resolvedCity}`;
+  }
+
+  return {
+    title: cleanTitle.slice(0, 120),
+    barangay: cleanBrgy.slice(0, 80),
+    city: resolvedCity.slice(0, 60),
+  };
+}
+
 export function detectPortalFromUrl(url: string | null | undefined): ListingPortal {
   if (!url) return 'other';
   const lower = url.toLowerCase();

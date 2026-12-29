@@ -2,7 +2,7 @@
 
 Living test specification used to define automated unit/integration tests and manual verification criteria for every new feature moving forward.
 
-## 1. Automated Test Suite (`npm test` — 56/56 Passing across 7 Suites)
+## 1. Automated Test Suite (`npm test` — 58/58 Passing across 7 Suites)
 
 ### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 8 tests)
 1. Live discovery feed endpoint availability & zero-quota default response contract (no Search warnings).
@@ -14,7 +14,7 @@ Living test specification used to define automated unit/integration tests and ma
 7. `POST /api/listings/record-observation` rejects invalid `buildingName`, `monthlyRentPhp < 1000`, or `floorAreaSqm < 6` (`400`) and updates anonymized barangay medians on valid input.
 8. Security hygiene: verifies `.gitignore`, `firestore.rules` ownership guards, share PII hygiene, and zero `GEMINI_API_KEY` leaks in `dist/`.
 
-### Suite 2: Listing Parser, PII Redaction & Deduplication (`tests/listings.test.ts` — 10 tests)
+### Suite 2: Listing Parser, PII Redaction & Deduplication (`tests/listings.test.ts` — 11 tests)
 1. Strips PH mobile numbers, Metro Manila landlines, emails, and contact handles.
 2. Parses messy Facebook Marketplace condo posts accurately without PII.
 3. Parses shorthand `"k"` rent notation (e.g., `18.5k/mo`) and studio units.
@@ -25,6 +25,7 @@ Living test specification used to define automated unit/integration tests and ma
 8. Parses live FilipinoHomes HTML cards cleanly and skips "Price on request" entries.
 9. Consolidates cross-portal duplicates with developer-prefix variations within `±2 sqm` & `±8%` rent tolerance, retaining lowest observed rent.
 10. Builds safe external Browse & Paste search URLs for WAF-blocked portals (Lamudi, Rentpad, Carousell, Facebook Marketplace).
+11. Extracts actual NCR cities and cleans fused city/trailing-comma DotProperty titles on broad `"Metro Manila"` searches and cached records.
 
 ### Suite 3: Split-TTL Market Store & Barangay Medians (`tests/marketStore.test.ts` — 3 tests)
 1. Caches discovery feed with 48h TTL and detects price drops on matching `dedupeKey`.
@@ -64,7 +65,7 @@ Living test specification used to define automated unit/integration tests and ma
 10. Rejects dining, lifestyle, PPP seminar, corporate-earnings, and halted-project false positives (`Philstar Life`, `Philippine Primer`, PPP Code sessions, `MAP: Makati Subway Project`) while accepting genuine Metro Manila fires, power/water outages, floods, and roadworks.
 11. Enforces barangay/city geographic relevance (preventing cross-city leakage and bare `"Metro Manila"` false matches) and sanitizes citations with zero mid-word truncation and no duplicate publisher suffixes.
 
-### Suite 7: Progressive Discover Livability Preview (`tests/discoverPreview.test.ts` — 8 tests)
+### Suite 7: Progressive Discover Livability Preview (`tests/discoverPreview.test.ts` — 9 tests)
 1. Resolves per-listing local Metro Manila medians without falling back to an unrelated Target Work CBD (`BGC ₱1,200/sqm`) and verifies QC/Parañaque/Chino Roces accuracy.
 2. Resolves deterministic Metro Manila area centroids for fallback geocoding.
 3. Canonicalizes building preview keys across developer prefixes and tower labels.
@@ -73,6 +74,7 @@ Living test specification used to define automated unit/integration tests and ma
 6. Validates Metro Manila bounding boxes in Photon and Nominatim free geocoder parsers.
 7. Computes deterministic `S3` hazard and `S6` connectivity preview scores accurately.
 8. Persists Evaluate non-Google refreshes into the 30-day preview cache and attaches per-listing medians + cached previews to Discover listings.
+9. Keeps `Complete (6/6)` cards strictly sorted descending even while `Estimated` cards are scroll-pinned, flags severe `<40` pillars accurately, and repairs cached generic `"Metro Manila"` records into real NCR cities.
 
 ---
 
