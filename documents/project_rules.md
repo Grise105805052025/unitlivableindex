@@ -6,7 +6,7 @@ Standing workflow, documentation, and UX rules that apply across all future work
 - **`/documents` is the permanent source of truth**: All project artifacts must be mirrored in the project root `/documents` folder so they survive workspace resets and snapshots.
 - **Auto-load on session resume**: Always load files from `/documents` into the AI Studio artifacts folder whenever any artifact is missing.
 - **Sync on every plan or update**: Every time a new plan or artifact is created or updated, sync it immediately with `/documents` so both folders stay identical with zero missing files.
-- **Documented plans only (no mockup files in artifacts)**: Only track documented plans, specifications, rules, and audits in `/documents` and the artifacts section—never keep generated mockup image files or temporary visual mockup docs in the artifacts section.
+- **Only track app-used images (never reference screenshots or mockups)**: Only track documented plans, specifications, rules, and audits in `/documents` and the artifacts section—never keep generated mockup image files or temporary visual mockup docs in artifacts. Only track image files that are actively used by the app (such as `LOGO_1b0e8e4c.webp` and PWA icons) unless the user explicitly instructs otherwise. All chat-attached reference images saved under `public/assets/aistudio/` are ignored in `.gitignore` by default (with explicit `!` allowlist entries only for images used in the app) and must be deleted once the referenced concern is addressed.
 
 ## 2. Artifact Naming & Structure
 - Do **not** include the application name or version numbers in artifact titles.

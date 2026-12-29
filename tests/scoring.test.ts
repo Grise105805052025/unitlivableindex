@@ -114,25 +114,32 @@ describe('Six-Pillar Scoring Engine (src/lib/scoring.ts)', () => {
     assert.deepEqual(fallback, PERSONA_PRESETS.balanced.weights);
   });
 
-  it('computes S1 Value for Money boundaries (<=0.7 -> 100, 1.0 -> 50, >=1.3 -> 0)', () => {
+  it('computes S1 Value for Money using asymptotic log-ratio curve anchored at 75 for exact median', () => {
+    const steal = computeLivableScorecard(
+      createBaseEvaluation({ monthlyRentPhp: 15000, floorAreaSqm: 30, areaMedianPricePerSqm: 1000 }),
+      PERSONA_PRESETS.balanced.weights
+    );
+    assert.equal(steal.pillars.S1.score, 97); // 0.50x -> 96.875 -> 97
+
     const great = computeLivableScorecard(
       createBaseEvaluation({ monthlyRentPhp: 21000, floorAreaSqm: 30, areaMedianPricePerSqm: 1000 }),
       PERSONA_PRESETS.balanced.weights
     );
-    assert.equal(great.pillars.S1.score, 100);
+    assert.equal(great.pillars.S1.score, 91); // 0.70x -> 91.425 -> 91
     assert.equal(great.pricePerSqm, 700);
+    assert.ok((steal.pillars.S1.score ?? 0) > (great.pillars.S1.score ?? 0));
 
     const atMedian = computeLivableScorecard(
       createBaseEvaluation({ monthlyRentPhp: 30000, floorAreaSqm: 30, areaMedianPricePerSqm: 1000 }),
       PERSONA_PRESETS.balanced.weights
     );
-    assert.equal(atMedian.pillars.S1.score, 50);
+    assert.equal(atMedian.pillars.S1.score, 75); // 1.00x -> 75
 
     const overpriced = computeLivableScorecard(
       createBaseEvaluation({ monthlyRentPhp: 42000, floorAreaSqm: 30, areaMedianPricePerSqm: 1000 }),
       PERSONA_PRESETS.balanced.weights
     );
-    assert.equal(overpriced.pillars.S1.score, 0);
+    assert.equal(overpriced.pillars.S1.score, 27); // 1.40x -> 75 / 1.4^3 = 27.3 -> 27
 
     const invalidArea = computeLivableScorecard(
       createBaseEvaluation({ floorAreaSqm: 0 }),

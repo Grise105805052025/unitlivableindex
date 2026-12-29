@@ -1,5 +1,17 @@
 import { estimateAreaMedianRate } from './benchmarks';
-import type { CbdId } from './scoring';
+import {
+  clamp,
+  computeS1ValueScore,
+  getScoreTier,
+  normalizeWeights,
+  type CbdId,
+  type FaultProximityTier,
+  type FireRiskTier,
+  type FloodRiskTier,
+  type IndoorSignalTier,
+  type PillarWeights,
+  type ScoreTier,
+} from './scoring';
 
 export type ListingPortal =
   | 'rent_ph'
@@ -30,9 +42,34 @@ export interface ListingSourceLink {
   snippet?: string;
 }
 
+export interface BuildingPreviewProfile {
+  buildingKey: string;
+  geoSource: 'osm_photon' | 'osm_nominatim' | 'barangay_centroid' | 'evaluate_refresh';
+  s2TransitScore: number | null;
+  sakayRoutesWithinWalk: number | null;
+  sakayRoutesInBarangay: number | null;
+  sakayModesWithinWalk: number | null;
+  s3HazardScore: number | null;
+  floodRiskTier: FloodRiskTier;
+  faultProximityTier: FaultProximityTier;
+  faultDistanceMeters: number | null;
+  fireRiskTier: FireRiskTier;
+  utilityOutageClusters: number | null;
+  siteElevationMeters: number | null;
+  basinDipMeters: number | null;
+  s6ConnectivityScore: number | null;
+  fiberProviders: string[];
+  fiberChecked: boolean;
+  indoorSignalTier: IndoorSignalTier;
+  updatedAt: string;
+  expiresAt: string;
+  source: 'discover_preview' | 'evaluate_refresh';
+}
+
 export interface DiscoveredListing {
   id: string;
   dedupeKey: string;
+  buildingKey?: string;
   title: string;
   buildingName: string;
   barangay: string;
@@ -47,6 +84,35 @@ export interface DiscoveredListing {
   highlights: string[];
   observedAt: string;
   expiresAt: string;
+  localMedianPhpPerSqm?: number;
+  localMedianArea?: string;
+  localMedianSampleSize?: number;
+  localMedianConfidence?: 'verified' | 'preliminary' | 'baseline';
+  previewProfile?: BuildingPreviewProfile | null;
+}
+
+export type DiscoverSortKey =
+  | 'highest_score'
+  | 'best_value'
+  | 'lowest_rent'
+  | 'lowest_sqm'
+  | 'price_drops';
+
+export type DiscoverCompletenessState = 'complete' | 'estimated' | 'calculating' | 'incomplete';
+
+export interface WeightedPreviewResult {
+  score: number | null;
+  tier: ScoreTier;
+  coveredCount: number;
+  totalCount: 6;
+  pillars: {
+    S1: number | null;
+    S2: number | null;
+    S3: number | null;
+    S4: number | null;
+    S5: number | null;
+    S6: number | null;
+  };
 }
 
 export interface BarangayMedianInfo {
@@ -210,6 +276,152 @@ export function computeDedupeKey(
   return `${bldgToken || 'listing'}_${unitType}_${areaBucket}`;
 }
 
+const CANONICAL_CITY_TOKENS: Array<{ match: string[]; token: string }> = [
+  { match: ['makati', 'salcedo', 'legazpi', 'legaspi', 'rockwell', 'poblacion', 'pio del pilar', 'chino roces'], token: 'makati' },
+  { match: ['taguig', 'bgc', 'bonifacio', 'mckinley', 'acacia estates', 'ususan'], token: 'taguig' },
+  { match: ['mandaluyong', 'greenfield', 'highway hills', 'shaw', 'boni', 'barangka'], token: 'mandaluyong' },
+  { match: ['pasig', 'kapitolyo', 'ortigas', 'ugong'], token: 'pasig' },
+  { match: ['quezon', 'qc', 'katipunan', 'cubao', 'diliman', 'eastwood', 'vertis', 'timog', 'tomas morato', 'batasan', 'commonwealth', 'fairview', 'novaliches'], token: 'quezon_city' },
+  { match: ['pasay', 'bay area', 'moa', 'aseana', 'manila bay', 'roxas blvd'], token: 'pasay' },
+  { match: ['muntinlupa', 'alabang', 'filinvest'], token: 'muntinlupa' },
+  { match: ['paranaque', 'parañaque', 'bf homes', 'sucat', 'bicutan'], token: 'paranaque' },
+  { match: ['san juan', 'greenhills'], token: 'san_juan' },
+  { match: ['marikina'], token: 'marikina' },
+  { match: ['las pinas', 'las piñas'], token: 'las_pinas' },
+  { match: ['caloocan'], token: 'caloocan' },
+  { match: ['valenzuela'], token: 'valenzuela' },
+  { match: ['manila', 'taft', 'malate', 'ermita', 'sampaloc', 'binondo', 'espana', 'españa'], token: 'manila' },
+];
+
+export function extractCanonicalCityToken(cityOrArea: string): string {
+  const lower = (cityOrArea || '')
+    .toLowerCase()
+    .replace(/\b(metro\s+manila|national\s+capital\s+region|ncr|philippines)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  for (const entry of CANONICAL_CITY_TOKENS) {
+    if (entry.match.some((kw) => lower.includes(kw))) {
+      return entry.token;
+    }
+  }
+  return normalizeBarangayKey(cityOrArea || 'metro_manila').slice(0, 24) || 'metro_manila';
+}
+
+export function computeBuildingPreviewKey(buildingName: string, cityOrArea: string): string {
+  const alias = normalizeBuildingAlias(buildingName, cityOrArea || 'unit');
+  const cityToken = extractCanonicalCityToken(cityOrArea);
+  return `bldg:${alias}:${cityToken}`;
+}
+
+/**
+ * Dynamically re-normalizes the 4 fast free-tier preview pillars (S1, S2 Sakay transit,
+ * S3 hazards, S6 fiber) using the user's active PillarWeights—matching computeLivableScorecard.
+ */
+export function computeWeightedPreviewScore(params: {
+  s1Score: number | null;
+  preview: BuildingPreviewProfile | null | undefined;
+  weights: Partial<PillarWeights>;
+}): WeightedPreviewResult {
+  const weights = normalizeWeights(params.weights);
+  const s1 = typeof params.s1Score === 'number' && Number.isFinite(params.s1Score) ? Math.round(clamp(params.s1Score, 0, 100)) : null;
+  const s2 =
+    params.preview && typeof params.preview.s2TransitScore === 'number' && Number.isFinite(params.preview.s2TransitScore)
+      ? Math.round(clamp(params.preview.s2TransitScore, 0, 100))
+      : null;
+  const s3 =
+    params.preview && typeof params.preview.s3HazardScore === 'number' && Number.isFinite(params.preview.s3HazardScore)
+      ? Math.round(clamp(params.preview.s3HazardScore, 0, 100))
+      : null;
+  const s6 =
+    params.preview && typeof params.preview.s6ConnectivityScore === 'number' && Number.isFinite(params.preview.s6ConnectivityScore)
+      ? Math.round(clamp(params.preview.s6ConnectivityScore, 0, 100))
+      : null;
+
+  const entries: Array<{ score: number | null; weight: number }> = [
+    { score: s1, weight: weights.w1 },
+    { score: s2, weight: weights.w2 },
+    { score: s3, weight: weights.w3 },
+    { score: s6, weight: weights.w6 },
+  ];
+
+  const available = entries.filter((e): e is { score: number; weight: number } => e.score !== null);
+  const totalWeight = available.reduce((acc, e) => acc + e.weight, 0);
+
+  if (available.length === 0 || totalWeight <= 0) {
+    return {
+      score: null,
+      tier: 'No Data',
+      coveredCount: 0,
+      totalCount: 6,
+      pillars: { S1: s1, S2: s2, S3: s3, S4: null, S5: null, S6: s6 },
+    };
+  }
+
+  const composite = available.reduce((acc, e) => acc + e.score * (e.weight / totalWeight), 0);
+  const rounded = Math.round(clamp(composite, 0, 100));
+
+  return {
+    score: rounded,
+    tier: getScoreTier(rounded),
+    coveredCount: available.length,
+    totalCount: 6,
+    pillars: { S1: s1, S2: s2, S3: s3, S4: null, S5: null, S6: s6 },
+  };
+}
+
+export interface SortableDiscoverItem<T> {
+  listing: T;
+  completeness: DiscoverCompletenessState;
+  effectiveScore: number | null;
+  s1Score: number | null;
+  monthlyRentPhp: number | null;
+  pricePerSqm: number | null;
+  priceDropPhp: number | null;
+}
+
+const COMPLETENESS_RANK: Record<DiscoverCompletenessState, number> = {
+  complete: 0,
+  estimated: 1,
+  calculating: 2,
+  incomplete: 3,
+};
+
+/**
+ * Sorts Discover items:
+ * - Under 'highest_score' (default): Complete (6/6) always first -> Estimated (4/6) -> Calculating -> Incomplete,
+ *   then highest score descending within each tier.
+ * - Under explicit price/value/drop sorts: respects pure value/price/drop order.
+ */
+export function sortDiscoverItems<T>(
+  items: Array<SortableDiscoverItem<T>>,
+  sortBy: DiscoverSortKey
+): Array<SortableDiscoverItem<T>> {
+  return [...items].sort((a, b) => {
+    if (sortBy === 'lowest_rent') {
+      return (a.monthlyRentPhp ?? 9999999) - (b.monthlyRentPhp ?? 9999999);
+    }
+    if (sortBy === 'lowest_sqm') {
+      return (a.pricePerSqm ?? 9999999) - (b.pricePerSqm ?? 9999999);
+    }
+    if (sortBy === 'price_drops') {
+      return (b.priceDropPhp ?? -1) - (a.priceDropPhp ?? -1);
+    }
+    if (sortBy === 'best_value') {
+      const s1Diff = (b.s1Score ?? -1) - (a.s1Score ?? -1);
+      if (s1Diff !== 0) return s1Diff;
+      return (b.effectiveScore ?? -1) - (a.effectiveScore ?? -1);
+    }
+    // Default: 'highest_score' — Complete (6/6) first on top, then Estimated (4/6), then Calculating/Incomplete
+    const rankDiff = COMPLETENESS_RANK[a.completeness] - COMPLETENESS_RANK[b.completeness];
+    if (rankDiff !== 0) return rankDiff;
+    const scoreDiff = (b.effectiveScore ?? -1) - (a.effectiveScore ?? -1);
+    if (scoreDiff !== 0) return scoreDiff;
+    const s1Diff = (b.s1Score ?? -1) - (a.s1Score ?? -1);
+    if (s1Diff !== 0) return s1Diff;
+    return (a.monthlyRentPhp ?? 9999999) - (b.monthlyRentPhp ?? 9999999);
+  });
+}
+
 export function detectPortalFromUrl(url: string | null | undefined): ListingPortal {
   if (!url) return 'other';
   const lower = url.toLowerCase();
@@ -302,14 +514,7 @@ export function computeS1Preview(
   const ratio = pricePerSqm / areaMedianPhpPerSqm;
   const pctDiff = Math.round((ratio - 1) * 100);
 
-  let estimatedS1Score: number;
-  if (ratio <= 0.7) {
-    estimatedS1Score = 100;
-  } else if (ratio >= 1.3) {
-    estimatedS1Score = 0;
-  } else {
-    estimatedS1Score = Math.round(Math.max(0, Math.min(100, 100 - ((ratio - 0.7) / 0.6) * 100)));
-  }
+  const estimatedS1Score = Math.round(computeS1ValueScore(ratio));
 
   const verdict: S1Preview['verdict'] =
     ratio <= 0.92

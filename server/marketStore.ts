@@ -2,8 +2,10 @@ import fs from 'fs';
 import path from 'path';
 import { estimateAreaMedianRate } from '../src/lib/benchmarks';
 import {
+  computeBuildingPreviewKey,
   normalizeBarangayKey,
   type BarangayMedianInfo,
+  type BuildingPreviewProfile,
   type DiscoveredListing,
   type ListingPortal,
   type UnitType,
@@ -24,6 +26,8 @@ export const ACTIVE_FEED_TTL_MS = 48 * 60 * 60 * 1000; // 48 hours
 export const ACTIVE_FEED_SOFT_STALE_MS = 24 * 60 * 60 * 1000; // 24 hours
 export const MARKET_LEDGER_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 export const HAZARD_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
+export const BUILDING_GEO_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days (ODbL OSM / centroid only)
+export const BUILDING_PREVIEW_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days (non-Google pillars only)
 
 // Plausible Metro Manila long-term rental PHP/sqm guardrails to drop broker typos ("PHP 1/mo")
 const MIN_VALID_PHP_PER_SQM = 150;
@@ -84,16 +88,30 @@ export interface HazardProfileCacheRecord {
   expiresAt: string;
 }
 
+export interface BuildingGeoCacheRecord {
+  buildingKey: string;
+  lat: number;
+  lng: number;
+  displayLabel: string;
+  source: 'osm_photon' | 'osm_nominatim' | 'barangay_centroid';
+  updatedAt: string;
+  expiresAt: string;
+}
+
 interface PersistedStoreShape {
   discoveryCache: Record<string, DiscoveryCacheRecord>;
   priceObservations: Record<string, PriceObservationRecord>;
   hazardProfiles: Record<string, HazardProfileCacheRecord>;
+  buildingGeos: Record<string, BuildingGeoCacheRecord>;
+  buildingPreviews: Record<string, BuildingPreviewProfile>;
 }
 
 let store: PersistedStoreShape = {
   discoveryCache: {},
   priceObservations: {},
   hazardProfiles: {},
+  buildingGeos: {},
+  buildingPreviews: {},
 };
 
 let initialized = false;
@@ -109,6 +127,8 @@ function ensureLoaded(): void {
         discoveryCache: parsed.discoveryCache || {},
         priceObservations: parsed.priceObservations || {},
         hazardProfiles: parsed.hazardProfiles || {},
+        buildingGeos: parsed.buildingGeos || {},
+        buildingPreviews: parsed.buildingPreviews || {},
       };
     }
   } catch (err) {
@@ -149,6 +169,20 @@ export function pruneExpiredRecords(): void {
   for (const [k, rec] of Object.entries(store.hazardProfiles)) {
     if (Date.parse(rec.expiresAt) <= now) {
       delete store.hazardProfiles[k];
+      changed = true;
+    }
+  }
+
+  for (const [k, rec] of Object.entries(store.buildingGeos)) {
+    if (Date.parse(rec.expiresAt) <= now) {
+      delete store.buildingGeos[k];
+      changed = true;
+    }
+  }
+
+  for (const [k, rec] of Object.entries(store.buildingPreviews)) {
+    if (Date.parse(rec.expiresAt) <= now) {
+      delete store.buildingPreviews[k];
       changed = true;
     }
   }
@@ -347,18 +381,25 @@ function percentile(sorted: number[], p: number): number {
  */
 export function computeBarangayMedian(
   locationText: string,
-  targetCbdId?: CbdId
+  targetCbdId?: CbdId,
+  baselineHintText?: string
 ): BarangayMedianInfo {
   ensureLoaded();
   pruneExpiredRecords();
 
   const targetKey = normalizeBarangayKey(locationText);
   const tokens = targetKey.split('_').filter((t) => t.length >= 3);
-  const baseline = estimateAreaMedianRate(locationText, targetCbdId || 'ayala');
+  const baseline = estimateAreaMedianRate(
+    baselineHintText ? `${locationText} ${baselineHintText}` : locationText,
+    targetCbdId
+  );
 
   const matching = Object.values(store.priceObservations).filter((obs) => {
     if (obs.barangayKey === targetKey) return true;
-    if (obs.barangayKey.includes(targetKey) || targetKey.includes(obs.barangayKey)) return true;
+    if (obs.barangayKey.includes(targetKey)) return true;
+    // Only allow broader obs key to match when targetKey itself is a single token
+    // so specific barangays like "pio_del_pilar_makati" aren't skewed by broad "makati" CBD listings.
+    if (tokens.length <= 1 && targetKey.includes(obs.barangayKey)) return true;
     return tokens.length > 0 && tokens.every((tok) => obs.barangayKey.includes(tok));
   });
 
@@ -446,4 +487,115 @@ export function saveHazardProfileCache(
   store.hazardProfiles[locationKey] = record;
   persistToDisk();
   return record;
+}
+
+export function getCachedBuildingGeo(buildingKey: string): BuildingGeoCacheRecord | null {
+  ensureLoaded();
+  const rec = store.buildingGeos[buildingKey];
+  if (!rec) return null;
+  if (Date.parse(rec.expiresAt) <= Date.now()) {
+    delete store.buildingGeos[buildingKey];
+    persistToDisk();
+    return null;
+  }
+  return rec;
+}
+
+export function saveBuildingGeoCache(
+  geo: Omit<BuildingGeoCacheRecord, 'updatedAt' | 'expiresAt'>
+): BuildingGeoCacheRecord {
+  ensureLoaded();
+  const now = Date.now();
+  const record: BuildingGeoCacheRecord = {
+    ...geo,
+    updatedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + BUILDING_GEO_TTL_MS).toISOString(),
+  };
+  const keys = Object.keys(store.buildingGeos);
+  if (keys.length > 500) {
+    delete store.buildingGeos[keys[0]];
+  }
+  store.buildingGeos[geo.buildingKey] = record;
+  persistToDisk();
+  return record;
+}
+
+export function getCachedBuildingPreview(buildingKey: string): BuildingPreviewProfile | null {
+  ensureLoaded();
+  const rec = store.buildingPreviews[buildingKey];
+  if (!rec) return null;
+  if (Date.parse(rec.expiresAt) <= Date.now()) {
+    delete store.buildingPreviews[buildingKey];
+    persistToDisk();
+    return null;
+  }
+  return rec;
+}
+
+export function saveBuildingPreviewCache(
+  profile: Omit<BuildingPreviewProfile, 'updatedAt' | 'expiresAt'>
+): BuildingPreviewProfile {
+  ensureLoaded();
+  const now = Date.now();
+  const record: BuildingPreviewProfile = {
+    ...profile,
+    updatedAt: new Date(now).toISOString(),
+    expiresAt: new Date(now + BUILDING_PREVIEW_TTL_MS).toISOString(),
+  };
+  const keys = Object.keys(store.buildingPreviews);
+  if (keys.length > 500) {
+    delete store.buildingPreviews[keys[0]];
+  }
+  store.buildingPreviews[profile.buildingKey] = record;
+  persistToDisk();
+  return record;
+}
+
+/**
+ * Attaches each listing's OWN local barangay/city 30-day median (never cross-city CBD fallback)
+ * plus its canonical buildingKey and any warm 30-day cached non-Google BuildingPreviewProfile.
+ */
+export function attachLocalMediansAndCachedPreviews(
+  listings: DiscoveredListing[],
+  targetCbdId?: CbdId
+): DiscoveredListing[] {
+  ensureLoaded();
+  pruneExpiredRecords();
+
+  return listings.map((listing) => {
+    const cleanBrgy = (listing.barangay || '').trim();
+    const cleanCity = (listing.city || '').trim();
+    const areaParts: string[] = [];
+    if (cleanBrgy && cleanBrgy.toLowerCase() !== 'metro manila') {
+      areaParts.push(cleanBrgy);
+    }
+    if (
+      cleanCity &&
+      cleanCity.toLowerCase() !== 'metro manila' &&
+      !cleanBrgy.toLowerCase().includes(cleanCity.toLowerCase())
+    ) {
+      areaParts.push(cleanCity);
+    }
+    const areaQuery = areaParts.join(', ') || listing.buildingName || 'Metro Manila';
+    // Pass undefined for targetCbdId so obscure barangays never get skewed by an unrelated Work CBD (e.g. BGC ₱1,200/sqm)
+    const localMedian = computeBarangayMedian(areaQuery, undefined, listing.buildingName);
+    const cityContext =
+      cleanCity && cleanCity.toLowerCase() !== 'metro manila'
+        ? `${cleanBrgy} ${cleanCity}`.trim()
+        : `${cleanBrgy} ${listing.buildingName}`.trim() || 'Metro Manila';
+    const buildingKey =
+      listing.buildingKey ||
+      computeBuildingPreviewKey(listing.buildingName, cityContext);
+    const cachedPreview = getCachedBuildingPreview(buildingKey);
+
+    return {
+      ...listing,
+      buildingKey,
+      localMedianPhpPerSqm: localMedian.medianPhpPerSqm,
+      localMedianArea: localMedian.displayArea,
+      localMedianSampleSize: localMedian.sampleSize,
+      localMedianConfidence: localMedian.confidence,
+      previewProfile: cachedPreview,
+    };
+  });
 }

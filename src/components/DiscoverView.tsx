@@ -1,6 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  ArrowUpDown,
   Building2,
   ClipboardPaste,
   ExternalLink,
@@ -14,33 +15,55 @@ import { METRO_MANILA_CBDS } from '../lib/benchmarks';
 import {
   buildBaselineMedianInfo,
   buildExternalPortalSearchUrls,
+  computeBuildingPreviewKey,
   computeS1Preview,
+  computeWeightedPreviewScore,
   DIRECT_ZERO_QUOTA_PORTALS,
   FURNISHING_LABELS,
   OPT_IN_WEB_INDEX_PORTALS,
   PORTAL_LABELS,
+  sortDiscoverItems,
   UNIT_TYPE_LABELS,
   type BarangayMedianInfo,
+  type BuildingPreviewProfile,
+  type DiscoverCompletenessState,
   type DiscoveredListing,
   type DiscoverListingsResponse,
+  type DiscoverSortKey,
   type ListingPortal,
+  type S1Preview,
   type UnitType,
 } from '../lib/listings';
-import type { CbdId } from '../lib/scoring';
+import {
+  computeLivableScorecard,
+  type CbdId,
+  type ComputedScorecard,
+  type PillarKey,
+  type PillarWeights,
+  type RentalEvaluation,
+} from '../lib/scoring';
 import { AreaAutocompleteInput } from './AreaAutocompleteInput';
 import { DiscoveryHighlightsCarousel } from './DiscoveryHighlightsCarousel';
+import { FlipScoreBadge, PillarCoverageStrip } from './FlipScoreBadge';
 import { PasteListingSheet, type ListingHandoffPayload } from './PasteListingSheet';
+
+export interface CompleteEvaluationEntry {
+  listingId?: string;
+  buildingKey: string;
+  evaluation: RentalEvaluation;
+}
 
 interface DiscoverViewProps {
   defaultCbdId: CbdId;
+  activeWeights: PillarWeights;
   resolvingListingId: string | null;
+  completeEvaluations: CompleteEvaluationEntry[];
+  refreshedPreviews: Record<string, BuildingPreviewProfile>;
   isActive?: boolean;
   onCbdChange: (cbdId: CbdId) => void;
   onScoreListing: (payload: ListingHandoffPayload, listingId?: string) => Promise<void>;
   onJumpToManualEvaluate: () => void;
 }
-
-type SortKey = 'best_value' | 'lowest_rent' | 'lowest_sqm' | 'price_drops';
 
 const QUICK_AREAS = [
   'Salcedo Village, Makati',
@@ -67,9 +90,246 @@ function formatRelativeAge(isoString: string): string {
   return `${Math.round(hrs / 24)}d ago`;
 }
 
+interface ResolvedDiscoverCardModel {
+  listing: DiscoveredListing;
+  buildingKey: string;
+  localMedianRate: number;
+  localMedianLabel: string;
+  localMedianSampleSize: number;
+  localMedianConfidence: 'verified' | 'preliminary' | 'baseline';
+  s1: S1Preview | null;
+  completeness: DiscoverCompletenessState;
+  effectiveScore: number | null;
+  coveredCount: number;
+  pillars: Record<PillarKey, number | null>;
+  completeScorecard: ComputedScorecard | null;
+  priceDropPhp: number | null;
+  pricePerSqm: number | null;
+}
+
+interface DiscoverListingCardProps {
+  model: ResolvedDiscoverCardModel;
+  isResolvingThis: boolean;
+  anyResolving: boolean;
+  revealGeneration: number;
+  onVisibilityChange: (buildingKey: string, isVisible: boolean) => void;
+  onScoreClick: (model: ResolvedDiscoverCardModel) => void;
+}
+
+function DiscoverListingCard({
+  model,
+  isResolvingThis,
+  anyResolving,
+  revealGeneration,
+  onVisibilityChange,
+  onScoreClick,
+}: DiscoverListingCardProps) {
+  const { listing, buildingKey, s1, completeness, effectiveScore, coveredCount, pillars, priceDropPhp } =
+    model;
+  const cardRef = useRef<HTMLElement | null>(null);
+  const [isVisible, setIsVisible] = useState(false);
+
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsVisible(true);
+      onVisibilityChange(buildingKey, true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        const visible = Boolean(entry?.isIntersecting);
+        setIsVisible(visible);
+        onVisibilityChange(buildingKey, visible);
+      },
+      { rootMargin: '80px 0px', threshold: 0.06 }
+    );
+
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      onVisibilityChange(buildingKey, false);
+    };
+  }, [buildingKey, onVisibilityChange]);
+
+  const isComplete = completeness === 'complete';
+  const furnishingText = FURNISHING_LABELS[listing.furnishing];
+  const shortMedianArea = model.localMedianLabel.split(',')[0].trim() || 'local';
+
+  return (
+    <article
+      ref={cardRef}
+      className={`rounded-2xl overflow-hidden flex flex-col justify-between transition-colors ${
+        isComplete
+          ? 'bg-white border border-teal-300/90 shadow-xs hover:border-teal-400'
+          : 'bg-white border border-slate-200 hover:border-slate-300'
+      }`}
+    >
+      {/* Top Identity + Animated Score Readout Band */}
+      <div className="flex-1 flex flex-col">
+        <div
+          className={`p-4 sm:p-5 pb-3 space-y-2.5 ${
+            isComplete ? 'bg-teal-50/35 border-b border-teal-100/80' : ''
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0 space-y-1">
+              <h2 className="text-base font-bold text-slate-900 leading-snug">
+                {listing.buildingName}
+              </h2>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                {[
+                  listing.barangay +
+                    (listing.city &&
+                    !listing.barangay.toLowerCase().includes(listing.city.toLowerCase())
+                      ? `, ${listing.city}`
+                      : ''),
+                  UNIT_TYPE_LABELS[listing.unitType],
+                  furnishingText,
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            </div>
+
+            <FlipScoreBadge
+              score={effectiveScore}
+              completeness={completeness}
+              coveredCount={coveredCount}
+              isVisible={isVisible}
+              revealGeneration={revealGeneration}
+            />
+          </div>
+
+          <PillarCoverageStrip completeness={completeness} pillars={pillars} />
+        </div>
+
+        {/* Body: Listing Title, Rent, Local S1 Verdict & Highlights */}
+        <div className="px-4 sm:px-5 py-3 space-y-2">
+          {listing.title.toLowerCase() !== listing.buildingName.toLowerCase() && (
+            <p className="text-xs text-slate-600 leading-snug">{listing.title}</p>
+          )}
+
+          <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="text-base sm:text-lg font-mono font-bold tabular-nums text-slate-900">
+              {listing.monthlyRentPhp
+                ? `PHP ${listing.monthlyRentPhp.toLocaleString()}/mo`
+                : 'Rent not listed'}
+            </span>
+            {priceDropPhp && (
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>−PHP {priceDropPhp.toLocaleString()}</span>
+              </span>
+            )}
+            <span className="text-xs font-mono tabular-nums text-slate-600">
+              {listing.floorAreaSqm ? `${listing.floorAreaSqm} sqm` : 'Area not listed'}
+              {s1 ? ` · PHP ${s1.pricePerSqm.toLocaleString()}/sqm` : ''}
+            </span>
+          </div>
+
+          {s1 ? (
+            <div className="text-xs text-slate-600 leading-snug">
+              <span
+                className={`font-semibold ${
+                  s1.ratio <= 0.94
+                    ? 'text-emerald-700'
+                    : s1.ratio <= 1.07
+                      ? 'text-amber-700'
+                      : 'text-orange-700'
+                }`}
+              >
+                {s1.verdict}
+              </span>
+              {' · '}
+              {s1.pctDiff === 0
+                ? `At ${shortMedianArea} median`
+                : s1.pctDiff < 0
+                  ? `${Math.abs(s1.pctDiff)}% below ${shortMedianArea} median`
+                  : `${s1.pctDiff}% above ${shortMedianArea} median`}
+              <span className="text-slate-400 font-mono tabular-nums">
+                {' '}
+                (₱{s1.areaMedian.toLocaleString()}/sqm)
+              </span>
+            </div>
+          ) : (
+            <div className="text-xs text-slate-500">
+              Enter sqm on tap to include Value for Money (S1)
+            </div>
+          )}
+
+          {listing.highlights.length > 0 && (
+            <div className="text-xs text-slate-500 leading-relaxed">
+              {listing.highlights.join(' · ')}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Footer: Source Verification Links + Score Livability / View Scorecard CTA */}
+      <div className="px-4 sm:px-5 py-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500">
+          {listing.sources.length > 1 && (
+            <span className="font-semibold text-[#0F766E]">
+              {listing.sources.length} portals merged
+            </span>
+          )}
+          {listing.sources.map((src, idx) =>
+            src.url ? (
+              <a
+                key={`${src.portal}_${idx}`}
+                href={src.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-[#0F766E] hover:underline"
+              >
+                <span>{src.label}</span>
+                <ExternalLink className="w-3 h-3" aria-hidden="true" />
+              </a>
+            ) : (
+              <span key={`${src.portal}_${idx}`} className="font-medium text-slate-600">
+                {src.label}
+              </span>
+            )
+          )}
+          <span>{formatRelativeAge(listing.observedAt)}</span>
+        </div>
+
+        <button
+          type="button"
+          disabled={anyResolving}
+          onClick={() => onScoreClick(model)}
+          className={`min-h-[44px] inline-flex items-center gap-1.5 rounded-xl px-4 text-xs font-semibold disabled:opacity-50 transition-colors shrink-0 cursor-pointer ${
+            isComplete
+              ? 'bg-slate-900 text-white hover:bg-slate-800'
+              : 'bg-[#0F766E] text-white hover:bg-[#115E59]'
+          }`}
+        >
+          {isResolvingThis ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+              <span>Locating...</span>
+            </>
+          ) : (
+            <>
+              <span>{isComplete ? 'View Scorecard' : 'Score Livability'}</span>
+              <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
+            </>
+          )}
+        </button>
+      </div>
+    </article>
+  );
+}
+
 export function DiscoverView({
   defaultCbdId,
+  activeWeights,
   resolvingListingId,
+  completeEvaluations,
+  refreshedPreviews,
   isActive = true,
   onCbdChange,
   onScoreListing,
@@ -82,7 +342,7 @@ export function DiscoverView({
     ...DIRECT_ZERO_QUOTA_PORTALS,
   ]);
   const [showFilters, setShowFilters] = useState(false);
-  const [sortBy, setSortBy] = useState<SortKey>('best_value');
+  const [sortBy, setSortBy] = useState<DiscoverSortKey>('highest_score');
 
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -91,10 +351,34 @@ export function DiscoverView({
     buildBaselineMedianInfo('Metro Manila', defaultCbdId)
   );
 
+  // Progressive free-tier preview hydration state
+  const [previewMap, setPreviewMap] = useState<Record<string, BuildingPreviewProfile>>({});
+  const [hydratingKeys, setHydratingKeys] = useState<Set<string>>(() => new Set());
+  const [failedKeys, setFailedKeys] = useState<Set<string>>(() => new Set());
+  const [visibleKeys, setVisibleKeys] = useState<Set<string>>(() => new Set());
+  const [revealGeneration, setRevealGeneration] = useState(0);
+
+  // Anti-jump scroll safeguard when user scrolled down while preview batches resolve
+  const [pinnedOrderIds, setPinnedOrderIds] = useState<string[] | null>(null);
+  const [hasPendingResort, setHasPendingResort] = useState(false);
+
+  const searchEpochRef = useRef(0);
+  const hydratingRef = useRef<Set<string>>(new Set());
+  const inFlightBatchesRef = useRef(0);
+
   const [showPasteSheet, setShowPasteSheet] = useState(false);
-  const [pendingConfirmListing, setPendingConfirmListing] = useState<DiscoveredListing | null>(null);
+  const [pendingConfirmModel, setPendingConfirmModel] = useState<ResolvedDiscoverCardModel | null>(
+    null
+  );
   const [confirmRent, setConfirmRent] = useState<number>(20000);
   const [confirmSqm, setConfirmSqm] = useState<number>(28);
+
+  // Merge any Evaluate-refreshed building preview updates into local previewMap
+  useEffect(() => {
+    const keys = Object.keys(refreshedPreviews);
+    if (keys.length === 0) return;
+    setPreviewMap((prev) => ({ ...prev, ...refreshedPreviews }));
+  }, [refreshedPreviews]);
 
   // Zero-API-cost barangay median lookup whenever location or CBD changes
   useEffect(() => {
@@ -133,6 +417,18 @@ export function DiscoverView({
     });
   };
 
+  const handleCardVisibilityChange = useCallback((buildingKey: string, isVisible: boolean) => {
+    setVisibleKeys((prev) => {
+      const has = prev.has(buildingKey);
+      if (isVisible && has) return prev;
+      if (!isVisible && !has) return prev;
+      const next = new Set(prev);
+      if (isVisible) next.add(buildingKey);
+      else next.delete(buildingKey);
+      return next;
+    });
+  }, []);
+
   const runDiscovery = async (overrideLocation?: string, forceRefresh = false) => {
     const loc = (overrideLocation ?? locationInput).trim();
     if (loc.length < 2) {
@@ -142,6 +438,10 @@ export function DiscoverView({
     if (overrideLocation) setLocationInput(overrideLocation);
     setSearchError(null);
     setLoading(true);
+    setPinnedOrderIds(null);
+    setHasPendingResort(false);
+    searchEpochRef.current += 1;
+    const currentEpoch = searchEpochRef.current;
 
     const parsedBudget = maxBudgetStr.trim() ? Number(maxBudgetStr) : null;
     const validBudget =
@@ -162,6 +462,8 @@ export function DiscoverView({
       });
 
       const data = await resp.json().catch(() => ({}));
+      if (currentEpoch !== searchEpochRef.current) return;
+
       if (data?.barangayMedian) {
         setLiveMedian(data.barangayMedian);
       }
@@ -175,48 +477,334 @@ export function DiscoverView({
         return;
       }
 
-      setSearchResult(data as DiscoverListingsResponse);
+      const typed = data as DiscoverListingsResponse;
+      // Seed previewMap with any already-warm 30-day cached building previews attached by server
+      const seededPreviews: Record<string, BuildingPreviewProfile> = {};
+      if (!forceRefresh) {
+        for (const item of typed.listings || []) {
+          if (item.previewProfile) {
+            seededPreviews[item.previewProfile.buildingKey] = item.previewProfile;
+          }
+        }
+      }
+
+      hydratingRef.current = new Set();
+      setHydratingKeys(new Set());
+      setFailedKeys(new Set());
+      setPreviewMap((prev) =>
+        forceRefresh ? { ...refreshedPreviews } : { ...prev, ...seededPreviews, ...refreshedPreviews }
+      );
+      setSearchResult(typed);
+      setRevealGeneration((g) => g + 1);
     } catch (err) {
+      if (currentEpoch !== searchEpochRef.current) return;
       setSearchError(
         err instanceof Error ? err.message : 'Network error while searching rental portals.'
       );
     } finally {
-      setLoading(false);
+      if (currentEpoch === searchEpochRef.current) {
+        setLoading(false);
+      }
     }
   };
 
-  const sortedListings = useMemo(() => {
-    const items = searchResult?.listings ? [...searchResult.listings] : [];
-    const medianRate = activeMedian.medianPhpPerSqm;
+  // Lookup complete (6/6) evaluations by listingId or canonical buildingKey
+  const completeEvalLookup = useMemo(() => {
+    const byListingId = new Map<string, RentalEvaluation>();
+    const byBuildingKey = new Map<string, RentalEvaluation>();
+    for (const entry of completeEvaluations) {
+      if (entry.listingId && !byListingId.has(entry.listingId)) {
+        byListingId.set(entry.listingId, entry.evaluation);
+      }
+      if (entry.buildingKey && !byBuildingKey.has(entry.buildingKey)) {
+        byBuildingKey.set(entry.buildingKey, entry.evaluation);
+      }
+    }
+    return { byListingId, byBuildingKey };
+  }, [completeEvaluations]);
 
-    return items.sort((a, b) => {
-      if (sortBy === 'lowest_rent') {
-        return (a.monthlyRentPhp ?? 9999999) - (b.monthlyRentPhp ?? 9999999);
+  // Viewport-first progressive preview hydration queue (4-6 unique buildings per batch)
+  useEffect(() => {
+    if (!searchResult || searchResult.listings.length === 0) return;
+    if (inFlightBatchesRef.current >= 1) return;
+
+    // Collect unique uncached buildings from current search results
+    const uniqueCandidates = new Map<
+      string,
+      { buildingName: string; barangay: string; city: string; isVisible: boolean }
+    >();
+
+    for (const item of searchResult.listings) {
+      const bKey =
+        item.buildingKey || computeBuildingPreviewKey(item.buildingName, item.city || item.barangay);
+      if (previewMap[bKey]) continue;
+      if (hydratingRef.current.has(bKey)) continue;
+      if (failedKeys.has(bKey)) continue;
+      if (completeEvalLookup.byListingId.has(item.id) || completeEvalLookup.byBuildingKey.has(bKey)) {
+        continue;
       }
-      if (sortBy === 'lowest_sqm') {
-        const ra =
-          a.monthlyRentPhp && a.floorAreaSqm ? a.monthlyRentPhp / a.floorAreaSqm : 9999999;
-        const rb =
-          b.monthlyRentPhp && b.floorAreaSqm ? b.monthlyRentPhp / b.floorAreaSqm : 9999999;
-        return ra - rb;
+
+      const existing = uniqueCandidates.get(bKey);
+      const isVis = visibleKeys.has(bKey);
+      if (!existing || (isVis && !existing.isVisible)) {
+        uniqueCandidates.set(bKey, {
+          buildingName: item.buildingName,
+          barangay: item.barangay,
+          city: item.city,
+          isVisible: isVis,
+        });
       }
-      if (sortBy === 'price_drops') {
-        const dropA = a.previousRentPhp && a.monthlyRentPhp ? a.previousRentPhp - a.monthlyRentPhp : -1;
-        const dropB = b.previousRentPhp && b.monthlyRentPhp ? b.previousRentPhp - b.monthlyRentPhp : -1;
-        return dropB - dropA;
-      }
-      // best_value: highest estimated S1 first
-      const s1a = computeS1Preview(a.monthlyRentPhp, a.floorAreaSqm, medianRate)?.estimatedS1Score ?? -1;
-      const s1b = computeS1Preview(b.monthlyRentPhp, b.floorAreaSqm, medianRate)?.estimatedS1Score ?? -1;
-      return s1b - s1a;
+    }
+
+    if (uniqueCandidates.size === 0) return;
+
+    // Prioritize visible cards first, then quietly hydrate remaining off-screen cards in small batches
+    const ordered = Array.from(uniqueCandidates.entries()).sort((a, b) => {
+      if (a[1].isVisible === b[1].isVisible) return 0;
+      return a[1].isVisible ? -1 : 1;
     });
-  }, [searchResult, sortBy, activeMedian.medianPhpPerSqm]);
+    const batch = ordered.slice(0, 5);
+    if (batch.length === 0) return;
 
-  const handleCardScoreClick = (listing: DiscoveredListing) => {
+    const batchKeys = batch.map(([k]) => k);
+    const epoch = searchEpochRef.current;
+
+    inFlightBatchesRef.current += 1;
+    batchKeys.forEach((k) => hydratingRef.current.add(k));
+    setHydratingKeys(new Set(hydratingRef.current));
+
+    // If the user has scrolled past the top while hydrating under Highest Score sort, lock visual order to avoid jarring jumps
+    const shouldPinOrder =
+      typeof window !== 'undefined' && window.scrollY > 360 && sortBy === 'highest_score';
+
+    fetch('/api/listings/previews', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        items: batch.map(([, meta]) => ({
+          buildingName: meta.buildingName,
+          barangay: meta.barangay,
+          city: meta.city,
+        })),
+      }),
+    })
+      .then(async (resp) => {
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return (await resp.json()) as { previews?: Record<string, BuildingPreviewProfile> };
+      })
+      .then((data) => {
+        if (epoch !== searchEpochRef.current) return;
+        const returned = data.previews || {};
+        if (Object.keys(returned).length > 0) {
+          if (shouldPinOrder) {
+            setHasPendingResort(true);
+          }
+          setPreviewMap((prev) => ({ ...prev, ...returned }));
+        }
+        // Mark any requested key that did not come back as failed for this session
+        const missing = batchKeys.filter((k) => !returned[k]);
+        if (missing.length > 0) {
+          setFailedKeys((prev) => {
+            const next = new Set(prev);
+            missing.forEach((k) => next.add(k));
+            return next;
+          });
+        }
+      })
+      .catch(() => {
+        if (epoch !== searchEpochRef.current) return;
+        setFailedKeys((prev) => {
+          const next = new Set(prev);
+          batchKeys.forEach((k) => next.add(k));
+          return next;
+        });
+      })
+      .finally(() => {
+        inFlightBatchesRef.current = Math.max(0, inFlightBatchesRef.current - 1);
+        batchKeys.forEach((k) => hydratingRef.current.delete(k));
+        if (epoch === searchEpochRef.current) {
+          setHydratingKeys(new Set(hydratingRef.current));
+        }
+      });
+  }, [searchResult, previewMap, visibleKeys, failedKeys, completeEvalLookup, sortBy]);
+
+  // Build fully resolved card view-models with per-listing local medians, 4/6 previews, and 6/6 complete matches
+  const resolvedModels = useMemo<ResolvedDiscoverCardModel[]>(() => {
+    const items = searchResult?.listings || [];
+    return items.map((listing) => {
+      const buildingKey =
+        listing.buildingKey ||
+        computeBuildingPreviewKey(listing.buildingName, listing.city || listing.barangay);
+
+      const localMedianRate = listing.localMedianPhpPerSqm ?? activeMedian.medianPhpPerSqm;
+      const localMedianLabel =
+        listing.localMedianArea || listing.barangay || listing.city || activeMedian.displayArea;
+      const localMedianSampleSize = listing.localMedianSampleSize ?? activeMedian.sampleSize;
+      const localMedianConfidence = listing.localMedianConfidence ?? activeMedian.confidence;
+
+      const s1 = computeS1Preview(listing.monthlyRentPhp, listing.floorAreaSqm, localMedianRate);
+      const priceDropPhp =
+        listing.previousRentPhp &&
+        listing.monthlyRentPhp &&
+        listing.previousRentPhp > listing.monthlyRentPhp
+          ? listing.previousRentPhp - listing.monthlyRentPhp
+          : null;
+      const pricePerSqm =
+        listing.monthlyRentPhp && listing.floorAreaSqm && listing.floorAreaSqm > 0
+          ? Math.round(listing.monthlyRentPhp / listing.floorAreaSqm)
+          : null;
+
+      // Check if this listing has a Complete (6/6) evaluation from current session or Saved shortlist
+      const matchedEval =
+        completeEvalLookup.byListingId.get(listing.id) ||
+        completeEvalLookup.byBuildingKey.get(buildingKey) ||
+        null;
+
+      if (matchedEval) {
+        // Compute live 6-pillar scorecard using the listing's rent/sqm if available + active weights
+        const evalForListing: RentalEvaluation =
+          listing.monthlyRentPhp && listing.floorAreaSqm
+            ? {
+                ...matchedEval,
+                monthlyRentPhp: listing.monthlyRentPhp,
+                floorAreaSqm: listing.floorAreaSqm,
+                areaMedianPricePerSqm: localMedianRate,
+              }
+            : matchedEval;
+        const sc = computeLivableScorecard(evalForListing, activeWeights);
+        const pillars: Record<PillarKey, number | null> = {
+          S1: sc.pillars.S1.score,
+          S2: sc.pillars.S2.score,
+          S3: sc.pillars.S3.score,
+          S4: sc.pillars.S4.score,
+          S5: sc.pillars.S5.score,
+          S6: sc.pillars.S6.score,
+        };
+
+        return {
+          listing,
+          buildingKey,
+          localMedianRate,
+          localMedianLabel,
+          localMedianSampleSize,
+          localMedianConfidence,
+          s1,
+          completeness: 'complete',
+          effectiveScore: sc.livableIndex,
+          coveredCount: sc.availablePillarCount,
+          pillars,
+          completeScorecard: sc,
+          priceDropPhp,
+          pricePerSqm,
+        };
+      }
+
+      const preview = previewMap[buildingKey] || listing.previewProfile || null;
+      const weighted = computeWeightedPreviewScore({
+        s1Score: s1?.estimatedS1Score ?? null,
+        preview,
+        weights: activeWeights,
+      });
+
+      const isHydratingThis = hydratingKeys.has(buildingKey);
+      const isPendingHydration = !preview && !failedKeys.has(buildingKey);
+
+      let completeness: DiscoverCompletenessState;
+      if (preview && weighted.score !== null) {
+        completeness = 'estimated';
+      } else if (isHydratingThis || isPendingHydration) {
+        completeness = 'calculating';
+      } else if (weighted.score !== null) {
+        completeness = 'estimated';
+      } else {
+        completeness = 'incomplete';
+      }
+
+      return {
+        listing,
+        buildingKey,
+        localMedianRate,
+        localMedianLabel,
+        localMedianSampleSize,
+        localMedianConfidence,
+        s1,
+        completeness,
+        effectiveScore: weighted.score,
+        coveredCount: weighted.coveredCount,
+        pillars: weighted.pillars,
+        completeScorecard: null,
+        priceDropPhp,
+        pricePerSqm,
+      };
+    });
+  }, [
+    searchResult,
+    activeMedian,
+    completeEvalLookup,
+    activeWeights,
+    previewMap,
+    hydratingKeys,
+    failedKeys,
+  ]);
+
+  // Apply sorting (Complete-first on Highest Score default; pure price/value order on explicit price sorts)
+  const freshSortedModels = useMemo(() => {
+    const wrapped = resolvedModels.map((m) => ({
+      listing: m,
+      completeness: m.completeness,
+      effectiveScore: m.effectiveScore,
+      s1Score: m.s1?.estimatedS1Score ?? null,
+      monthlyRentPhp: m.listing.monthlyRentPhp,
+      pricePerSqm: m.pricePerSqm,
+      priceDropPhp: m.priceDropPhp,
+    }));
+    return sortDiscoverItems(wrapped, sortBy).map((w) => w.listing);
+  }, [resolvedModels, sortBy]);
+
+  // Capture pinned order once if the user is scrolled down and background batches finish
+  useEffect(() => {
+    if (hasPendingResort && !pinnedOrderIds && freshSortedModels.length > 0) {
+      setPinnedOrderIds(freshSortedModels.map((m) => m.listing.id));
+    }
+  }, [hasPendingResort, pinnedOrderIds, freshSortedModels]);
+
+  const displayedModels = useMemo(() => {
+    if (!pinnedOrderIds || sortBy !== 'highest_score') {
+      return freshSortedModels;
+    }
+    const orderIdx = new Map(pinnedOrderIds.map((id, i) => [id, i]));
+    return [...freshSortedModels].sort((a, b) => {
+      const ia = orderIdx.get(a.listing.id);
+      const ib = orderIdx.get(b.listing.id);
+      if (ia !== undefined && ib !== undefined) return ia - ib;
+      if (ia !== undefined) return -1;
+      if (ib !== undefined) return 1;
+      return 0;
+    });
+  }, [freshSortedModels, pinnedOrderIds, sortBy]);
+
+  const completeModels = useMemo(
+    () => displayedModels.filter((m) => m.completeness === 'complete'),
+    [displayedModels]
+  );
+  const nonCompleteModels = useMemo(
+    () => displayedModels.filter((m) => m.completeness !== 'complete'),
+    [displayedModels]
+  );
+  const showGroupedSections =
+    sortBy === 'highest_score' && completeModels.length > 0 && nonCompleteModels.length > 0;
+
+  const activeEstimatingCount = useMemo(
+    () => resolvedModels.filter((m) => m.completeness === 'calculating').length,
+    [resolvedModels]
+  );
+
+  const handleCardScoreClick = (model: ResolvedDiscoverCardModel) => {
+    const { listing } = model;
     if (!listing.monthlyRentPhp || !listing.floorAreaSqm) {
       setConfirmRent(listing.monthlyRentPhp || 20000);
       setConfirmSqm(listing.floorAreaSqm || 28);
-      setPendingConfirmListing(listing);
+      setPendingConfirmModel(model);
       return;
     }
 
@@ -232,9 +820,9 @@ export function DiscoverView({
         targetCbdId: defaultCbdId,
         sourcePortal: primarySource?.portal || 'other',
         sourceListingUrl: primarySource?.url || null,
-        areaMedianPhpPerSqm: activeMedian.medianPhpPerSqm,
-        medianSampleSize: activeMedian.sampleSize,
-        medianConfidence: activeMedian.confidence,
+        areaMedianPhpPerSqm: model.localMedianRate,
+        medianSampleSize: model.localMedianSampleSize,
+        medianConfidence: model.localMedianConfidence,
       },
       listing.id
     );
@@ -250,7 +838,7 @@ export function DiscoverView({
               Find &amp; Score Metro Manila Rentals
             </h1>
             <p className="text-xs sm:text-sm text-slate-600">
-              Search live PH portals or paste a Facebook listing, then audit any unit with a 0–100 UN?T Score.
+              Search live PH portals with instant 4-of-6 livability previews, then tap any unit for a full 6-pillar audit.
             </p>
           </div>
           <div className="flex items-baseline justify-between sm:block sm:text-right rounded-xl bg-slate-50 sm:bg-transparent px-3 py-2 sm:p-0 border border-slate-100 sm:border-0 shrink-0">
@@ -291,7 +879,7 @@ export function DiscoverView({
               type="button"
               onClick={() => setShowFilters((v) => !v)}
               aria-expanded={showFilters}
-              className={`min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors ${
+              className={`min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-xl border px-3.5 text-xs font-semibold transition-colors cursor-pointer ${
                 showFilters
                   ? 'border-[#0F766E] bg-teal-50 text-[#0F766E]'
                   : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
@@ -303,7 +891,7 @@ export function DiscoverView({
             <button
               type="submit"
               disabled={loading}
-              className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap"
+              className="flex-1 sm:flex-none min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-5 text-sm font-semibold text-white hover:bg-[#115E59] disabled:opacity-60 transition-colors whitespace-nowrap cursor-pointer"
             >
               {loading ? (
                 <>
@@ -515,7 +1103,7 @@ export function DiscoverView({
               type="button"
               disabled={loading}
               onClick={() => void runDiscovery()}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-3.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg bg-amber-900 px-3.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Retry Portal Search</span>
@@ -523,7 +1111,7 @@ export function DiscoverView({
             <button
               type="button"
               onClick={() => setShowPasteSheet(true)}
-              className="min-h-[36px] inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/60"
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-white px-3.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/60 cursor-pointer"
             >
               <ClipboardPaste className="w-3.5 h-3.5" aria-hidden="true" />
               <span>Paste Facebook / Portal Post</span>
@@ -531,7 +1119,7 @@ export function DiscoverView({
             <button
               type="button"
               onClick={onJumpToManualEvaluate}
-              className="min-h-[36px] inline-flex items-center rounded-lg border border-amber-300 bg-white px-3.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/60"
+              className="min-h-[40px] inline-flex items-center rounded-lg border border-amber-300 bg-white px-3.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/60 cursor-pointer"
             >
               Evaluate Building Directly
             </button>
@@ -574,36 +1162,59 @@ export function DiscoverView({
             </div>
           )}
 
-          {/* Results Toolbar: Provenance + Freshness + Sort */}
+          {/* Results Toolbar: Provenance + Freshness + Anti-Jump Re-sort + Sort */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="text-xs text-slate-600">
-              <strong className="text-slate-900">
-                {sortedListings.length} listing{sortedListings.length === 1 ? '' : 's'}
-              </strong>{' '}
-              in {searchResult.queryLocation} ·{' '}
-              {searchResult.cached
-                ? `Cached ${formatRelativeAge(searchResult.cachedAt)}`
-                : 'Live search'}{' '}
-              {searchResult.isSoftStale ? '· May have moved' : ''}
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600">
+              <span>
+                <strong className="text-slate-900">
+                  {displayedModels.length} listing{displayedModels.length === 1 ? '' : 's'}
+                </strong>{' '}
+                in {searchResult.queryLocation} ·{' '}
+                {searchResult.cached
+                  ? `Cached ${formatRelativeAge(searchResult.cachedAt)}`
+                  : 'Live search'}
+                {searchResult.isSoftStale ? ' · May have moved' : ''}
+                {activeEstimatingCount > 0
+                  ? ` · Estimating ${activeEstimatingCount} remaining`
+                  : ''}
+              </span>
               <button
                 type="button"
                 onClick={() => void runDiscovery(searchResult.queryLocation, true)}
-                className="ml-2 inline-flex items-center gap-1 font-semibold text-[#0F766E] hover:underline"
+                className="inline-flex items-center gap-1 font-semibold text-[#0F766E] hover:underline cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" aria-hidden="true" />
                 <span>Refresh</span>
               </button>
+              {hasPendingResort && sortBy === 'highest_score' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPinnedOrderIds(null);
+                    setHasPendingResort(false);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg bg-teal-50 px-2.5 py-1 text-xs font-semibold text-[#0F766E] hover:bg-teal-100 transition-colors cursor-pointer"
+                >
+                  <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
+                  <span>Scores updated · Re-sort</span>
+                </button>
+              )}
             </div>
 
-            {sortedListings.length > 1 && (
+            {displayedModels.length > 1 && (
               <div className="flex items-center gap-1.5 text-xs">
                 <span className="text-slate-500">Sort:</span>
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as SortKey)}
+                  onChange={(e) => {
+                    setSortBy(e.target.value as DiscoverSortKey);
+                    setPinnedOrderIds(null);
+                    setHasPendingResort(false);
+                  }}
                   className="min-h-[40px] rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 focus:border-[#0F766E] focus:outline-none"
                 >
-                  <option value="best_value">Best Value (Est. S1)</option>
+                  <option value="highest_score">Highest Score (Complete First)</option>
+                  <option value="best_value">Best Value (Local S1)</option>
                   <option value="lowest_rent">Lowest Monthly Rent</option>
                   <option value="lowest_sqm">Lowest PHP/sqm</option>
                   <option value="price_drops">Price Drops First</option>
@@ -612,7 +1223,7 @@ export function DiscoverView({
             )}
           </div>
 
-          {sortedListings.length === 0 ? (
+          {displayedModels.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-3">
               <div className="text-sm font-bold text-slate-900">
                 No indexed listings matched those exact filters
@@ -624,7 +1235,7 @@ export function DiscoverView({
                 <button
                   type="button"
                   onClick={() => setShowPasteSheet(true)}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-xs font-semibold text-white hover:bg-[#115E59]"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-xs font-semibold text-white hover:bg-[#115E59] cursor-pointer"
                 >
                   <ClipboardPaste className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>Paste Facebook Listing</span>
@@ -632,184 +1243,77 @@ export function DiscoverView({
                 <button
                   type="button"
                   onClick={onJumpToManualEvaluate}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   <span>Evaluate a Building Directly</span>
                 </button>
               </div>
             </div>
+          ) : showGroupedSections ? (
+            <div className="space-y-6">
+              {/* Section 1: Complete 6/6 Evaluations pinned first on top */}
+              <div className="space-y-3">
+                <div className="flex items-baseline justify-between gap-2 border-b border-teal-200/80 pb-2">
+                  <h3 className="text-xs font-semibold text-[#0F766E]">
+                    Complete Evaluations ({completeModels.length})
+                  </h3>
+                  <span className="text-[11px] text-slate-500">
+                    All 6 pillars verified · sorted highest first
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {completeModels.map((model) => (
+                    <DiscoverListingCard
+                      key={model.listing.id}
+                      model={model}
+                      isResolvingThis={resolvingListingId === model.listing.id}
+                      anyResolving={Boolean(resolvingListingId)}
+                      revealGeneration={revealGeneration}
+                      onVisibilityChange={handleCardVisibilityChange}
+                      onScoreClick={handleCardScoreClick}
+                    />
+                  ))}
+                </div>
+              </div>
+
+              {/* Section 2: Estimated 4/6 Free Previews below */}
+              <div className="space-y-3">
+                <div className="flex items-baseline justify-between gap-2 border-b border-slate-200 pb-2">
+                  <h3 className="text-xs font-semibold text-slate-700">
+                    Estimated Previews ({nonCompleteModels.length})
+                  </h3>
+                  <span className="text-[11px] text-slate-500">
+                    4 of 6 free pillars · tap any card for S4 Amenities &amp; S5 Reviews
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {nonCompleteModels.map((model) => (
+                    <DiscoverListingCard
+                      key={model.listing.id}
+                      model={model}
+                      isResolvingThis={resolvingListingId === model.listing.id}
+                      anyResolving={Boolean(resolvingListingId)}
+                      revealGeneration={revealGeneration}
+                      onVisibilityChange={handleCardVisibilityChange}
+                      onScoreClick={handleCardScoreClick}
+                    />
+                  ))}
+                </div>
+              </div>
+            </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {sortedListings.map((listing) => {
-                const s1 = computeS1Preview(
-                  listing.monthlyRentPhp,
-                  listing.floorAreaSqm,
-                  activeMedian.medianPhpPerSqm
-                );
-                const priceDrop =
-                  listing.previousRentPhp &&
-                  listing.monthlyRentPhp &&
-                  listing.previousRentPhp > listing.monthlyRentPhp
-                    ? listing.previousRentPhp - listing.monthlyRentPhp
-                    : null;
-                const isResolvingThis = resolvingListingId === listing.id;
-                const furnishingText = FURNISHING_LABELS[listing.furnishing];
-
-                return (
-                  <article
-                    key={listing.id}
-                    className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 hover:border-slate-300 transition-colors"
-                  >
-                    <div className="space-y-2.5">
-                      <div className="space-y-1">
-                        <div className="flex items-start justify-between gap-3">
-                          <h2 className="text-base font-bold text-slate-900 leading-snug">
-                            {listing.buildingName}
-                          </h2>
-
-                          {s1 && (
-                            <div className="flex items-baseline gap-1 shrink-0">
-                              <span className="text-[10px] font-medium uppercase tracking-wide text-slate-400">
-                                S1
-                              </span>
-                              <span
-                                className={`text-lg font-mono font-bold tabular-nums leading-none ${
-                                  s1.estimatedS1Score >= 75
-                                    ? 'text-emerald-700'
-                                    : s1.estimatedS1Score >= 50
-                                      ? 'text-amber-700'
-                                      : 'text-orange-700'
-                                }`}
-                              >
-                                {s1.estimatedS1Score}
-                              </span>
-                            </div>
-                          )}
-                        </div>
-
-                        <p className="text-[11px] text-slate-500 leading-relaxed">
-                          {[
-                            listing.barangay +
-                              (listing.city && !listing.barangay.toLowerCase().includes(listing.city.toLowerCase())
-                                ? `, ${listing.city}`
-                                : ''),
-                            UNIT_TYPE_LABELS[listing.unitType],
-                            furnishingText,
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </p>
-
-                        {listing.title.toLowerCase() !== listing.buildingName.toLowerCase() && (
-                          <p className="text-xs text-slate-600 leading-snug">
-                            {listing.title}
-                          </p>
-                        )}
-                      </div>
-
-                      {/* Rent, Floor Area & Instant S1 Value Readout */}
-                      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                        <span className="text-base sm:text-lg font-mono font-bold tabular-nums text-slate-900">
-                          {listing.monthlyRentPhp
-                            ? `PHP ${listing.monthlyRentPhp.toLocaleString()}/mo`
-                            : 'Rent not listed'}
-                        </span>
-                        {priceDrop && (
-                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
-                            <TrendingDown className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>−PHP {priceDrop.toLocaleString()}</span>
-                          </span>
-                        )}
-                        <span className="text-xs font-mono tabular-nums text-slate-600">
-                          {listing.floorAreaSqm ? `${listing.floorAreaSqm} sqm` : 'Area not listed'}
-                          {s1 ? ` · PHP ${s1.pricePerSqm.toLocaleString()}/sqm` : ''}
-                        </span>
-                      </div>
-
-                      {s1 ? (
-                        <div className="text-xs text-slate-600">
-                          <span
-                            className={`font-semibold ${
-                              s1.ratio <= 0.94
-                                ? 'text-emerald-700'
-                                : s1.ratio <= 1.07
-                                  ? 'text-amber-700'
-                                  : 'text-orange-700'
-                            }`}
-                          >
-                            {s1.verdict}
-                          </span>
-                          {' · '}
-                          {s1.pctDiff === 0
-                            ? 'At area median'
-                            : s1.pctDiff < 0
-                              ? `${Math.abs(s1.pctDiff)}% below median`
-                              : `${s1.pctDiff}% above median`}
-                        </div>
-                      ) : (
-                        <div className="text-xs text-slate-500">
-                          Enter sqm on tap to compute Value for Money (S1)
-                        </div>
-                      )}
-
-                      {listing.highlights.length > 0 && (
-                        <div className="text-xs text-slate-500">
-                          {listing.highlights.join(' · ')}
-                        </div>
-                      )}
-                    </div>
-
-                    {/* Footer: Source Verification Links + Score Livability CTA */}
-                    <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
-                      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500">
-                        {listing.sources.length > 1 && (
-                          <span className="font-semibold text-[#0F766E]">
-                            {listing.sources.length} portals merged
-                          </span>
-                        )}
-                        {listing.sources.map((src, idx) =>
-                          src.url ? (
-                            <a
-                              key={`${src.portal}_${idx}`}
-                              href={src.url}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-[#0F766E] hover:underline"
-                            >
-                              <span>{src.label}</span>
-                              <ExternalLink className="w-3 h-3" aria-hidden="true" />
-                            </a>
-                          ) : (
-                            <span key={`${src.portal}_${idx}`} className="font-medium text-slate-600">
-                              {src.label}
-                            </span>
-                          )
-                        )}
-                        <span>· {formatRelativeAge(listing.observedAt)}</span>
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={Boolean(resolvingListingId)}
-                        onClick={() => handleCardScoreClick(listing)}
-                        className="min-h-[42px] inline-flex items-center gap-1.5 rounded-xl bg-[#0F766E] px-4 text-xs font-semibold text-white hover:bg-[#115E59] disabled:opacity-50 transition-colors shrink-0"
-                      >
-                        {isResolvingThis ? (
-                          <>
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
-                            <span>Locating...</span>
-                          </>
-                        ) : (
-                          <>
-                            <span>Score Livability</span>
-                            <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                          </>
-                        )}
-                      </button>
-                    </div>
-                  </article>
-                );
-              })}
+              {displayedModels.map((model) => (
+                <DiscoverListingCard
+                  key={model.listing.id}
+                  model={model}
+                  isResolvingThis={resolvingListingId === model.listing.id}
+                  anyResolving={Boolean(resolvingListingId)}
+                  revealGeneration={revealGeneration}
+                  onVisibilityChange={handleCardVisibilityChange}
+                  onScoreClick={handleCardScoreClick}
+                />
+              ))}
             </div>
           )}
         </section>
@@ -834,10 +1338,10 @@ export function DiscoverView({
       )}
 
       {/* Quick Confirmation Modal when a discovered listing is missing rent or sqm */}
-      {pendingConfirmListing && (
+      {pendingConfirmModel && (
         <div
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/50 backdrop-blur-[2px]"
-          onClick={() => setPendingConfirmListing(null)}
+          onClick={() => setPendingConfirmModel(null)}
         >
           <div
             role="dialog"
@@ -851,13 +1355,13 @@ export function DiscoverView({
                   Confirm Missing Unit Details
                 </h2>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  {pendingConfirmListing.buildingName} did not list both rent and floor area on the portal. Confirm them so Pillar S1 is accurate.
+                  {pendingConfirmModel.listing.buildingName} did not list both rent and floor area on the portal. Confirm them so Pillar S1 is accurate.
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setPendingConfirmListing(null)}
-                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"
+                onClick={() => setPendingConfirmModel(null)}
+                className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
               </button>
@@ -871,10 +1375,14 @@ export function DiscoverView({
                 <input
                   type="number"
                   inputMode="numeric"
-                  min={1000}
+                  min={0}
                   step={500}
                   value={confirmRent}
-                  onChange={(e) => setConfirmRent(Math.max(1000, Number(e.target.value) || 1000))}
+                  onChange={(e) => {
+                    const next = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                    if (e.target.value !== String(next)) e.target.value = String(next);
+                    setConfirmRent(next);
+                  }}
                   className="w-full min-h-[44px] rounded-xl border border-slate-200 px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:border-[#0F766E] focus:outline-none"
                 />
               </label>
@@ -885,22 +1393,33 @@ export function DiscoverView({
                 <input
                   type="number"
                   inputMode="numeric"
-                  min={6}
+                  min={0}
                   step={1}
                   value={confirmSqm}
-                  onChange={(e) => setConfirmSqm(Math.max(6, Number(e.target.value) || 6))}
+                  onChange={(e) => {
+                    const next = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                    if (e.target.value !== String(next)) e.target.value = String(next);
+                    setConfirmSqm(next);
+                  }}
                   className="w-full min-h-[44px] rounded-xl border border-slate-200 px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:border-[#0F766E] focus:outline-none"
                 />
               </label>
             </div>
 
+            {(confirmRent <= 0 || confirmSqm <= 0) && (
+              <p className="text-xs text-amber-700">
+                Enter a monthly rent and floor area greater than 0 to calculate Value for Money.
+              </p>
+            )}
+
             <button
               type="button"
-              disabled={Boolean(resolvingListingId)}
+              disabled={Boolean(resolvingListingId) || confirmRent <= 0 || confirmSqm <= 0}
               onClick={() => {
-                const target = pendingConfirmListing;
+                const targetModel = pendingConfirmModel;
+                const target = targetModel.listing;
                 const primarySource = target.sources[0];
-                setPendingConfirmListing(null);
+                setPendingConfirmModel(null);
                 void onScoreListing(
                   {
                     buildingName: target.buildingName,
@@ -912,14 +1431,14 @@ export function DiscoverView({
                     targetCbdId: defaultCbdId,
                     sourcePortal: primarySource?.portal || 'other',
                     sourceListingUrl: primarySource?.url || null,
-                    areaMedianPhpPerSqm: activeMedian.medianPhpPerSqm,
-                    medianSampleSize: activeMedian.sampleSize,
-                    medianConfidence: activeMedian.confidence,
+                    areaMedianPhpPerSqm: targetModel.localMedianRate,
+                    medianSampleSize: targetModel.localMedianSampleSize,
+                    medianConfidence: targetModel.localMedianConfidence,
                   },
                   target.id
                 );
               }}
-              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#115E59]"
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#115E59] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >
               <span>Locate &amp; Score Livability</span>
               <ArrowRight className="w-4 h-4" aria-hidden="true" />

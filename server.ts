@@ -15,6 +15,7 @@ import {
   type UnitType,
 } from './src/lib/listings';
 import {
+  attachLocalMediansAndCachedPreviews,
   buildDiscoveryQueryKey,
   computeBarangayMedian,
   getCachedDiscovery,
@@ -23,6 +24,10 @@ import {
   recordSinglePasteObservation,
   saveHazardProfileCache,
 } from './server/marketStore';
+import {
+  computeBuildingPreviewProfile,
+  saveEvaluateRefreshToPreviewCache,
+} from './server/previewEngine';
 import {
   DotPropertyAdapter,
   FilipinoHomesAdapter,
@@ -1344,9 +1349,13 @@ app.post('/api/listings/discover', async (req, res) => {
   const existingCache = getCachedDiscovery(queryKey);
   if (!forceRefresh && existingCache) {
     const barangayMedian = computeBarangayMedian(trimmedLocation, targetCbdId);
+    const enrichedCached = attachLocalMediansAndCachedPreviews(
+      existingCache.record.listings,
+      targetCbdId
+    );
     res.json({
       queryLocation: trimmedLocation,
-      listings: existingCache.record.listings,
+      listings: enrichedCached,
       barangayMedian,
       cached: true,
       cachedAt: existingCache.record.cachedAt,
@@ -1513,9 +1522,14 @@ app.post('/api/listings/discover', async (req, res) => {
       warning = `Showing consolidated live listings from ${activeNames || 'direct portals'}. Opt-in web search for Lamudi, Rentpad & Carousell is temporarily rate-limited — use Browse & Paste in Filters to open them directly in your browser.`;
     }
 
+    const enrichedLive = attachLocalMediansAndCachedPreviews(
+      reconciledListings,
+      targetCbdId
+    );
+
     res.json({
       queryLocation: trimmedLocation,
-      listings: reconciledListings,
+      listings: enrichedLive,
       barangayMedian,
       cached: false,
       cachedAt: record.cachedAt,
@@ -1530,9 +1544,13 @@ app.post('/api/listings/discover', async (req, res) => {
   // Fallback to existing cache if all selected sources failed
   const barangayMedian = computeBarangayMedian(trimmedLocation, targetCbdId);
   if (existingCache) {
+    const enrichedFallback = attachLocalMediansAndCachedPreviews(
+      existingCache.record.listings,
+      targetCbdId
+    );
     res.json({
       queryLocation: trimmedLocation,
-      listings: existingCache.record.listings,
+      listings: enrichedFallback,
       barangayMedian,
       cached: true,
       cachedAt: existingCache.record.cachedAt,
@@ -1565,6 +1583,151 @@ app.post('/api/listings/discover', async (req, res) => {
     code: finalErr.code,
     barangayMedian,
   });
+});
+
+// Zero-quota progressive batch preview endpoint for Discover cards (S2 Sakay + S3 Hazards + S6 Fiber, 30d cached)
+app.post('/api/listings/previews', async (req, res) => {
+  try {
+    const { items = [], forceRefresh = false } = req.body as {
+      items?: Array<{ buildingName?: string; barangay?: string; city?: string }>;
+      forceRefresh?: boolean;
+    };
+
+    if (!Array.isArray(items) || items.length === 0) {
+      res.status(400).json({ error: 'At least one listing item is required.' });
+      return;
+    }
+
+    // Cap batch size to 8 unique buildings per request to keep free OSM APIs fast & polite
+    const bounded = items.slice(0, 8).map((it) => ({
+      buildingName: String(it?.buildingName || '').trim().slice(0, 120),
+      barangay: String(it?.barangay || '').trim().slice(0, 120),
+      city: String(it?.city || '').trim().slice(0, 80),
+    })).filter((it) => it.buildingName.length >= 2 || it.barangay.length >= 2);
+
+    const previews: Record<string, import('./src/lib/listings').BuildingPreviewProfile> = {};
+
+    // Process in polite concurrency chunks of 3
+    for (let i = 0; i < bounded.length; i += 3) {
+      const chunk = bounded.slice(i, i + 3);
+      const settled = await Promise.allSettled(
+        chunk.map((item) =>
+          computeBuildingPreviewProfile({
+            buildingName: item.buildingName,
+            barangay: item.barangay,
+            city: item.city,
+            forceRefresh: Boolean(forceRefresh),
+          })
+        )
+      );
+      for (const outcome of settled) {
+        if (outcome.status === 'fulfilled') {
+          previews[outcome.value.buildingKey] = outcome.value;
+        }
+      }
+    }
+
+    res.json({ previews });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to compute building previews.';
+    console.warn(`[discover] /api/listings/previews failed: ${msg}`);
+    res.status(500).json({ error: msg });
+  }
+});
+
+// Evaluate -> Discover cache write-back (strictly non-Google signals only; Google Maps ToS compliant)
+app.post('/api/listings/sync-preview-cache', (req, res) => {
+  try {
+    const body = req.body as {
+      buildingName?: string;
+      barangay?: string;
+      city?: string;
+      sakayRoutesWithinWalk?: number | null;
+      sakayRoutesInBarangay?: number | null;
+      sakayModesWithinWalk?: number | null;
+      floodRiskTier?: FloodRiskTier;
+      faultProximityTier?: FaultProximityTier;
+      faultDistanceMeters?: number | null;
+      fireRiskTier?: FireRiskTier;
+      utilityOutageClusters?: number | null;
+      siteElevationMeters?: number | null;
+      basinDipMeters?: number | null;
+      fiberProviders?: string[];
+      fiberChecked?: boolean;
+      indoorSignalTier?: IndoorSignalTier;
+    };
+
+    const buildingName = String(body?.buildingName || '').trim().slice(0, 120);
+    const barangay = String(body?.barangay || '').trim().slice(0, 120);
+    const city = String(body?.city || '').trim().slice(0, 80);
+
+    if (buildingName.length < 2) {
+      res.status(400).json({ error: 'buildingName is required to sync preview cache.' });
+      return;
+    }
+
+    const validFlood: FloodRiskTier[] = ['low', 'medium', 'high', 'unknown'];
+    const validFault: FaultProximityTier[] = ['gt_1km', '200m_to_1km', 'lt_200m', 'unknown'];
+    const validFire: FireRiskTier[] = ['low', 'moderate', 'high', 'unknown'];
+    const validSignal: IndoorSignalTier[] = ['strong', 'moderate', 'weak', 'unknown'];
+
+    const previewProfile = saveEvaluateRefreshToPreviewCache({
+      buildingName,
+      barangay,
+      city,
+      sakayRoutesWithinWalk:
+        typeof body.sakayRoutesWithinWalk === 'number' && Number.isFinite(body.sakayRoutesWithinWalk)
+          ? Math.max(0, Math.round(body.sakayRoutesWithinWalk))
+          : null,
+      sakayRoutesInBarangay:
+        typeof body.sakayRoutesInBarangay === 'number' && Number.isFinite(body.sakayRoutesInBarangay)
+          ? Math.max(0, Math.round(body.sakayRoutesInBarangay))
+          : null,
+      sakayModesWithinWalk:
+        typeof body.sakayModesWithinWalk === 'number' && Number.isFinite(body.sakayModesWithinWalk)
+          ? Math.max(0, Math.round(body.sakayModesWithinWalk))
+          : null,
+      floodRiskTier: validFlood.includes(body.floodRiskTier as FloodRiskTier)
+        ? (body.floodRiskTier as FloodRiskTier)
+        : 'unknown',
+      faultProximityTier: validFault.includes(body.faultProximityTier as FaultProximityTier)
+        ? (body.faultProximityTier as FaultProximityTier)
+        : 'unknown',
+      faultDistanceMeters:
+        typeof body.faultDistanceMeters === 'number' && Number.isFinite(body.faultDistanceMeters)
+          ? Math.max(0, Math.round(body.faultDistanceMeters))
+          : null,
+      fireRiskTier: validFire.includes(body.fireRiskTier as FireRiskTier)
+        ? (body.fireRiskTier as FireRiskTier)
+        : 'unknown',
+      utilityOutageClusters:
+        typeof body.utilityOutageClusters === 'number' && Number.isFinite(body.utilityOutageClusters)
+          ? Math.max(0, Math.min(4, Math.round(body.utilityOutageClusters)))
+          : null,
+      siteElevationMeters:
+        typeof body.siteElevationMeters === 'number' && Number.isFinite(body.siteElevationMeters)
+          ? Math.round(body.siteElevationMeters * 10) / 10
+          : null,
+      basinDipMeters:
+        typeof body.basinDipMeters === 'number' && Number.isFinite(body.basinDipMeters)
+          ? Math.round(body.basinDipMeters * 10) / 10
+          : null,
+      fiberProviders: Array.isArray(body.fiberProviders)
+        ? body.fiberProviders
+            .filter((p): p is string => typeof p === 'string' && p.trim().length > 1)
+            .slice(0, 6)
+        : [],
+      fiberChecked: Boolean(body.fiberChecked),
+      indoorSignalTier: validSignal.includes(body.indoorSignalTier as IndoorSignalTier)
+        ? (body.indoorSignalTier as IndoorSignalTier)
+        : 'unknown',
+    });
+
+    res.json({ ok: true, previewProfile });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to sync building preview cache.';
+    res.status(500).json({ error: msg });
+  }
 });
 
 // Tier 2 Facebook Marketplace & External Listing Paste Parser (zero-PII, offline-resilient)

@@ -243,11 +243,11 @@ export function formatComparisonShareText(
 function getTierHex(tier: ScoreTier): { main: string; tint: string; text: string } {
   switch (tier) {
     case 'Strong':
-      return { main: '#0F766E', tint: '#CCFBF1', text: '#0F766E' };
+      return { main: '#059669', tint: '#D1FAE5', text: '#047857' };
     case 'Fair':
-      return { main: '#D97706', tint: '#FEF3C7', text: '#B45309' };
+      return { main: '#0F766E', tint: '#CCFBF1', text: '#0F766E' };
     case 'Caution':
-      return { main: '#EA580C', tint: '#FFEDD5', text: '#C2410C' };
+      return { main: '#D97706', tint: '#FEF3C7', text: '#B45309' };
     case 'High Risk':
       return { main: '#DC2626', tint: '#FEE2E2', text: '#B91C1C' };
     default:

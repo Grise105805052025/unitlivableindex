@@ -280,6 +280,26 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
 
+export const S1_MEDIAN_ANCHOR = 75;
+export const S1_CURVE_EXPONENT = 3;
+
+/**
+ * Smooth asymptotic log-ratio curve for S1 Value for Money anchored at 75 for exact market median (r = 1.0):
+ * - Below median (0 < r <= 1): 75 + 25 * (1 - r^3) -> smoothly approaches 100 without flat-capping bargains.
+ * - Above median (r > 1):      75 * r^(-3)         -> smoothly decays toward 0 for overpriced units.
+ */
+export function computeS1ValueScore(priceRatio: number): number {
+  if (!Number.isFinite(priceRatio) || priceRatio <= 0) return 0;
+  if (priceRatio <= 1) {
+    return clamp(
+      S1_MEDIAN_ANCHOR + (100 - S1_MEDIAN_ANCHOR) * (1 - Math.pow(priceRatio, S1_CURVE_EXPONENT)),
+      0,
+      100
+    );
+  }
+  return clamp(S1_MEDIAN_ANCHOR * Math.pow(priceRatio, -S1_CURVE_EXPONENT), 0, 100);
+}
+
 export function getScoreTier(score: number | null): ScoreTier {
   if (score === null || Number.isNaN(score)) return 'No Data';
   if (score >= 80) return 'Strong';
@@ -367,12 +387,8 @@ export function computeLivableScorecard(
   ) {
     s1Score = null;
     s1Status = 'missing';
-  } else if (priceRatio <= 0.7) {
-    s1Score = 100;
-  } else if (priceRatio >= 1.3) {
-    s1Score = 0;
   } else {
-    s1Score = clamp(100 - ((priceRatio - 0.7) / 0.6) * 100, 0, 100);
+    s1Score = computeS1ValueScore(priceRatio);
   }
 
   // --- S2: Accessibility & Mobility (Pure Physical Transit + Sakay.ph Routes + Traffic Tax) ---

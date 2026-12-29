@@ -77,10 +77,15 @@ import { PillarDetailSheet } from './components/PillarDetailSheet';
 import { CustomWeightsSheet } from './components/CustomWeightsSheet';
 import { MapExplorer } from './components/MapExplorer';
 import { CompareView } from './components/CompareView';
-import { DiscoverView } from './components/DiscoverView';
+import { DiscoverView, type CompleteEvaluationEntry } from './components/DiscoverView';
 import { ShareScorecardSheet } from './components/ShareScorecardSheet';
 import type { ListingHandoffPayload } from './components/PasteListingSheet';
-import { PORTAL_LABELS, type ListingPortal } from './lib/listings';
+import {
+  computeBuildingPreviewKey,
+  PORTAL_LABELS,
+  type BuildingPreviewProfile,
+  type ListingPortal,
+} from './lib/listings';
 
 type AppTab = 'discover' | 'evaluate' | 'map' | 'saved' | 'compare';
 
@@ -282,6 +287,11 @@ export default function App() {
     }
   });
   const [savedUnits, setSavedUnits] = useState<RentalEvaluation[]>(() => readLocalSaved());
+  // Transient in-session (RAM-only) Complete 6/6 evaluations & refreshed non-Google previews for Discover sync
+  const [sessionCompleteEvals, setSessionCompleteEvals] = useState<CompleteEvaluationEntry[]>([]);
+  const [refreshedPreviews, setRefreshedPreviews] = useState<
+    Record<string, BuildingPreviewProfile>
+  >({});
   const [compareIds, setCompareIds] = useState<string[]>([
     METRO_MANILA_BENCHMARKS[0].id,
     METRO_MANILA_BENCHMARKS[1].id,
@@ -552,10 +562,125 @@ export default function App() {
   const effectiveAreaMedian = activeEval?.areaMedianPricePerSqm ?? draftAreaMedian;
   const effectiveTargetCbdId = activeEval?.targetCbdId ?? draftTargetCbdId;
 
+  // Pool of Complete 6/6 evaluations (in-session audits + Saved shortlist) for Discover Complete-first display
+  const completeEvaluationsForDiscover = useMemo<CompleteEvaluationEntry[]>(() => {
+    const entries: CompleteEvaluationEntry[] = [...sessionCompleteEvals];
+    for (const unit of savedUnits) {
+      if (unit.isBenchmark) continue;
+      entries.push({
+        buildingKey: computeBuildingPreviewKey(unit.buildingName, unit.barangay || unit.address),
+        evaluation: unit,
+      });
+    }
+    return entries;
+  }, [sessionCompleteEvals, savedUnits]);
+
+  const syncEvaluationToDiscoverAndCache = useCallback(
+    (
+      completedEval: RentalEvaluation,
+      context?: { listingId?: string; originBuildingName?: string; originArea?: string }
+    ) => {
+      if (completedEval.isBenchmark) return;
+      const primaryKey = computeBuildingPreviewKey(
+        completedEval.buildingName,
+        completedEval.barangay || completedEval.address
+      );
+      const originKey =
+        context?.originBuildingName
+          ? computeBuildingPreviewKey(
+              context.originBuildingName,
+              context.originArea || completedEval.barangay || completedEval.address
+            )
+          : null;
+
+      // 1. Update in-session RAM-only Complete 6/6 entries for instant Discover promotion
+      setSessionCompleteEvals((prev) => {
+        const nextEntries: CompleteEvaluationEntry[] = [
+          {
+            listingId: context?.listingId,
+            buildingKey: primaryKey,
+            evaluation: completedEval,
+          },
+        ];
+        if (originKey && originKey !== primaryKey) {
+          nextEntries.push({
+            listingId: context?.listingId,
+            buildingKey: originKey,
+            evaluation: completedEval,
+          });
+        }
+        const filtered = prev.filter(
+          (item) =>
+            !(context?.listingId && item.listingId === context.listingId) &&
+            item.buildingKey !== primaryKey &&
+            (!originKey || item.buildingKey !== originKey)
+        );
+        return [...nextEntries, ...filtered].slice(0, 60);
+      });
+
+      // 2. Write back ONLY non-Google signals to the server's 30-day buildingPreviewCache
+      const sig = completedEval.rawSignals;
+      const syncTargets: Array<{ buildingName: string; barangay: string; city?: string }> = [
+        {
+          buildingName: completedEval.buildingName,
+          barangay: completedEval.barangay,
+          city: completedEval.barangay,
+        },
+      ];
+      if (context?.originBuildingName && originKey && originKey !== primaryKey) {
+        syncTargets.push({
+          buildingName: context.originBuildingName,
+          barangay: context.originArea || completedEval.barangay,
+          city: context.originArea || completedEval.barangay,
+        });
+      }
+
+      for (const target of syncTargets) {
+        fetch('/api/listings/sync-preview-cache', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            buildingName: target.buildingName,
+            barangay: target.barangay,
+            city: target.city,
+            sakayRoutesWithinWalk: sig.sakayRoutesWithinWalk ?? null,
+            sakayRoutesInBarangay: sig.sakayRoutesInBarangay ?? null,
+            sakayModesWithinWalk: sig.sakayModesWithinWalk ?? null,
+            floodRiskTier: sig.floodRiskTier,
+            faultProximityTier: sig.faultProximityTier,
+            faultDistanceMeters: sig.faultDistanceMeters ?? null,
+            fireRiskTier: sig.fireRiskTier ?? 'unknown',
+            utilityOutageClusters: sig.utilityOutageClusters,
+            siteElevationMeters: sig.siteElevationMeters ?? null,
+            basinDipMeters: sig.basinDipMeters ?? null,
+            fiberProviders: sig.fiberProviders,
+            fiberChecked: sig.fiberChecked,
+            indoorSignalTier: sig.indoorSignalTier ?? 'unknown',
+          }),
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: { ok?: boolean; previewProfile?: BuildingPreviewProfile } | null) => {
+            if (data?.ok && data.previewProfile) {
+              const profile = data.previewProfile;
+              setRefreshedPreviews((prev) => ({ ...prev, [profile.buildingKey]: profile }));
+            }
+          })
+          .catch(() => {
+            // Non-blocking background cache write-back
+          });
+      }
+    },
+    []
+  );
+
   const runHazardIntelligence = useCallback(
     async (
       targetEval: RentalEvaluation,
-      options?: { forceRefresh?: boolean; deepVerify?: boolean }
+      options?: {
+        forceRefresh?: boolean;
+        deepVerify?: boolean;
+        discoverContext?: { listingId?: string; originBuildingName?: string; originArea?: string };
+      }
     ): Promise<{
       ok: boolean;
       mode?: 'direct_ph' | 'deep_spatial_verified' | 'deep_web_verified';
@@ -603,59 +728,73 @@ export default function App() {
           });
         }
 
+        const mergedRawSignals: RawEvaluationSignals = {
+          ...targetEval.rawSignals,
+          floodRiskTier: intelJson.floodRiskTier ?? targetEval.rawSignals.floodRiskTier,
+          floodSummary: intelJson.floodSummary ?? targetEval.rawSignals.floodSummary,
+          faultProximityTier:
+            intelJson.faultProximityTier ?? targetEval.rawSignals.faultProximityTier,
+          faultDistanceMeters:
+            intelJson.faultDistanceMeters !== undefined
+              ? intelJson.faultDistanceMeters
+              : targetEval.rawSignals.faultDistanceMeters,
+          faultSummary: intelJson.faultSummary ?? targetEval.rawSignals.faultSummary,
+          fireRiskTier: intelJson.fireRiskTier ?? targetEval.rawSignals.fireRiskTier,
+          fireSummary: intelJson.fireSummary ?? targetEval.rawSignals.fireSummary,
+          fireIncidentCount36m:
+            intelJson.fireIncidentCount36m ?? targetEval.rawSignals.fireIncidentCount36m,
+          utilityOutageClusters:
+            intelJson.utilityOutageClusters ?? targetEval.rawSignals.utilityOutageClusters,
+          utilitySummary: intelJson.utilitySummary ?? targetEval.rawSignals.utilitySummary,
+          fiberProviders: intelJson.fiberProviders ?? targetEval.rawSignals.fiberProviders,
+          fiberChecked: Boolean(intelJson.fiberChecked),
+          fiberSourceNote: intelJson.fiberSourceNote ?? targetEval.rawSignals.fiberSourceNote,
+          indoorSignalTier: intelJson.indoorSignalTier ?? targetEval.rawSignals.indoorSignalTier,
+          chokepointSummary:
+            intelJson.chokepointSummary ?? targetEval.rawSignals.chokepointSummary,
+          constructionAdvisory:
+            intelJson.constructionAdvisory ?? targetEval.rawSignals.constructionAdvisory,
+          sentimentSummary: intelJson.sentimentSummary ?? targetEval.rawSignals.sentimentSummary,
+          hazardCitations: intelJson.hazardCitations ?? targetEval.rawSignals.hazardCitations,
+          hazardDataSource: intelJson.dataSourceMode ?? targetEval.rawSignals.hazardDataSource,
+          siteElevationMeters:
+            intelJson.siteElevationMeters !== undefined
+              ? intelJson.siteElevationMeters
+              : targetEval.rawSignals.siteElevationMeters,
+          basinDipMeters:
+            intelJson.basinDipMeters !== undefined
+              ? intelJson.basinDipMeters
+              : targetEval.rawSignals.basinDipMeters,
+          nearestWaterway:
+            intelJson.nearestWaterway !== undefined
+              ? intelJson.nearestWaterway
+              : targetEval.rawSignals.nearestWaterway,
+          nearestFireStation:
+            intelJson.nearestFireStation !== undefined
+              ? intelJson.nearestFireStation
+              : targetEval.rawSignals.nearestFireStation,
+        };
+
+        const mergedEval: RentalEvaluation = {
+          ...targetEval,
+          rawSignals: mergedRawSignals,
+          updatedAt: new Date().toISOString(),
+        };
+
         setActiveEval((curr) =>
           curr
             ? {
                 ...curr,
                 rawSignals: {
                   ...curr.rawSignals,
-                  floodRiskTier: intelJson.floodRiskTier ?? curr.rawSignals.floodRiskTier,
-                  floodSummary: intelJson.floodSummary ?? curr.rawSignals.floodSummary,
-                  faultProximityTier:
-                    intelJson.faultProximityTier ?? curr.rawSignals.faultProximityTier,
-                  faultDistanceMeters:
-                    intelJson.faultDistanceMeters !== undefined
-                      ? intelJson.faultDistanceMeters
-                      : curr.rawSignals.faultDistanceMeters,
-                  faultSummary: intelJson.faultSummary ?? curr.rawSignals.faultSummary,
-                  fireRiskTier: intelJson.fireRiskTier ?? curr.rawSignals.fireRiskTier,
-                  fireSummary: intelJson.fireSummary ?? curr.rawSignals.fireSummary,
-                  fireIncidentCount36m:
-                    intelJson.fireIncidentCount36m ?? curr.rawSignals.fireIncidentCount36m,
-                  utilityOutageClusters:
-                    intelJson.utilityOutageClusters ?? curr.rawSignals.utilityOutageClusters,
-                  utilitySummary: intelJson.utilitySummary ?? curr.rawSignals.utilitySummary,
-                  fiberProviders: intelJson.fiberProviders ?? curr.rawSignals.fiberProviders,
-                  fiberChecked: Boolean(intelJson.fiberChecked),
-                  fiberSourceNote: intelJson.fiberSourceNote ?? curr.rawSignals.fiberSourceNote,
-                  indoorSignalTier: intelJson.indoorSignalTier ?? curr.rawSignals.indoorSignalTier,
-                  chokepointSummary:
-                    intelJson.chokepointSummary ?? curr.rawSignals.chokepointSummary,
-                  constructionAdvisory:
-                    intelJson.constructionAdvisory ?? curr.rawSignals.constructionAdvisory,
-                  sentimentSummary: intelJson.sentimentSummary ?? curr.rawSignals.sentimentSummary,
-                  hazardCitations: intelJson.hazardCitations ?? curr.rawSignals.hazardCitations,
-                  hazardDataSource: intelJson.dataSourceMode ?? curr.rawSignals.hazardDataSource,
-                  siteElevationMeters:
-                    intelJson.siteElevationMeters !== undefined
-                      ? intelJson.siteElevationMeters
-                      : curr.rawSignals.siteElevationMeters,
-                  basinDipMeters:
-                    intelJson.basinDipMeters !== undefined
-                      ? intelJson.basinDipMeters
-                      : curr.rawSignals.basinDipMeters,
-                  nearestWaterway:
-                    intelJson.nearestWaterway !== undefined
-                      ? intelJson.nearestWaterway
-                      : curr.rawSignals.nearestWaterway,
-                  nearestFireStation:
-                    intelJson.nearestFireStation !== undefined
-                      ? intelJson.nearestFireStation
-                      : curr.rawSignals.nearestFireStation,
+                  ...mergedRawSignals,
                 },
               }
             : curr
         );
+
+        syncEvaluationToDiscoverAndCache(mergedEval, options?.discoverContext);
+
         setEvalStage(null);
         return {
           ok: true,
@@ -672,7 +811,7 @@ export default function App() {
         return { ok: false };
       }
     },
-    []
+    [syncEvaluationToDiscoverAndCache]
   );
 
   // Run full two-stage live evaluation (Google Maps Places/Routes + Gemini Search Grounding)
@@ -688,6 +827,9 @@ export default function App() {
         areaMedianOverride?: number;
         medianSampleSize?: number;
         medianConfidence?: 'verified' | 'preliminary' | 'baseline';
+        discoverListingId?: string;
+        originBuildingName?: string;
+        originArea?: string;
       }
     ) => {
       setEvalError(null);
@@ -806,7 +948,20 @@ export default function App() {
         setActiveEval(partialEval);
 
         // Stage 2: Zero-Search-quota Direct PH hazard, utility, fiber & review sentiment check (30d cached)
-        const intelRes = await runHazardIntelligence(partialEval);
+        const intelRes = await runHazardIntelligence(partialEval, {
+          discoverContext: {
+            listingId: listingMeta?.discoverListingId,
+            originBuildingName: listingMeta?.originBuildingName,
+            originArea: listingMeta?.originArea,
+          },
+        });
+        if (!intelRes.ok) {
+          syncEvaluationToDiscoverAndCache(partialEval, {
+            listingId: listingMeta?.discoverListingId,
+            originBuildingName: listingMeta?.originBuildingName,
+            originArea: listingMeta?.originArea,
+          });
+        }
         showToast(
           intelRes.ok
             ? `Scored ${partialEval.buildingName}`
@@ -817,7 +972,7 @@ export default function App() {
         setEvalError(err instanceof Error ? err.message : 'Evaluation failed.');
       }
     },
-    [runHazardIntelligence, showToast]
+    [runHazardIntelligence, showToast, syncEvaluationToDiscoverAndCache]
   );
 
   // One-tap handoff from Discover Launchpad or Facebook Paste Importer into full Livable Index scorecard
@@ -891,6 +1046,9 @@ export default function App() {
             areaMedianOverride: payload.areaMedianPhpPerSqm,
             medianSampleSize: payload.medianSampleSize,
             medianConfidence: payload.medianConfidence,
+            discoverListingId: listingId,
+            originBuildingName: payload.buildingName,
+            originArea: payload.city || payload.barangay,
           }
         );
       } catch (err) {
@@ -1180,7 +1338,10 @@ export default function App() {
             >
               <DiscoverView
                 defaultCbdId={effectiveTargetCbdId}
+                activeWeights={activeWeights}
                 resolvingListingId={resolvingListingId}
+                completeEvaluations={completeEvaluationsForDiscover}
+                refreshedPreviews={refreshedPreviews}
                 isActive={activeTab === 'discover'}
                 onCbdChange={(nextCbd) => {
                   setDraftTargetCbdId(nextCbd);
@@ -1279,11 +1440,12 @@ export default function App() {
                         <input
                           type="number"
                           inputMode="numeric"
-                          min={1000}
+                          min={0}
                           step={500}
                           value={effectiveRentPhp}
                           onChange={(e) => {
-                            const val = Math.max(0, Number(e.target.value) || 0);
+                            const val = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                            if (e.target.value !== String(val)) e.target.value = String(val);
                             setDraftRentPhp(val);
                             setActiveEval((curr) => (curr ? { ...curr, monthlyRentPhp: val } : curr));
                           }}
@@ -1297,11 +1459,12 @@ export default function App() {
                         <input
                           type="number"
                           inputMode="numeric"
-                          min={6}
+                          min={0}
                           step={1}
                           value={effectiveFloorAreaSqm}
                           onChange={(e) => {
-                            const val = Math.max(1, Number(e.target.value) || 1);
+                            const val = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                            if (e.target.value !== String(val)) e.target.value = String(val);
                             setDraftFloorAreaSqm(val);
                             setActiveEval((curr) => (curr ? { ...curr, floorAreaSqm: val } : curr));
                           }}
@@ -1321,11 +1484,12 @@ export default function App() {
                         <input
                           type="number"
                           inputMode="numeric"
-                          min={100}
+                          min={0}
                           step={20}
                           value={effectiveAreaMedian}
                           onChange={(e) => {
-                            const val = Math.max(100, Number(e.target.value) || 100);
+                            const val = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                            if (e.target.value !== String(val)) e.target.value = String(val);
                             setDraftAreaMedian(val);
                             setActiveEval((curr) =>
                               curr ? { ...curr, areaMedianPricePerSqm: val } : curr

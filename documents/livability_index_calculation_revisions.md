@@ -1,6 +1,6 @@
 # Livability Index Calculation — Draft Revisions
 
-> **Status: Implemented & Merged** — Approved items (6 pillars `S1`–`S6`, zero-cost Sakay.ph GTFS route coverage in `S2`, `txtfire.net` + PH news fire risk and ocular sprinkler/alley adjustments in `S3`, and the 7-anchor 100-pt `S4` rubric) have been implemented in production and merged into `livability_index_calculation.md`. The 8 realtor-proposed metrics were deferred to `product_roadmap_proposals.md`.
+> **Status: Implemented & Merged** — Approved items (6 pillars `S1`–`S6`, asymptotic `S1` curve anchored at `75` for exact area median, zero-cost Sakay.ph GTFS route coverage in `S2`, `txtfire.net` + PH news fire risk and ocular sprinkler/alley adjustments in `S3`, and the 7-anchor 100-pt `S4` rubric) have been implemented in production and merged into `livability_index_calculation.md`. The 8 realtor-proposed metrics were deferred to `product_roadmap_proposals.md`.
 
 ---
 
@@ -215,3 +215,14 @@ From the perspective of a licensed Metro Manila leasing agent/realtor who walks 
 2. **S2 Route Source Rollout**: Confirm whether to launch `tRoutes` with a **pre-indexed Sakay.ph GTFS + OSM dataset** on the backend right away, or start with Gemini/Maps transit corridor enrichment while building the GTFS spatial index.
 3. **Fire Risk Weighting**: Confirm the proposed `0 / -10 / -25` fire penalty scale and whether ocular sprinkler/alley access adjustments should be included.
 4. **Realtor Metrics Selection**: Pick which realtor-proposed metrics (e.g., *All-In Rent / Assoc Dues*, *Backup Power/Water*, *Afternoon Sun & Noise*, *Opt-In Parking*, *Lease Badges*) to include in the next implementation batch vs. defer to the roadmap.
+
+---
+
+## Post-Merge Revision: S1 Asymptotic Value Curve (Median = 75)
+- **Motivation**: The original linear `S1` scale (`0.70x → 100`, `1.00x → 50`, `1.30x → 0`) scored exact market-rate rentals at `50` (*Caution*) and even ~9% below-median units at `66` (*Fair* in amber), making fairly priced listings feel penalized while flat-capping all `≥30%` bargains at `100`.
+- **Implemented Formula (`computeS1ValueScore`, shared by Evaluate & Discover)**:
+  - Anchors exact area median (`r = 1.00`) at **`75`** (`S1_MEDIAN_ANCHOR = 75`, `k = 3`):
+    - `0 < r <= 1.00`: `S1 = clamp(75 + 25 * (1 - r^3), 0, 100)` (smoothly approaches `100` without flat-capping bargains: `0.91x → 81`, `0.70x → 91`, `0.50x → 97`).
+    - `r > 1.00`: `S1 = clamp(75 * r^(-3), 0, 100)` (smoothly decays toward `0` without premature clamping: `1.10x → 56`, `1.30x → 34`, `1.50x → 22`).
+- **Visual Tier Alignment**: Shifted the `Fair (60–79)` UI and PNG share-card accent to calm brand teal (`#0F766E`) while keeping `Caution (40–59)` in amber (`#D97706`) and `High Risk (<40)` in red (`#DC2626`) so an exact-median `75 Fair` reads positively.
+

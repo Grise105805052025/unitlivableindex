@@ -21,18 +21,20 @@ Every persona defines six pillar weights (`w1`–`w6`) summing to `1.00`:
 ## 2. Pillar Formulas (Each Clamped to `0–100`)
 
 ### S1 — Value for Money (`Value`)
-Compares unit price per square meter against the barangay/area median:
+Compares unit price per square meter against the barangay/area median using an asymptotic log-ratio curve anchored at **`75`** for exact market median (`r = 1.00`), so fairly priced units feel like a solid choice while discounts and overpricing remain cleanly differentiated without flat-capping at `100` or `0`:
 - `pricePerSqm = monthlyRentPhp / floorAreaSqm`
 - `priceRatio (r) = pricePerSqm / areaMedianPricePerSqm`
-- **Scoring**:
+- **Scoring (`S1_MEDIAN_ANCHOR = 75`, `k = 3`)**:
   - If excluded or any input `<= 0` → `null` (`missing`)
-  - If `r <= 0.70` → `100`
-  - If `r >= 1.30` → `0`
-  - Otherwise:
+  - If `0 < r <= 1.00` (at or below median — asymptotically approaches `100`):
     ```
-    S1 = clamp(100 - ((r - 0.70) / 0.60) * 100, 0, 100)
+    S1 = clamp(75 + 25 * (1 - r^3), 0, 100)
     ```
-  - Reference midpoint: `r = 1.00` (exact area median) yields **`50`**.
+  - If `r > 1.00` (above median — asymptotically decays toward `0`):
+    ```
+    S1 = clamp(75 * r^(-3), 0, 100)
+    ```
+  - **Reference points**: `0.50x` (`-50%`) → **`97`** · `0.70x` (`-30%`) → **`91`** · `0.91x` (`-9%`) → **`81`** · `1.00x` (exact median) → **`75`** · `1.10x` (`+10%`) → **`56`** · `1.30x` (`+30%`) → **`34`**.
 
 ---
 
@@ -199,10 +201,10 @@ When one or more pillars are `missing` (`null`), their base weights are redistri
 | **Low** | Fewer than `3` pillars available |
 
 ### Score Tier Mapping (`getScoreTier`)
-| Score Range | Tier |
-| :---: | --- |
-| `80 – 100` | **Strong** |
-| `60 – 79` | **Fair** |
-| `40 – 59` | **Caution** |
-| `0 – 39` | **High Risk** |
-| No available pillars | **No Data** |
+| Score Range | Tier | Visual Accent |
+| :---: | --- | --- |
+| `80 – 100` | **Strong** | Emerald (`#059669`) |
+| `60 – 79` | **Fair** | Brand Teal (`#0F766E`) — positive/solid baseline (exact market median `S1 = 75` sits here) |
+| `40 – 59` | **Caution** | Amber (`#D97706`) |
+| `0 – 39` | **High Risk** | Red (`#DC2626`) |
+| No available pillars | **No Data** | Neutral Slate (`#94A3B8`) |

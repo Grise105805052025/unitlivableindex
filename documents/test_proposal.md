@@ -2,7 +2,7 @@
 
 Living test specification used to define automated unit/integration tests and manual verification criteria for every new feature moving forward.
 
-## 1. Automated Test Suite (`npm test` — 46/46 Passing across 6 Suites)
+## 1. Automated Test Suite (`npm test` — 54/54 Passing across 7 Suites)
 
 ### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 8 tests)
 1. Live discovery feed endpoint availability & zero-quota default response contract (no Search warnings).
@@ -34,7 +34,7 @@ Living test specification used to define automated unit/integration tests and ma
 ### Suite 4: Six-Pillar Scoring Engine (`tests/scoring.test.ts` — 11 tests)
 1. All persona presets sum cleanly to `1.00` across all six pillars (`w1`–`w6`).
 2. Uneven custom weights normalize proportionally, legacy 5-weight payloads auto-migrate with a `~5%` `w6` share, and all-zero falls back safely.
-3. S1 Value for Money boundaries (`<=0.7` → 100, `1.0` → 50, `>=1.3` → 0, invalid `<=0` → missing).
+3. S1 Value for Money asymptotic log-ratio curve anchored at `75` for exact median (`0.50x → 97`, `0.70x → 91`, `1.00x → 75`, `1.40x → 27`, invalid `<=0` → missing).
 4. Sakay.ph route coverage (`computeSakayRouteCoverageScore`) ensures higher absolute route counts beat tiny-barangay 100% ratios and awards the `+5` multi-modal bonus.
 5. S2 pure physical mobility (`0.30*tDist + 0.30*tRoutes + 0.40*tTraffic`) runs independently of Fiber ISP.
 6. S3 flood (`-50`), fault (`-30`), and fire (`0/-10/-25`) penalties, capped ocular sprinkler mitigation (`min(5, firePenalty)`), narrow-alley `-10` deduction, and field overrides.
@@ -62,11 +62,22 @@ Living test specification used to define automated unit/integration tests and ma
 8. Parses OSM Overpass elements for nearest waterway, fire station, arterial road, and narrow service alleys.
 9. Enriches Direct PH hazard profiles with Deep Spatial elevation, OSM proximity, and building-level RSS citations (`deep_spatial_verified`).
 
+### Suite 7: Progressive Discover Livability Preview (`tests/discoverPreview.test.ts` — 8 tests)
+1. Resolves per-listing local Metro Manila medians without falling back to an unrelated Target Work CBD (`BGC ₱1,200/sqm`) and verifies QC/Parañaque/Chino Roces accuracy.
+2. Resolves deterministic Metro Manila area centroids for fallback geocoding.
+3. Canonicalizes building preview keys across developer prefixes and tower labels.
+4. Computes 4-of-6 weighted preview scores using dynamic weight re-normalization across Balanced, WFH, and Budget personas (and graceful handling when `S1` is missing).
+5. Pins `Complete (6/6)` cards first under `highest_score` while honoring pure price/drop/value ordering on explicit rent/drop/value sorts.
+6. Validates Metro Manila bounding boxes in Photon and Nominatim free geocoder parsers.
+7. Computes deterministic `S3` hazard and `S6` connectivity preview scores accurately.
+8. Persists Evaluate non-Google refreshes into the 30-day preview cache and attaches per-listing medians + cached previews to Discover listings.
+
 ---
 
 ## 2. Manual UX & Mobile PWA Verification Checklist
 - **Root vs. Nested Navigation**: Switching between bottom tabs (`Discover`, `Evaluate`, `Map`, `Saved`) uses a quick fade and never displays a Back button; drilling into nested views (`Saved → Compare`, `Compare → Evaluate`, `Discover → Score`) slides content in from the right and reveals the contextual Back button in sync.
 - **Tab State & Scroll Preservation**: Filters, inputs, Map viewport, Compare Story Mode slide index, and per-tab scroll positions remain intact when switching tabs and returning.
+- **Progressive Discover Preview & 3-State Cards**: Visible Discover cards animate digits while computing `Est. · 4/6` previews, display the aligned 6-column stacked `S1`–`S6` bar/score strip cleanly with zero wrapping, separate `Complete · 6/6` cards first on top under `Highest Score`, and reflect the asymptotic `S1` curve (`75 Fair` in teal at exact median).
 - **Mobile Portrait Compare & Story Mode**: Zero horizontal overflow on 2-unit and 3-unit portrait layouts across all 6 pillars; portaled 9-slide Story Mode FAB remains viewport-anchored during page transitions.
 - **PWA Installability**: Valid manifest, crisp PNG icons (`192x192`, `512x512`, maskable, `apple-touch-icon`), and clean offline banner behavior.
 - **Discovery Highlights Carousel**: Auto-advances every 4.5s across all 3 items, supports touch/mouse left-right swipes, step bars, and arrow controls, and highlights + pauses cleanly while hovered or focused.

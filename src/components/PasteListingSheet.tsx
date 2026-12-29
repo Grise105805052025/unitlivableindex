@@ -307,11 +307,15 @@ export function PasteListingSheet({
                 <input
                   type="number"
                   inputMode="numeric"
-                  min={1000}
+                  min={0}
                   step={500}
                   required
                   value={monthlyRentPhp}
-                  onChange={(e) => setMonthlyRentPhp(Math.max(0, Number(e.target.value) || 0))}
+                  onChange={(e) => {
+                    const next = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                    if (e.target.value !== String(next)) e.target.value = String(next);
+                    setMonthlyRentPhp(next);
+                  }}
                   className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:border-[#0F766E] focus:outline-none"
                 />
               </label>
@@ -322,11 +326,15 @@ export function PasteListingSheet({
                 <input
                   type="number"
                   inputMode="numeric"
-                  min={6}
+                  min={0}
                   step={1}
                   required
                   value={floorAreaSqm}
-                  onChange={(e) => setFloorAreaSqm(Math.max(1, Number(e.target.value) || 1))}
+                  onChange={(e) => {
+                    const next = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                    if (e.target.value !== String(next)) e.target.value = String(next);
+                    setFloorAreaSqm(next);
+                  }}
                   className="w-full min-h-[42px] rounded-xl border border-slate-200 bg-white px-3 text-sm font-mono font-semibold tabular-nums text-slate-900 focus:border-[#0F766E] focus:outline-none"
                 />
               </label>

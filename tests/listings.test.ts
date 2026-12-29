@@ -97,17 +97,18 @@ https://www.facebook.com/marketplace/item/123456789/`;
     const great = computeS1Preview(20000, 28, 900); // 714/sqm vs 900 -> 0.79
     assert.ok(great);
     assert.equal(great.verdict, 'Great Value');
-    assert.ok(great.estimatedS1Score >= 80);
+    assert.ok(great.estimatedS1Score >= 85 && great.estimatedS1Score < 100);
 
     const fair = computeS1Preview(25200, 28, 900); // 900/sqm -> 1.00
     assert.ok(fair);
     assert.equal(fair.verdict, 'Fair Value');
     assert.equal(fair.pctDiff, 0);
+    assert.equal(fair.estimatedS1Score, 75);
 
     const overpriced = computeS1Preview(36000, 28, 900); // 1286/sqm -> 1.43
     assert.ok(overpriced);
     assert.equal(overpriced.verdict, 'Overpriced');
-    assert.equal(overpriced.estimatedS1Score, 0);
+    assert.ok(overpriced.estimatedS1Score > 0 && overpriced.estimatedS1Score <= 30);
 
     assert.equal(computeS1Preview(null, 28, 900), null);
     assert.equal(computeS1Preview(20000, null, 900), null);

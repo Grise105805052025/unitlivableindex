@@ -23,21 +23,21 @@ export function getTierColorClasses(tier: ScoreTier) {
       };
     case 'Fair':
       return {
+        stroke: '#0F766E',
+        text: 'text-[#0F766E]',
+        bar: 'bg-[#0F766E]',
+        barFill: 'fill-[#0F766E]',
+        dot: 'bg-[#0F766E]',
+        subtleBg: 'bg-teal-50/70',
+      };
+    case 'Caution':
+      return {
         stroke: '#D97706',
         text: 'text-amber-700',
         bar: 'bg-amber-500',
         barFill: 'fill-amber-500',
         dot: 'bg-amber-500',
         subtleBg: 'bg-amber-50/70',
-      };
-    case 'Caution':
-      return {
-        stroke: '#EA580C',
-        text: 'text-orange-700',
-        bar: 'bg-orange-500',
-        barFill: 'fill-orange-500',
-        dot: 'bg-orange-500',
-        subtleBg: 'bg-orange-50/70',
       };
     case 'High Risk':
       return {

@@ -611,14 +611,14 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                         <input
                           type="number"
                           inputMode="numeric"
-                          min={1000}
+                          min={0}
                           step={500}
                           value={evaluation.monthlyRentPhp}
-                          onChange={(e) =>
-                            onUpdateUnitFields({
-                              monthlyRentPhp: Math.max(0, Number(e.target.value) || 0),
-                            })
-                          }
+                          onChange={(e) => {
+                            const next = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                            if (e.target.value !== String(next)) e.target.value = String(next);
+                            onUpdateUnitFields({ monthlyRentPhp: next });
+                          }}
                           className="w-full min-h-[44px] rounded-xl border border-slate-300 pl-7 pr-3 text-sm font-mono tabular-nums focus:outline-none focus:border-[#0F766E]"
                         />
                       </div>
@@ -631,14 +631,14 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                         <input
                           type="number"
                           inputMode="numeric"
-                          min={6}
+                          min={0}
                           step={1}
                           value={evaluation.floorAreaSqm}
-                          onChange={(e) =>
-                            onUpdateUnitFields({
-                              floorAreaSqm: Math.max(1, Number(e.target.value) || 1),
-                            })
-                          }
+                          onChange={(e) => {
+                            const next = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                            if (e.target.value !== String(next)) e.target.value = String(next);
+                            onUpdateUnitFields({ floorAreaSqm: next });
+                          }}
                           className="w-full min-h-[44px] rounded-xl border border-slate-300 pl-3 pr-11 text-sm font-mono tabular-nums focus:outline-none focus:border-[#0F766E]"
                         />
                         <span className="pointer-events-none absolute right-3 text-[11px] font-mono text-slate-400">
@@ -657,14 +657,14 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                         <input
                           type="number"
                           inputMode="numeric"
-                          min={100}
+                          min={0}
                           step={20}
                           value={evaluation.areaMedianPricePerSqm}
-                          onChange={(e) =>
-                            onUpdateUnitFields({
-                              areaMedianPricePerSqm: Math.max(100, Number(e.target.value) || 100),
-                            })
-                          }
+                          onChange={(e) => {
+                            const next = Math.max(0, Math.floor(Number(e.target.value) || 0));
+                            if (e.target.value !== String(next)) e.target.value = String(next);
+                            onUpdateUnitFields({ areaMedianPricePerSqm: next });
+                          }}
                           className="w-full min-h-[44px] rounded-xl border border-slate-300 pl-7 pr-11 text-sm font-mono tabular-nums focus:outline-none focus:border-[#0F766E]"
                         />
                         <span className="pointer-events-none absolute right-2.5 text-[10px] font-mono text-slate-400">
@@ -674,9 +674,10 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                     </label>
                   </div>
                   <p className="text-xs text-slate-500 leading-relaxed">
-                    Units priced 30%+ below the barangay median score{' '}
-                    <span className="font-mono text-slate-700">100</span>; units 30%+ above median
-                    score <span className="font-mono text-slate-700">0</span>.
+                    Units right at the barangay median score{' '}
+                    <span className="font-mono text-slate-700">75</span>; discounts scale smoothly
+                    toward <span className="font-mono text-slate-700">100</span>, while overpriced
+                    units decay toward <span className="font-mono text-slate-700">0</span>.
                   </p>
                 </div>
               )}

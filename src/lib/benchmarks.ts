@@ -69,29 +69,114 @@ export const METRO_MANILA_CBDS: CbdDestination[] = [
 ];
 
 export const BARANGAY_MEDIAN_RATES: Array<{ keywords: string[]; medianPhpPerSqm: number; label: string }> = [
-  { keywords: ['bonifacio', 'bgc', 'fort'], medianPhpPerSqm: 1200, label: 'BGC / Fort Bonifacio' },
-  { keywords: ['rockwell', 'poblacion'], medianPhpPerSqm: 1150, label: 'Rockwell / Poblacion' },
-  { keywords: ['legazpi', 'salcedo', 'san lorenzo', 'bel-air', 'makati'], medianPhpPerSqm: 1050, label: 'Makati CBD' },
-  { keywords: ['kapitolyo', 'ortigas', 'san antonio', 'ugong'], medianPhpPerSqm: 820, label: 'Ortigas / Kapitolyo' },
-  { keywords: ['mandaluyong', 'highway hills', 'barangka', 'shaw', 'greenfield'], medianPhpPerSqm: 780, label: 'Mandaluyong / Greenfield' },
-  { keywords: ['katipunan', 'loyola', 'diliman', 'teachers village'], medianPhpPerSqm: 740, label: 'Katipunan / Diliman' },
-  { keywords: ['cubao', 'araneta', 'socorro', 'kamuning', 'timog', 'tomas morato'], medianPhpPerSqm: 700, label: 'Cubao / Timog QC' },
+  // Specific premier & CBD sub-districts first
+  { keywords: ['bonifacio global', 'fort bonifacio', 'bgc', 'high street', 'serendra', 'uptown bonifacio'], medianPhpPerSqm: 1200, label: 'BGC / Fort Bonifacio' },
+  { keywords: ['rockwell', 'proscenium'], medianPhpPerSqm: 1180, label: 'Rockwell Center' },
+  { keywords: ['legazpi', 'legaspi', 'salcedo', 'san lorenzo', 'bel-air', 'ayala triangle', 'urdaneta'], medianPhpPerSqm: 1050, label: 'Makati CBD' },
+  { keywords: ['poblacion'], medianPhpPerSqm: 980, label: 'Poblacion, Makati' },
+  { keywords: ['chino roces', 'pasong tamo', 'pio del pilar', 'san antonio, makati', 'bangkal', 'palanan', 'olympia', 'buendia', 'gil puyat', 'magallanes'], medianPhpPerSqm: 880, label: 'Makati Fringe / Chino Roces' },
+  { keywords: ['mckinley', 'venice'], medianPhpPerSqm: 960, label: 'McKinley Hill, Taguig' },
+  { keywords: ['bay area', 'moa', 'mall of asia', 'aseana', 'macapagal', 'manila bay', 'roxas blvd', 'roxas boulevard'], medianPhpPerSqm: 960, label: 'Bay Area / Manila Bay' },
+  { keywords: ['greenhills'], medianPhpPerSqm: 860, label: 'Greenhills, San Juan' },
+  { keywords: ['guadalupe', 'cembo', 'pembo', 'pinagsama'], medianPhpPerSqm: 840, label: 'Guadalupe / Taguig Fringe' },
+  { keywords: ['ortigas', 'kapitolyo', 'san antonio, pasig', 'ugong', 'bagong ilog', 'pineda'], medianPhpPerSqm: 820, label: 'Ortigas / Kapitolyo' },
+  { keywords: ['greenfield', 'highway hills', 'shaw', 'wack-wack', 'wack wack', 'pioneer', 'barangka', 'plainview', 'addition hills', 'hulo'], medianPhpPerSqm: 780, label: 'Mandaluyong / Greenfield' },
   { keywords: ['eastwood', 'bagumbayan', 'libis'], medianPhpPerSqm: 760, label: 'Eastwood / Libis' },
-  { keywords: ['taft', 'malate', 'ermita', 'sampaloc', 'manila'], medianPhpPerSqm: 680, label: 'Manila / Taft' },
-  { keywords: ['pasay', 'bay area', 'moa', 'aseana'], medianPhpPerSqm: 960, label: 'Bay Area / Pasay' },
-  { keywords: ['alabang', 'muntinlupa', 'filinvest'], medianPhpPerSqm: 760, label: 'Alabang' },
-  { keywords: ['marikina', 'cainta', 'antipolo', 'pasig'], medianPhpPerSqm: 620, label: 'East Metro / Pasig' },
+  { keywords: ['alabang', 'filinvest', 'madrigal'], medianPhpPerSqm: 760, label: 'Alabang / Filinvest' },
+  { keywords: ['katipunan', 'loyola', 'diliman', 'teachers village', 'new manila'], medianPhpPerSqm: 740, label: 'Katipunan / Diliman' },
+  { keywords: ['vertis', 'north edsa', 'trinoma', 'project 6', 'project 8'], medianPhpPerSqm: 730, label: 'Vertis North / QC' },
+  { keywords: ['cubao', 'araneta', 'socorro', 'kamuning', 'timog', 'tomas morato', 'kamias', 'project 4'], medianPhpPerSqm: 700, label: 'Cubao / Timog QC' },
+  { keywords: ['acacia estates', 'ususan'], medianPhpPerSqm: 720, label: 'Acacia Estates, Taguig' },
+  { keywords: ['taft', 'malate', 'ermita', 'sampaloc', 'binondo', 'espana', 'españa', 'paco', 'sta mesa', 'santa mesa', 'sta cruz', 'santa cruz', 'intramuros', 'pandacan'], medianPhpPerSqm: 680, label: 'Manila / Taft' },
+  { keywords: ['batasan', 'commonwealth', 'fairview', 'holy spirit', 'tandang sora', 'novaliches'], medianPhpPerSqm: 650, label: 'North Quezon City / Commonwealth' },
+  { keywords: ['manggahan', 'rosario', 'caniogan', 'santolan'], medianPhpPerSqm: 640, label: 'East Pasig / Cainta Fringe' },
+  { keywords: ['bf homes', 'sucat', 'bicutan', 'don bosco', 'sun valley', 'moonwalk', 'tambo', 'baclaran'], medianPhpPerSqm: 620, label: 'Parañaque / Bicutan' },
+  // Broad city-level fallbacks (prevent falling back to unrelated Target Work CBD)
+  { keywords: ['makati'], medianPhpPerSqm: 980, label: 'Makati' },
+  { keywords: ['taguig'], medianPhpPerSqm: 860, label: 'Taguig' },
+  { keywords: ['san juan'], medianPhpPerSqm: 820, label: 'San Juan' },
+  { keywords: ['pasay'], medianPhpPerSqm: 840, label: 'Pasay' },
+  { keywords: ['mandaluyong'], medianPhpPerSqm: 780, label: 'Mandaluyong' },
+  { keywords: ['muntinlupa'], medianPhpPerSqm: 720, label: 'Muntinlupa' },
+  { keywords: ['quezon city', 'quezon', 'qc'], medianPhpPerSqm: 690, label: 'Quezon City' },
+  { keywords: ['pasig'], medianPhpPerSqm: 660, label: 'Pasig' },
+  { keywords: ['paranaque', 'parañaque'], medianPhpPerSqm: 640, label: 'Parañaque' },
+  { keywords: ['marikina', 'cainta', 'antipolo'], medianPhpPerSqm: 600, label: 'Marikina / East Metro' },
+  { keywords: ['las pinas', 'las piñas', 'caloocan', 'valenzuela', 'malabon', 'navotas', 'pateros'], medianPhpPerSqm: 560, label: 'Outer Metro Manila' },
+  { keywords: ['manila'], medianPhpPerSqm: 680, label: 'Manila' },
 ];
 
-export function estimateAreaMedianRate(addressOrBarangay: string, fallbackCbdId: CbdId): number {
-  const lower = addressOrBarangay.toLowerCase();
+export const METRO_MANILA_AREA_CENTROIDS: Array<{
+  keywords: string[];
+  lat: number;
+  lng: number;
+  label: string;
+}> = [
+  { keywords: ['bonifacio global', 'fort bonifacio', 'bgc', 'high street', 'serendra'], lat: 14.5508, lng: 121.0504, label: 'BGC, Taguig' },
+  { keywords: ['mckinley'], lat: 14.5343, lng: 121.0517, label: 'McKinley Hill, Taguig' },
+  { keywords: ['acacia estates', 'ususan'], lat: 14.5256, lng: 121.0612, label: 'Acacia Estates, Taguig' },
+  { keywords: ['legazpi', 'legaspi'], lat: 14.5542, lng: 121.0168, label: 'Legazpi Village, Makati' },
+  { keywords: ['salcedo', 'bel-air'], lat: 14.5608, lng: 121.0235, label: 'Salcedo Village, Makati' },
+  { keywords: ['rockwell', 'poblacion'], lat: 14.5650, lng: 121.0365, label: 'Rockwell / Poblacion, Makati' },
+  { keywords: ['chino roces', 'pio del pilar', 'pasong tamo', 'san antonio, makati'], lat: 14.5565, lng: 121.0131, label: 'Chino Roces / Pio del Pilar, Makati' },
+  { keywords: ['greenfield', 'highway hills', 'shaw'], lat: 14.5797, lng: 121.0537, label: 'Greenfield / Highway Hills, Mandaluyong' },
+  { keywords: ['kapitolyo'], lat: 14.5718, lng: 121.0588, label: 'Kapitolyo, Pasig' },
+  { keywords: ['ortigas', 'san antonio, pasig', 'ugong'], lat: 14.5873, lng: 121.0615, label: 'Ortigas Center, Pasig' },
+  { keywords: ['eastwood', 'libis', 'bagumbayan'], lat: 14.6098, lng: 121.0793, label: 'Eastwood, Quezon City' },
+  { keywords: ['katipunan', 'loyola', 'diliman'], lat: 14.6396, lng: 121.0746, label: 'Katipunan / Loyola, Quezon City' },
+  { keywords: ['vertis', 'north edsa', 'trinoma'], lat: 14.6512, lng: 121.0365, label: 'Vertis North, Quezon City' },
+  { keywords: ['batasan', 'commonwealth', 'fairview', 'holy spirit'], lat: 14.6879, lng: 121.0890, label: 'Commonwealth / Batasan Hills, Quezon City' },
+  { keywords: ['cubao', 'araneta', 'timog', 'tomas morato'], lat: 14.6211, lng: 121.0531, label: 'Cubao, Quezon City' },
+  { keywords: ['taft', 'malate', 'ermita', 'vito cruz'], lat: 14.5633, lng: 120.9949, label: 'Taft / Malate, Manila' },
+  { keywords: ['sampaloc', 'espana', 'españa', 'ust'], lat: 14.6095, lng: 120.9896, label: 'Sampaloc, Manila' },
+  { keywords: ['bay area', 'moa', 'aseana', 'macapagal', 'manila bay', 'roxas blvd'], lat: 14.5353, lng: 120.9822, label: 'Bay Area / Manila Bay, Pasay' },
+  { keywords: ['alabang', 'filinvest', 'madrigal'], lat: 14.4193, lng: 121.0419, label: 'Alabang, Muntinlupa' },
+  { keywords: ['greenhills', 'san juan'], lat: 14.6020, lng: 121.0468, label: 'Greenhills, San Juan' },
+  { keywords: ['bf homes', 'sucat', 'paranaque', 'parañaque'], lat: 14.4793, lng: 121.0198, label: 'Parañaque' },
+  { keywords: ['makati'], lat: 14.5547, lng: 121.0244, label: 'Makati' },
+  { keywords: ['taguig'], lat: 14.5243, lng: 121.0509, label: 'Taguig' },
+  { keywords: ['mandaluyong'], lat: 14.5794, lng: 121.0359, label: 'Mandaluyong' },
+  { keywords: ['pasig'], lat: 14.5764, lng: 121.0851, label: 'Pasig' },
+  { keywords: ['quezon city', 'quezon', 'qc'], lat: 14.6350, lng: 121.0385, label: 'Quezon City' },
+  { keywords: ['pasay'], lat: 14.5378, lng: 121.0014, label: 'Pasay' },
+  { keywords: ['muntinlupa'], lat: 14.4081, lng: 121.0415, label: 'Muntinlupa' },
+  { keywords: ['marikina'], lat: 14.6507, lng: 121.1029, label: 'Marikina' },
+  { keywords: ['las pinas', 'las piñas'], lat: 14.4445, lng: 120.9939, label: 'Las Piñas' },
+  { keywords: ['caloocan'], lat: 14.6571, lng: 120.9840, label: 'Caloocan' },
+  { keywords: ['valenzuela'], lat: 14.7011, lng: 120.9830, label: 'Valenzuela' },
+  { keywords: ['manila'], lat: 14.5995, lng: 120.9842, label: 'Manila' },
+];
+
+function stripRegionSuffix(text: string): string {
+  return (text || '')
+    .toLowerCase()
+    .replace(/\b(metro\s+manila|national\s+capital\s+region|ncr|philippines)\b/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function lookupAreaCentroid(areaText: string): { lat: number; lng: number; label: string } {
+  const lower = stripRegionSuffix(areaText);
+  for (const item of METRO_MANILA_AREA_CENTROIDS) {
+    if (item.keywords.some((kw) => lower.includes(kw))) {
+      return { lat: item.lat, lng: item.lng, label: item.label };
+    }
+  }
+  return { lat: 14.5764, lng: 121.045, label: 'Metro Manila' };
+}
+
+export function estimateAreaMedianRate(addressOrBarangay: string, fallbackCbdId?: CbdId): number {
+  const lower = stripRegionSuffix(addressOrBarangay);
   for (const item of BARANGAY_MEDIAN_RATES) {
     if (item.keywords.some((kw) => lower.includes(kw))) {
       return item.medianPhpPerSqm;
     }
   }
-  const cbd = METRO_MANILA_CBDS.find((c) => c.id === fallbackCbdId);
-  return cbd ? cbd.areaMedianPhpPerSqm : 850;
+  if (fallbackCbdId) {
+    const cbd = METRO_MANILA_CBDS.find((c) => c.id === fallbackCbdId);
+    if (cbd) return cbd.areaMedianPhpPerSqm;
+  }
+  return 780;
 }
 
 export function getCbdById(id: CbdId): CbdDestination {
