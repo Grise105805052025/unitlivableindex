@@ -556,13 +556,16 @@ export default function App() {
     async (
       targetEval: RentalEvaluation,
       options?: { forceRefresh?: boolean; deepVerify?: boolean }
-    ): Promise<{ ok: boolean; deepVerified: boolean }> => {
+    ): Promise<{
+      ok: boolean;
+      mode?: 'direct_ph' | 'deep_spatial_verified' | 'deep_web_verified';
+    }> => {
       const forceRefresh = Boolean(options?.forceRefresh);
       const deepVerify = Boolean(options?.deepVerify);
       setIntelWarning(null);
       setEvalStage(
         deepVerify
-          ? 'Running Deep Web Verify across UP NOAH, TXTFIRE & Fiber ISPs...'
+          ? 'Running Deep Verify across terrain elevation, OpenStreetMap, PH records & live web...'
           : 'Checking West Valley Fault, UP NOAH flood index, PH News fire alerts & fiber registry...'
       );
       try {
@@ -590,7 +593,7 @@ export default function App() {
               'Hazard check could not complete right now. You can retry or enter field notes manually in Pillar S3 & S6.',
           });
           setEvalStage(null);
-          return { ok: false, deepVerified: false };
+          return { ok: false };
         }
 
         if (intelJson?.warning) {
@@ -633,6 +636,22 @@ export default function App() {
                   sentimentSummary: intelJson.sentimentSummary ?? curr.rawSignals.sentimentSummary,
                   hazardCitations: intelJson.hazardCitations ?? curr.rawSignals.hazardCitations,
                   hazardDataSource: intelJson.dataSourceMode ?? curr.rawSignals.hazardDataSource,
+                  siteElevationMeters:
+                    intelJson.siteElevationMeters !== undefined
+                      ? intelJson.siteElevationMeters
+                      : curr.rawSignals.siteElevationMeters,
+                  basinDipMeters:
+                    intelJson.basinDipMeters !== undefined
+                      ? intelJson.basinDipMeters
+                      : curr.rawSignals.basinDipMeters,
+                  nearestWaterway:
+                    intelJson.nearestWaterway !== undefined
+                      ? intelJson.nearestWaterway
+                      : curr.rawSignals.nearestWaterway,
+                  nearestFireStation:
+                    intelJson.nearestFireStation !== undefined
+                      ? intelJson.nearestFireStation
+                      : curr.rawSignals.nearestFireStation,
                 },
               }
             : curr
@@ -640,7 +659,7 @@ export default function App() {
         setEvalStage(null);
         return {
           ok: true,
-          deepVerified: intelJson.dataSourceMode === 'deep_web_verified',
+          mode: intelJson.dataSourceMode,
         };
       } catch (err) {
         setEvalStage(null);
@@ -650,7 +669,7 @@ export default function App() {
               ? err.message
               : 'Network error while running hazard & ISP intelligence.',
         });
-        return { ok: false, deepVerified: false };
+        return { ok: false };
       }
     },
     []
@@ -1516,8 +1535,10 @@ export default function App() {
                           {!activeEval.isBenchmark && activeEval.rawSignals.hazardDataSource && (
                             <span className="font-medium text-[#0F766E]">
                               {activeEval.rawSignals.hazardDataSource === 'deep_web_verified'
-                                ? 'Deep Web Verified'
-                                : 'Direct PH Data'}
+                                ? 'Deep Verified · Spatial + Web'
+                                : activeEval.rawSignals.hazardDataSource === 'deep_spatial_verified'
+                                  ? 'Deep Verified · Spatial'
+                                  : 'Direct PH Data'}
                             </span>
                           )}
                           {activeEval.medianConfidence === 'verified' && activeEval.medianSampleSize ? (
@@ -2341,10 +2362,12 @@ export default function App() {
                       forceRefresh: true,
                       deepVerify: true,
                     }).then((res) => {
-                      if (res.deepVerified) {
-                        showToast('Deep Web Verify updated hazard & ISP signals');
+                      if (res.mode === 'deep_web_verified') {
+                        showToast('Deep Verify updated spatial, web & ISP signals');
+                      } else if (res.mode === 'deep_spatial_verified') {
+                        showToast('Deep Spatial Verify updated terrain, OSM & building checks');
                       } else if (res.ok) {
-                        showToast('Kept live Direct PH Data (Search quota limited)');
+                        showToast('Kept live Direct PH Data');
                       }
                     });
                   }

@@ -4,6 +4,8 @@ import type { CbdId } from './scoring';
 export type ListingPortal =
   | 'rent_ph'
   | 'dotproperty'
+  | 'hoppler'
+  | 'filipinohomes'
   | 'lamudi'
   | 'rentpad'
   | 'carousell'
@@ -98,12 +100,23 @@ export interface S1Preview {
 export const PORTAL_LABELS: Record<ListingPortal, string> = {
   rent_ph: 'Rent.ph',
   dotproperty: 'DotProperty',
+  hoppler: 'Hoppler',
+  filipinohomes: 'FilipinoHomes',
   lamudi: 'Lamudi',
   rentpad: 'Rentpad',
   carousell: 'Carousell',
   facebook_paste: 'Facebook / Paste',
   other: 'PH Portal',
 };
+
+export const DIRECT_ZERO_QUOTA_PORTALS: ListingPortal[] = [
+  'rent_ph',
+  'dotproperty',
+  'hoppler',
+  'filipinohomes',
+];
+
+export const OPT_IN_WEB_INDEX_PORTALS: ListingPortal[] = ['lamudi', 'rentpad', 'carousell'];
 
 export const UNIT_TYPE_LABELS: Record<UnitType, string> = {
   studio: 'Studio',
@@ -163,17 +176,35 @@ export function normalizeBarangayKey(raw: string): string {
     .slice(0, 64) || 'metro_manila';
 }
 
+export function normalizeBuildingAlias(buildingName: string, fallback = 'unit'): string {
+  const cleaned = (buildingName || fallback)
+    .toLowerCase()
+    .replace(
+      /\b(smdc|avida|alveo|dmci|dmci homes|megaworld|robinsons|robinsons land|ayala|ayala land|federal land|empire east|century|shang|filinvest|vista)\b/g,
+      ' '
+    )
+    .replace(/\b(?:tower|towers|bldg|building|phase|wing)\s+[a-z0-9]{1,2}\b/g, ' ')
+    .replace(
+      /\b(condo|condominium|residences|residence|tower|towers|place|suites|heights|the|for rent|unit|bldg|building|at|in)\b/g,
+      ' '
+    )
+    .replace(/\b[1-9]\s*(?:st|nd|rd|th)?\s*(?:flr|floor)?\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 28);
+  if (cleaned.length >= 3) return cleaned;
+  return (buildingName || fallback)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '')
+    .slice(0, 28) || 'listing';
+}
+
 export function computeDedupeKey(
   buildingName: string,
   unitType: UnitType,
   floorAreaSqm: number | null,
   barangay: string
 ): string {
-  const bldgToken = (buildingName || barangay || 'unit')
-    .toLowerCase()
-    .replace(/\b(condo|condominium|residences|tower|towers|the|for rent|unit)\b/g, '')
-    .replace(/[^a-z0-9]+/g, '')
-    .slice(0, 28);
+  const bldgToken = normalizeBuildingAlias(buildingName, barangay || 'unit');
   const areaBucket =
     floorAreaSqm && floorAreaSqm > 0 ? String(Math.round(floorAreaSqm / 3) * 3) : 'na';
   return `${bldgToken || 'listing'}_${unitType}_${areaBucket}`;
@@ -183,6 +214,8 @@ export function detectPortalFromUrl(url: string | null | undefined): ListingPort
   if (!url) return 'other';
   const lower = url.toLowerCase();
   if (lower.includes('dotproperty.com.ph')) return 'dotproperty';
+  if (lower.includes('hoppler.com.ph')) return 'hoppler';
+  if (lower.includes('filipinohomes.com')) return 'filipinohomes';
   if (lower.includes('lamudi.com.ph')) return 'lamudi';
   if (lower.includes('rentpad.com.ph')) return 'rentpad';
   if (lower.includes('rent.ph')) return 'rent_ph';
@@ -191,6 +224,60 @@ export function detectPortalFromUrl(url: string | null | undefined): ListingPort
     return 'facebook_paste';
   }
   return 'other';
+}
+
+export interface ExternalPortalShortcut {
+  portal: ListingPortal;
+  label: string;
+  url: string;
+}
+
+/**
+ * Generates clean, client-browser pre-filtered URLs for WAF-protected portals
+ * (CloudFront/Cloudflare 403 on datacenter IPs) so renters can browse directly
+ * in their residential browser and paste any listing into PasteListingSheet.
+ */
+export function buildExternalPortalSearchUrls(
+  location: string,
+  maxBudgetPhp: number | null
+): ExternalPortalShortcut[] {
+  const cleanLoc = (location || 'Metro Manila').trim();
+  const lower = cleanLoc.toLowerCase();
+  const citySlug =
+    lower.includes('makati') || lower.includes('salcedo') || lower.includes('legazpi') || lower.includes('rockwell')
+      ? 'makati'
+      : lower.includes('bgc') || lower.includes('taguig') || lower.includes('mckinley')
+        ? 'taguig'
+        : lower.includes('mandaluyong') || lower.includes('greenfield') || lower.includes('shaw') || lower.includes('boni')
+          ? 'mandaluyong'
+          : lower.includes('pasig') || lower.includes('kapitolyo') || lower.includes('ortigas')
+            ? 'pasig'
+            : lower.includes('quezon') || lower.includes('katipunan') || lower.includes('cubao') || lower.includes('eastwood')
+              ? 'quezon-city'
+              : lower.includes('alabang') || lower.includes('muntinlupa')
+                ? 'muntinlupa'
+                : lower.includes('pasay') || lower.includes('moa')
+                  ? 'pasay'
+                  : lower.includes('paranaque') || lower.includes('parañaque')
+                    ? 'paranaque'
+                    : lower.includes('manila') || lower.includes('taft')
+                      ? 'manila'
+                      : 'makati';
+
+  const budgetMax = maxBudgetPhp && maxBudgetPhp >= 3000 ? Math.round(maxBudgetPhp) : null;
+  const lamudiUrl = budgetMax
+    ? `https://www.lamudi.com.ph/metro-manila/${citySlug}/condo/rent/?price_to=${budgetMax}`
+    : `https://www.lamudi.com.ph/metro-manila/${citySlug}/condo/rent/`;
+  const rentpadUrl = `https://rentpad.com.ph/long-term-rentals/${citySlug}/condo`;
+  const carousellUrl = `https://www.carousell.ph/search/${encodeURIComponent(`${cleanLoc} condo for rent`)}${budgetMax ? `?price_end=${budgetMax}` : ''}`;
+  const fbUrl = `https://www.facebook.com/marketplace/manila/search/?query=${encodeURIComponent(`${cleanLoc} condo for rent`)}${budgetMax ? `&maxPrice=${budgetMax}` : ''}`;
+
+  return [
+    { portal: 'lamudi', label: 'Lamudi', url: lamudiUrl },
+    { portal: 'rentpad', label: 'Rentpad', url: rentpadUrl },
+    { portal: 'carousell', label: 'Carousell', url: carousellUrl },
+    { portal: 'facebook_paste', label: 'FB Marketplace', url: fbUrl },
+  ];
 }
 
 export function isSafeHttpUrl(url: string | null | undefined): url is string {

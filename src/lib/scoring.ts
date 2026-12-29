@@ -137,7 +137,11 @@ export interface RawEvaluationSignals {
   open247Within500m: number;
   constructionAdvisory: string | null;
   hazardCitations: Citation[];
-  hazardDataSource?: 'direct_ph' | 'deep_web_verified' | null;
+  hazardDataSource?: 'direct_ph' | 'deep_spatial_verified' | 'deep_web_verified' | null;
+  siteElevationMeters?: number | null;
+  basinDipMeters?: number | null;
+  nearestWaterway?: { name: string; distanceMeters: number } | null;
+  nearestFireStation?: { name: string; distanceMeters: number } | null;
 
   // S4: Amenities & Daily Errands
   hasGrocery15Min: boolean;

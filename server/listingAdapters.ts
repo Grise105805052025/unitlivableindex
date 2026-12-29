@@ -3,6 +3,7 @@ import {
   computeDedupeKey,
   detectPortalFromUrl,
   isSafeHttpUrl,
+  normalizeBuildingAlias,
   PORTAL_LABELS,
   stripPii,
   type DiscoveredListing,
@@ -31,89 +32,129 @@ const PORTAL_DOMAINS: Partial<Record<ListingPortal, string>> = {
   rent_ph: 'rent.ph',
   carousell: 'carousell.ph',
   dotproperty: 'dotproperty.com.ph',
+  hoppler: 'hoppler.com.ph',
+  filipinohomes: 'filipinohomes.com',
 };
 
-const METRO_MANILA_CITY_SLUGS: Array<{
+export interface MetroManilaCitySlugInfo {
   keywords: string[];
   dotPropertySlug: string;
   rentPhSlug: string;
+  hopplerSlug: string;
+  filipinoHomesSlug: string;
   displayCity: string;
-}> = [
+}
+
+const METRO_MANILA_CITY_SLUGS: MetroManilaCitySlugInfo[] = [
   {
-    keywords: ['makati', 'salcedo', 'legazpi', 'rockwell', 'poblacion', 'bel-air', 'ayala', 'san lorenzo', 'guadalupe', 'pio del pilar'],
+    keywords: ['makati', 'salcedo', 'legazpi', 'legaspi', 'rockwell', 'poblacion', 'bel-air', 'ayala', 'san lorenzo', 'guadalupe', 'pio del pilar'],
     dotPropertySlug: 'makati',
     rentPhSlug: 'makati',
+    hopplerSlug: 'makati',
+    filipinoHomesSlug: 'makati',
     displayCity: 'Makati',
   },
   {
     keywords: ['taguig', 'bgc', 'bonifacio', 'mckinley', 'acacia', 'uptown', 'fort'],
     dotPropertySlug: 'taguig',
     rentPhSlug: 'taguig',
+    hopplerSlug: 'taguig',
+    filipinoHomesSlug: 'taguig',
     displayCity: 'Taguig',
   },
   {
     keywords: ['mandaluyong', 'greenfield', 'shaw', 'boni', 'highway hills', 'barangka', 'acqua', 'pioneer', 'wack-wack'],
     dotPropertySlug: 'mandaluyong',
     rentPhSlug: 'mandaluyong',
+    hopplerSlug: 'mandaluyong',
+    filipinoHomesSlug: 'mandaluyong',
     displayCity: 'Mandaluyong',
   },
   {
     keywords: ['pasig', 'kapitolyo', 'ortigas', 'san antonio', 'tiendesitas', 'arcovia', 'ugong', 'rosario'],
     dotPropertySlug: 'pasig',
     rentPhSlug: 'pasig',
+    hopplerSlug: 'pasig',
+    filipinoHomesSlug: 'pasig',
     displayCity: 'Pasig',
   },
   {
     keywords: ['quezon city', 'qc', 'katipunan', 'cubao', 'eastwood', 'diliman', 'timog', 'tomas morato', 'vertis', 'trinoma', 'new manila', 'commonwealth', 'fairview'],
     dotPropertySlug: 'quezon-city',
     rentPhSlug: 'quezon-city',
+    hopplerSlug: 'quezon-city',
+    filipinoHomesSlug: 'quezon-city',
     displayCity: 'Quezon City',
   },
   {
     keywords: ['manila', 'taft', 'ermita', 'malate', 'binondo', 'sampaloc', 'ust', 'intramuros', 'paco', 'sta mesa'],
     dotPropertySlug: 'manila',
     rentPhSlug: 'manila',
+    hopplerSlug: 'manila',
+    filipinoHomesSlug: 'manila',
     displayCity: 'Manila',
   },
   {
     keywords: ['pasay', 'moa', 'bay area', 'newport', 'mall of asia'],
     dotPropertySlug: 'pasay',
     rentPhSlug: 'pasay',
+    hopplerSlug: 'pasay',
+    filipinoHomesSlug: 'pasay',
     displayCity: 'Pasay',
   },
   {
     keywords: ['paranaque', 'parañaque', 'bf homes', 'bicutan', 'sucat', 'aseana', 'moonwalk'],
     dotPropertySlug: 'paranaque',
     rentPhSlug: 'paranaque',
+    hopplerSlug: 'paranaque',
+    filipinoHomesSlug: 'paranaque',
     displayCity: 'Parañaque',
   },
   {
     keywords: ['muntinlupa', 'alabang', 'filinvest', 'ayala alabang', 'cupang'],
     dotPropertySlug: 'muntinlupa',
     rentPhSlug: 'muntinlupa',
+    hopplerSlug: 'alabang',
+    filipinoHomesSlug: 'muntinlupa',
     displayCity: 'Muntinlupa',
   },
   {
     keywords: ['san juan', 'greenhills', 'little baguio'],
     dotPropertySlug: 'san-juan',
     rentPhSlug: 'san-juan',
+    hopplerSlug: 'san-juan',
+    filipinoHomesSlug: 'san-juan',
     displayCity: 'San Juan',
   },
   {
     keywords: ['marikina', 'concepcion', 'marikina heights'],
     dotPropertySlug: 'marikina',
     rentPhSlug: 'marikina',
+    hopplerSlug: 'marikina',
+    filipinoHomesSlug: 'marikina',
     displayCity: 'Marikina',
   },
   {
     keywords: ['las pinas', 'las piñas', 'almanza', 'talon'],
     dotPropertySlug: 'las-pinas',
     rentPhSlug: 'las-pinas',
+    hopplerSlug: 'las-pinas',
+    filipinoHomesSlug: 'las-pinas',
     displayCity: 'Las Piñas',
   },
 ];
 
-function resolveMetroManilaCity(location: string) {
+const HOPPLER_NEIGHBORHOOD_SLUGS: Array<{ keywords: string[]; path: string }> = [
+  { keywords: ['salcedo'], path: 'makati/salcedo-village' },
+  { keywords: ['legazpi', 'legaspi'], path: 'makati/legaspi-village' },
+  { keywords: ['rockwell'], path: 'makati/rockwell-center' },
+  { keywords: ['poblacion'], path: 'makati/poblacion' },
+  { keywords: ['bel-air', 'bel air'], path: 'makati/bel-air-village' },
+  { keywords: ['san lorenzo'], path: 'makati/san-lorenzo-village' },
+  { keywords: ['bgc', 'bonifacio global city', 'fort bonifacio'], path: 'taguig/bgc-bonifacio-global-city' },
+];
+
+function resolveMetroManilaCity(location: string): MetroManilaCitySlugInfo {
   const lower = (location || '').toLowerCase();
   for (const entry of METRO_MANILA_CITY_SLUGS) {
     if (entry.keywords.some((k) => lower.includes(k))) {
@@ -124,8 +165,20 @@ function resolveMetroManilaCity(location: string) {
     keywords: [],
     dotPropertySlug: '',
     rentPhSlug: 'makati',
+    hopplerSlug: 'makati',
+    filipinoHomesSlug: 'makati',
     displayCity: 'Metro Manila',
   };
+}
+
+function resolveHopplerPath(location: string, cityInfo: MetroManilaCitySlugInfo): string {
+  const lower = (location || '').toLowerCase();
+  for (const hood of HOPPLER_NEIGHBORHOOD_SLUGS) {
+    if (hood.keywords.some((k) => lower.includes(k))) {
+      return hood.path;
+    }
+  }
+  return cityInfo.hopplerSlug || 'makati';
 }
 
 function decodeHtmlEntities(str: string): string {
@@ -135,6 +188,7 @@ function decodeHtmlEntities(str: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&amp;/g, '&')
     .replace(/&nbsp;/g, ' ')
+    .replace(/&bull;/g, '•')
     .replace(/&#8369;/g, '₱')
     .replace(/&#\d+;/g, ' ')
     .replace(/\s+/g, ' ')
@@ -174,6 +228,7 @@ function normalizeFurnishing(raw: unknown): FurnishingType {
   if (v.includes('fully') || v === 'fully_furnished') return 'fully_furnished';
   if (v.includes('semi') || v === 'semi_furnished') return 'semi_furnished';
   if (v.includes('bare') || v.includes('unfurnished')) return 'bare';
+  if (/\bfurnished\b/i.test(v)) return 'fully_furnished';
   return 'unknown';
 }
 
@@ -219,22 +274,57 @@ function rankByLocationRelevance(items: DiscoveredListing[], location: string): 
   });
 }
 
+function areListingsConsolidatedMatch(a: DiscoveredListing, b: DiscoveredListing): boolean {
+  const exactKeyMatch = a.dedupeKey === b.dedupeKey;
+  if (!exactKeyMatch) {
+    const aliasA = normalizeBuildingAlias(a.buildingName, a.barangay);
+    const aliasB = normalizeBuildingAlias(b.buildingName, b.barangay);
+    if (aliasA.length < 4 || aliasB.length < 4) return false;
+
+    const buildingMatch =
+      aliasA === aliasB ||
+      (aliasA.length >= 6 && aliasB.includes(aliasA)) ||
+      (aliasB.length >= 6 && aliasA.includes(aliasB));
+    if (!buildingMatch) return false;
+
+    // Compatible unit types (allow unknown to match concrete)
+    if (a.unitType !== 'unknown' && b.unitType !== 'unknown' && a.unitType !== b.unitType) {
+      return false;
+    }
+
+    // Compatible floor area (±2 sqm tolerance when both known)
+    if (a.floorAreaSqm && b.floorAreaSqm && Math.abs(a.floorAreaSqm - b.floorAreaSqm) > 2) {
+      return false;
+    }
+  }
+
+  // Monthly rent tolerance (±8% across portals)
+  if (a.monthlyRentPhp && b.monthlyRentPhp) {
+    const diffRatio =
+      Math.abs(a.monthlyRentPhp - b.monthlyRentPhp) / Math.max(Math.min(a.monthlyRentPhp, b.monthlyRentPhp), 1);
+    return diffRatio <= 0.08;
+  }
+
+  return true;
+}
+
+/**
+ * Cross-portal listing consolidator: merges duplicate postings of the same unit
+ * across Rent.ph, DotProperty, Hoppler, FilipinoHomes, and opt-in portals into a
+ * single multi-source card while preserving the lowest observed monthly rent.
+ */
 export function deduplicateListings(items: DiscoveredListing[]): DiscoveredListing[] {
   const merged: DiscoveredListing[] = [];
 
   for (const item of items) {
-    const existing = merged.find((m) => {
-      if (m.dedupeKey !== item.dedupeKey) return false;
-      if (m.monthlyRentPhp && item.monthlyRentPhp) {
-        const diffRatio =
-          Math.abs(m.monthlyRentPhp - item.monthlyRentPhp) / Math.max(m.monthlyRentPhp, 1);
-        return diffRatio <= 0.06;
-      }
-      return true;
-    });
+    const existing = merged.find((m) => areListingsConsolidatedMatch(m, item));
 
     if (!existing) {
-      merged.push(item);
+      merged.push({
+        ...item,
+        sources: [...item.sources],
+        highlights: [...item.highlights],
+      });
     } else {
       const seenUrls = new Set(existing.sources.map((s) => s.url || s.portal));
       for (const src of item.sources) {
@@ -244,14 +334,26 @@ export function deduplicateListings(items: DiscoveredListing[]): DiscoveredListi
           seenUrls.add(key);
         }
       }
+      // Keep the lowest observed monthly rent across portals
+      if (item.monthlyRentPhp && (!existing.monthlyRentPhp || item.monthlyRentPhp < existing.monthlyRentPhp)) {
+        existing.monthlyRentPhp = item.monthlyRentPhp;
+      }
       if (!existing.floorAreaSqm && item.floorAreaSqm) {
         existing.floorAreaSqm = item.floorAreaSqm;
       }
-      if (!existing.monthlyRentPhp && item.monthlyRentPhp) {
-        existing.monthlyRentPhp = item.monthlyRentPhp;
+      if (existing.unitType === 'unknown' && item.unitType !== 'unknown') {
+        existing.unitType = item.unitType;
       }
       if (existing.furnishing === 'unknown' && item.furnishing !== 'unknown') {
         existing.furnishing = item.furnishing;
+      }
+      // Prefer more specific barangay (e.g. "Salcedo Village, Makati" over bare "Makati")
+      if (
+        item.barangay &&
+        item.barangay.includes(',') &&
+        (!existing.barangay || !existing.barangay.includes(','))
+      ) {
+        existing.barangay = item.barangay;
       }
       const hlSet = new Set(existing.highlights);
       for (const h of item.highlights) {
@@ -541,9 +643,514 @@ export class RentPhAdapter implements ListingSourceAdapter {
   }
 }
 
+const HOPPLER_KNOWN_NEIGHBORHOODS: Array<{ slug: string; label: string }> = [
+  { slug: 'salcedo-village', label: 'Salcedo Village' },
+  { slug: 'legaspi-village', label: 'Legaspi Village' },
+  { slug: 'legazpi-village', label: 'Legazpi Village' },
+  { slug: 'rockwell-center', label: 'Rockwell Center' },
+  { slug: 'bel-air-village', label: 'Bel-Air' },
+  { slug: 'bel-air', label: 'Bel-Air' },
+  { slug: 'san-lorenzo-village', label: 'San Lorenzo' },
+  { slug: 'san-lorenzo', label: 'San Lorenzo' },
+  { slug: 'poblacion', label: 'Poblacion' },
+  { slug: 'pio-del-pilar', label: 'Pio del Pilar' },
+  { slug: 'bgc-bonifacio-global-city', label: 'BGC' },
+  { slug: 'bonifacio-global-city', label: 'BGC' },
+  { slug: 'mckinley-hill', label: 'McKinley Hill' },
+  { slug: 'mckinley-west', label: 'McKinley West' },
+  { slug: 'ortigas-center', label: 'Ortigas Center' },
+  { slug: 'kapitolyo', label: 'Kapitolyo' },
+  { slug: 'eastwood-city', label: 'Eastwood City' },
+  { slug: 'greenhills', label: 'Greenhills' },
+  { slug: 'alabang', label: 'Alabang' },
+  { slug: 'filinvest-city', label: 'Filinvest City' },
+];
+
+export function parseHopplerHtml(
+  html: string,
+  params: ListingSearchParams,
+  cityInfo: MetroManilaCitySlugInfo
+): DiscoveredListing[] {
+  const cards = html.split(/<ul[^>]*class="[^"]*hi-property-card\b[^"]*"/i).slice(1);
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const expiresIso = new Date(now + ACTIVE_FEED_TTL_MS).toISOString();
+  const results: DiscoveredListing[] = [];
+
+  for (let i = 0; i < cards.length && results.length < 18; i++) {
+    const chunk = cards[i].slice(0, 4000);
+
+    // Title + relative or absolute URL
+    const titleTagMatch =
+      chunk.match(
+        /<a[^>]*class="[^"]*hi-property-card__title[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i
+      ) ||
+      chunk.match(
+        /<a[^>]*href="([^"]+)"[^>]*class="[^"]*hi-property-card__title[^"]*"[^>]*>([\s\S]*?)<\/a>/i
+      );
+    if (!titleTagMatch) continue;
+
+    const rawHref = titleTagMatch[1].trim();
+    const url = rawHref.startsWith('http')
+      ? rawHref
+      : `https://www.hoppler.com.ph${rawHref.startsWith('/') ? '' : '/'}${rawHref}`;
+    if (!isSafeHttpUrl(url)) continue;
+
+    const rawTitleText = stripPii(decodeHtmlEntities(titleTagMatch[2].replace(/<[^>]+>/g, ' '))).cleaned;
+    if (!rawTitleText || rawTitleText.length < 3) continue;
+
+    // Price from data-price-list attribute or rendered ₱ price
+    const dataPriceMatch = chunk.match(/data-price-list="(\d+)"/i);
+    const symbolPriceMatch = chunk.match(/₱\s*([1-9][\d,]+)/);
+    const monthlyRentPhp = parsePositiveNum(
+      dataPriceMatch?.[1] || symbolPriceMatch?.[1],
+      3500,
+      500000
+    );
+    if (!monthlyRentPhp) continue;
+
+    const cleanChunkText = stripPii(
+      decodeHtmlEntities(
+        chunk
+          .replace(/<svg[\s\S]*?<\/svg>/gi, ' ')
+          .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+          .replace(/<[^>]+>/g, ' ')
+      )
+    ).cleaned;
+
+    // Type / city line e.g. "Condominium • Makati"
+    const typeLocMatch = chunk.match(
+      /<li[^>]*class="[^"]*hi-property-card__type-loc[^"]*"[^>]*>([\s\S]*?)<\/li>/i
+    );
+    const typeLocText = typeLocMatch
+      ? decodeHtmlEntities(typeLocMatch[1].replace(/<[^>]+>/g, ' '))
+      : '';
+    const cityFromCard = typeLocText.includes('•')
+      ? typeLocText.split('•').pop()?.trim() || cityInfo.displayCity
+      : cityInfo.displayCity;
+
+    // Neighborhood from URL slug
+    const lowerHref = rawHref.toLowerCase();
+    const matchedNeighborhood = HOPPLER_KNOWN_NEIGHBORHOODS.find((n) =>
+      lowerHref.includes(n.slug)
+    );
+    const barangay = matchedNeighborhood
+      ? `${matchedNeighborhood.label}, ${cityFromCard}`
+      : cityFromCard;
+
+    // Stats: beds & sqm
+    const bedsMatch = cleanChunkText.match(/\b(\d+)\s*Beds?\b/i);
+    const isStudio = /\bStudio\b/i.test(cleanChunkText);
+    const unitType = bedsMatch
+      ? normalizeUnitType(`${bedsMatch[1]}br`)
+      : isStudio
+      ? 'studio'
+      : normalizeUnitType(rawTitleText);
+
+    const sqmMatch = cleanChunkText.match(/\b(\d{1,3}(?:\.\d{1,2})?)\s*sqm\b/i);
+    const floorAreaSqm = sqmMatch ? parsePositiveNum(sqmMatch[1], 10, 600) : null;
+    const furnishing = normalizeFurnishing(cleanChunkText);
+
+    const buildingName = rawTitleText.replace(/\s+for\s+rent.*$/i, '').trim();
+    const unitPrefix =
+      unitType === 'studio'
+        ? 'Studio'
+        : unitType === '1br'
+        ? '1BR'
+        : unitType === '2br'
+        ? '2BR'
+        : unitType === '3br_plus'
+        ? '3BR+'
+        : 'Condo';
+    const displayTitle =
+      rawTitleText.length < 36 && !/\b(studio|br|bedroom|condo)\b/i.test(rawTitleText)
+        ? `${unitPrefix} at ${buildingName}`
+        : rawTitleText;
+
+    const highlights: string[] = [];
+    if (matchedNeighborhood) highlights.push(matchedNeighborhood.label);
+    if (furnishing === 'fully_furnished') highlights.push('Fully furnished');
+    else if (furnishing === 'semi_furnished') highlights.push('Semi-furnished');
+    if (/\bParking\b/i.test(cleanChunkText) && highlights.length < 3) {
+      highlights.push('Parking available');
+    }
+    if (/\bBalcony\b/i.test(cleanChunkText) && highlights.length < 3) {
+      highlights.push('Balcony');
+    }
+
+    const dedupeKey = computeDedupeKey(buildingName, unitType, floorAreaSqm, barangay);
+    const item: DiscoveredListing = {
+      id: `hop_${dedupeKey}_${monthlyRentPhp}_${i}`,
+      dedupeKey,
+      title: displayTitle.slice(0, 120),
+      buildingName: buildingName.slice(0, 110),
+      barangay: barangay.slice(0, 80),
+      city: cityFromCard.slice(0, 60),
+      monthlyRentPhp,
+      previousRentPhp: null,
+      priceChangedAt: null,
+      floorAreaSqm,
+      unitType,
+      furnishing,
+      sources: [
+        {
+          portal: 'hoppler',
+          label: PORTAL_LABELS.hoppler,
+          url,
+        },
+      ],
+      highlights: highlights.slice(0, 3),
+      observedAt: nowIso,
+      expiresAt: expiresIso,
+    };
+
+    if (matchesFilters(item, params)) {
+      results.push(item);
+    }
+  }
+
+  return rankByLocationRelevance(results, params.location).slice(0, 10);
+}
+
+/**
+ * Direct Live Public HTML Adapter: Hoppler Philippines (hoppler.com.ph)
+ * Zero Gemini quota usage, zero Cloudflare blocks, structured condo rental cards.
+ */
+export class HopplerAdapter implements ListingSourceAdapter {
+  readonly name = 'HopplerAdapter';
+
+  async searchListings(params: ListingSearchParams): Promise<DiscoveredListing[]> {
+    const cityInfo = resolveMetroManilaCity(params.location);
+    const preferredPath = resolveHopplerPath(params.location, cityInfo);
+
+    const fetchPath = async (slugPath: string): Promise<DiscoveredListing[]> => {
+      const targetUrl = `https://www.hoppler.com.ph/condominiums-for-rent/${slugPath}`;
+      const resp = await fetch(targetUrl, {
+        headers: {
+          'User-Agent':
+            'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+          Accept: 'text/html,application/xhtml+xml',
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!resp.ok) {
+        throw new Error(`Hoppler returned HTTP ${resp.status}`);
+      }
+      const html = await resp.text();
+      return parseHopplerHtml(html, params, cityInfo);
+    };
+
+    try {
+      const primary = await fetchPath(preferredPath);
+      if (primary.length > 0 || preferredPath === cityInfo.hopplerSlug) {
+        return primary;
+      }
+      return await fetchPath(cityInfo.hopplerSlug);
+    } catch (err) {
+      if (preferredPath !== cityInfo.hopplerSlug) {
+        return await fetchPath(cityInfo.hopplerSlug);
+      }
+      throw err;
+    }
+  }
+}
+
+export function parseFilipinoHomesHtml(
+  html: string,
+  params: ListingSearchParams,
+  cityInfo: MetroManilaCitySlugInfo
+): DiscoveredListing[] {
+  const parts = html.split(/<div[^>]*class="[^"]*pc-body[^"]*"[^>]*>/i);
+  if (parts.length < 2) return [];
+
+  const now = Date.now();
+  const nowIso = new Date(now).toISOString();
+  const expiresIso = new Date(now + ACTIVE_FEED_TTL_MS).toISOString();
+  const results: DiscoveredListing[] = [];
+
+  for (let i = 1; i < parts.length && results.length < 18; i++) {
+    const prevTail = parts[i - 1].slice(-500);
+    const bodyChunk = parts[i].slice(0, 3500);
+    const combinedChunk = `${prevTail}\n${bodyChunk}`;
+
+    // Price — skip "Price on request"
+    const priceBlockMatch = bodyChunk.match(
+      /<p[^>]*class="[^"]*pc-price[^"]*"[^>]*>([\s\S]*?)<\/p>/i
+    );
+    const priceRaw = priceBlockMatch
+      ? decodeHtmlEntities(priceBlockMatch[1].replace(/<[^>]+>/g, ' '))
+      : '';
+    if (!priceRaw || /price on request/i.test(priceRaw)) continue;
+    const priceMatch = priceRaw.match(/₱\s*([1-9][\d,]+)/);
+    const monthlyRentPhp = priceMatch ? parsePositiveNum(priceMatch[1], 3500, 500000) : null;
+    if (!monthlyRentPhp) continue;
+
+    // Title + URL
+    const titleMatch =
+      bodyChunk.match(
+        /<a[^>]*class="[^"]*pc-title[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i
+      ) ||
+      bodyChunk.match(
+        /<a[^>]*href="([^"]+)"[^>]*class="[^"]*pc-title[^"]*"[^>]*>([\s\S]*?)<\/a>/i
+      );
+    if (!titleMatch) continue;
+
+    const rawHref = titleMatch[1].trim();
+    const url = rawHref.startsWith('http')
+      ? rawHref
+      : `https://filipinohomes.com${rawHref.startsWith('/') ? '' : '/'}${rawHref}`;
+    if (!isSafeHttpUrl(url)) continue;
+
+    const titleClean = stripPii(decodeHtmlEntities(titleMatch[2].replace(/<[^>]+>/g, ' '))).cleaned;
+    if (!titleClean || titleClean.length < 4) continue;
+
+    // Project / Building Name (may sit in header badge right above pc-body or inside pc-body)
+    const projectMatch = combinedChunk.match(
+      /<a[^>]*class="[^"]*pc-project[^"]*"[^>]*>([\s\S]*?)<\/a>/i
+    );
+    let buildingName = projectMatch
+      ? stripPii(decodeHtmlEntities(projectMatch[1].replace(/<[^>]+>/g, ' '))).cleaned
+      : '';
+
+    // Barangay from title ("... in San Antonio, Makati")
+    let barangay = cityInfo.displayCity;
+    const inLocationMatch = titleClean.match(/\bin\s+([^,]+)(?:,\s*([^,]+))?/i);
+    if (inLocationMatch) {
+      const part1 = inLocationMatch[1].trim();
+      const part2 = inLocationMatch[2]?.trim() || '';
+      if (!buildingName && part1.length >= 3) {
+        buildingName = part1;
+      } else if (
+        part1.length >= 3 &&
+        part1.toLowerCase() !== cityInfo.displayCity.toLowerCase() &&
+        !/metro manila|philippines/i.test(part1)
+      ) {
+        barangay = `${part1}, ${part2 && !/metro manila|philippines/i.test(part2) ? part2 : cityInfo.displayCity}`;
+      }
+    }
+    if (!buildingName || buildingName.length < 3) {
+      buildingName = titleClean
+        .replace(/^(?:studio|\d\s*br|\d[\s-]*bedroom)\s+/i, '')
+        .replace(/\s+(?:condo|condominium|unit|apartment)\s+for\s+rent.*$/i, '')
+        .split(',')[0]
+        .trim();
+    }
+    if (!buildingName || buildingName.length < 3) buildingName = titleClean.slice(0, 60);
+
+    // Metrics: Bedrooms & Floor Area
+    const bedsMatch = bodyChunk.match(
+      /aria-label="Bedrooms"[\s\S]{0,260}?<p[^>]*class="[^"]*pc-metric-val[^"]*"[^>]*>\s*(\d+)/i
+    );
+    const areaMatch = bodyChunk.match(
+      /aria-label="Floor Area"[\s\S]{0,260}?<p[^>]*class="[^"]*pc-metric-val[^"]*"[^>]*>\s*([\d.]+)/i
+    );
+    const subTextMatch = bodyChunk.match(
+      /<p[^>]*class="[^"]*pc-sub-text[^"]*"[^>]*>([\s\S]*?)<\/p>/i
+    );
+    const subText = subTextMatch
+      ? stripPii(decodeHtmlEntities(subTextMatch[1].replace(/<[^>]+>/g, ' '))).cleaned
+      : '';
+
+    const floorAreaSqm = areaMatch ? parsePositiveNum(areaMatch[1], 10, 600) : null;
+    const unitType = bedsMatch
+      ? normalizeUnitType(`${bedsMatch[1]}br`)
+      : normalizeUnitType(`${subText} ${titleClean}`);
+    const furnishing = normalizeFurnishing(`${subText} ${titleClean}`);
+
+    const highlights: string[] = [];
+    if (furnishing === 'fully_furnished') highlights.push('Fully furnished');
+    else if (furnishing === 'semi_furnished') highlights.push('Semi-furnished');
+    else if (furnishing === 'bare') highlights.push('Bare / unfurnished');
+    if (/\bBalcony\b/i.test(`${titleClean} ${subText}`) && highlights.length < 3) {
+      highlights.push('Balcony');
+    }
+    if (/\bParking\b/i.test(`${titleClean} ${subText}`) && highlights.length < 3) {
+      highlights.push('Parking available');
+    }
+
+    const dedupeKey = computeDedupeKey(buildingName, unitType, floorAreaSqm, barangay);
+    const item: DiscoveredListing = {
+      id: `fh_${dedupeKey}_${monthlyRentPhp}_${i}`,
+      dedupeKey,
+      title: titleClean.slice(0, 120),
+      buildingName: buildingName.slice(0, 110),
+      barangay: barangay.slice(0, 80),
+      city: cityInfo.displayCity,
+      monthlyRentPhp,
+      previousRentPhp: null,
+      priceChangedAt: null,
+      floorAreaSqm,
+      unitType,
+      furnishing,
+      sources: [
+        {
+          portal: 'filipinohomes',
+          label: PORTAL_LABELS.filipinohomes,
+          url,
+        },
+      ],
+      highlights: highlights.slice(0, 3),
+      observedAt: nowIso,
+      expiresAt: expiresIso,
+    };
+
+    if (matchesFilters(item, params)) {
+      results.push(item);
+    }
+  }
+
+  return rankByLocationRelevance(results, params.location).slice(0, 10);
+}
+
+/**
+ * Direct Live Public HTML Adapter: FilipinoHomes (filipinohomes.com)
+ * Zero Gemini quota usage, zero Cloudflare blocks, exact condo project names + metrics.
+ */
+export class FilipinoHomesAdapter implements ListingSourceAdapter {
+  readonly name = 'FilipinoHomesAdapter';
+
+  async searchListings(params: ListingSearchParams): Promise<DiscoveredListing[]> {
+    const cityInfo = resolveMetroManilaCity(params.location);
+    const targetUrl = `https://filipinohomes.com/for-rent/condominium/in-${cityInfo.filipinoHomesSlug}-philippines`;
+
+    const resp = await fetch(targetUrl, {
+      headers: {
+        'User-Agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (!resp.ok) {
+      throw new Error(`FilipinoHomes returned HTTP ${resp.status}`);
+    }
+
+    const html = await resp.text();
+    return parseFilipinoHomesHtml(html, params, cityInfo);
+  }
+}
+
+/**
+ * Optional Zero-Gemini-Quota Web Index Adapter (Brave Search API free tier)
+ * Only runs when user explicitly opts into WAF-blocked portals (Lamudi/Rentpad/Carousell)
+ * AND BRAVE_SEARCH_API_KEY is configured on the server.
+ */
+export class FreeSearchIndexAdapter implements ListingSourceAdapter {
+  readonly name = 'FreeSearchIndexAdapter';
+
+  constructor(private readonly apiKey: string) {}
+
+  async searchListings(params: ListingSearchParams): Promise<DiscoveredListing[]> {
+    const searchPortals: ListingPortal[] = params.portals.filter(
+      (p) => p === 'lamudi' || p === 'rentpad' || p === 'carousell'
+    );
+    if (!this.apiKey || searchPortals.length === 0) return [];
+
+    const cityInfo = resolveMetroManilaCity(params.location);
+    const siteFilter = searchPortals
+      .map((p) => PORTAL_DOMAINS[p])
+      .filter((d): d is string => Boolean(d))
+      .map((d) => `site:${d}`)
+      .join(' OR ');
+
+    const unitToken =
+      params.unitType && params.unitType !== 'any' ? `${params.unitType.replace('_', ' ')} ` : '';
+    const query = `(${siteFilter}) "${params.location}" ${unitToken}condo for rent`;
+    const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=10&country=PH`;
+
+    const resp = await fetch(url, {
+      headers: {
+        Accept: 'application/json',
+        'X-Subscription-Token': this.apiKey,
+      },
+      signal: AbortSignal.timeout(6000),
+    });
+
+    if (!resp.ok) {
+      throw new Error(`Brave Search API returned HTTP ${resp.status}`);
+    }
+
+    const json = (await resp.json()) as {
+      web?: {
+        results?: Array<{
+          title?: string;
+          url?: string;
+          description?: string;
+        }>;
+      };
+    };
+
+    const webResults = Array.isArray(json.web?.results) ? json.web.results : [];
+    const now = Date.now();
+    const nowIso = new Date(now).toISOString();
+    const expiresIso = new Date(now + ACTIVE_FEED_TTL_MS).toISOString();
+    const normalized: DiscoveredListing[] = [];
+
+    for (let i = 0; i < webResults.length; i++) {
+      const entry = webResults[i];
+      const itemUrl = entry.url || '';
+      if (!isSafeHttpUrl(itemUrl)) continue;
+      const portal = detectPortalFromUrl(itemUrl);
+      if (!searchPortals.includes(portal)) continue;
+
+      const cleanTitle = stripPii(decodeHtmlEntities(entry.title || '')).cleaned;
+      const cleanDesc = stripPii(decodeHtmlEntities(entry.description || '')).cleaned;
+      if (!cleanTitle || cleanTitle.length < 6) continue;
+
+      const combined = `${cleanTitle} ${cleanDesc}`;
+      const priceMatch = combined.match(/(?:₱|PHP|Php)\s*([1-9][\d,]{3,6})/i);
+      const monthlyRentPhp = priceMatch ? parsePositiveNum(priceMatch[1], 3500, 500000) : null;
+      const sqmMatch = combined.match(/\b(\d{1,3}(?:\.\d{1,2})?)\s*(?:sqm|sq\.?\s*m|m2|m²)\b/i);
+      const floorAreaSqm = sqmMatch ? parsePositiveNum(sqmMatch[1], 10, 600) : null;
+      const unitType = normalizeUnitType(combined);
+      const furnishing = normalizeFurnishing(combined);
+
+      const buildingMatch = cleanTitle.match(/\b(?:at|in)\s+([^,|–-]{3,55})/i);
+      const buildingName = (
+        buildingMatch?.[1] ||
+        cleanTitle.split(/[|–-]/)[0] ||
+        cleanTitle
+      ).trim();
+
+      const dedupeKey = computeDedupeKey(buildingName, unitType, floorAreaSqm, params.location);
+      const item: DiscoveredListing = {
+        id: `brv_${dedupeKey}_${monthlyRentPhp || i}_${i}`,
+        dedupeKey,
+        title: cleanTitle.slice(0, 120),
+        buildingName: buildingName.slice(0, 110),
+        barangay: params.location.slice(0, 80),
+        city: cityInfo.displayCity,
+        monthlyRentPhp,
+        previousRentPhp: null,
+        priceChangedAt: null,
+        floorAreaSqm,
+        unitType,
+        furnishing,
+        sources: [
+          {
+            portal,
+            label: PORTAL_LABELS[portal],
+            url: itemUrl,
+          },
+        ],
+        highlights: furnishing !== 'unknown' ? [furnishing.replace('_', ' ')] : [],
+        observedAt: nowIso,
+        expiresAt: expiresIso,
+      };
+
+      if (matchesFilters(item, params)) {
+        normalized.push(item);
+      }
+    }
+
+    return deduplicateListings(normalized).slice(0, 8);
+  }
+}
+
 /**
  * Tier 1 Supplementary Adapter: Gemini Interactions API + Google Search Grounding
- * Targets Cloudflare-protected portals (Lamudi, Rentpad, Carousell) when Gemini Search quota is available.
+ * Opt-in fallback for WAF-protected portals (Lamudi, Rentpad, Carousell) when user explicitly toggles them on.
  */
 export class SearchGroundedPortalAdapter implements ListingSourceAdapter {
   readonly name = 'SearchGroundedPortalAdapter';
@@ -660,7 +1267,9 @@ Return ONLY a single raw JSON object (no markdown fences, no prose):
         rawPortalStr === 'rentpad' ||
         rawPortalStr === 'rent_ph' ||
         rawPortalStr === 'carousell' ||
-        rawPortalStr === 'dotproperty'
+        rawPortalStr === 'dotproperty' ||
+        rawPortalStr === 'hoppler' ||
+        rawPortalStr === 'filipinohomes'
           ? (rawPortalStr as ListingPortal)
           : detectPortalFromUrl(url);
 

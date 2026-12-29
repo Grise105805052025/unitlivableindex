@@ -75,7 +75,11 @@ export interface HazardProfileCacheRecord {
   constructionAdvisory: string;
   sentimentSummary: string | null;
   hazardCitations: Citation[];
-  dataSourceMode?: 'direct_ph' | 'deep_web_verified';
+  dataSourceMode?: 'direct_ph' | 'deep_spatial_verified' | 'deep_web_verified';
+  siteElevationMeters?: number | null;
+  basinDipMeters?: number | null;
+  nearestWaterway?: { name: string; distanceMeters: number } | null;
+  nearestFireStation?: { name: string; distanceMeters: number } | null;
   updatedAt: string;
   expiresAt: string;
 }

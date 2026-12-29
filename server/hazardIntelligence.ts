@@ -7,7 +7,7 @@ import type {
   ReviewSignal,
 } from '../src/lib/scoring';
 
-export type HazardDataSourceMode = 'direct_ph' | 'deep_web_verified';
+export type HazardDataSourceMode = 'direct_ph' | 'deep_spatial_verified' | 'deep_web_verified';
 
 export interface RssNewsItem {
   title: string;
@@ -76,6 +76,10 @@ export interface DirectHazardProfileResult {
   sentimentSummary: string | null;
   hazardCitations: Citation[];
   dataSourceMode: HazardDataSourceMode;
+  siteElevationMeters?: number | null;
+  basinDipMeters?: number | null;
+  nearestWaterway?: { name: string; distanceMeters: number } | null;
+  nearestFireStation?: { name: string; distanceMeters: number } | null;
 }
 
 // ============================================================================
@@ -859,5 +863,351 @@ export function buildDeterministicHazardProfile(
     sentimentSummary,
     hazardCitations: evidence.citations,
     dataSourceMode: 'direct_ph',
+  };
+}
+
+// ============================================================================
+// 7. Always-Free Deep Spatial & Building-Level Evidence Layer (Zero Quota)
+//    - Open-Meteo Elevation API (5-point micro-basin terrain check)
+//    - OpenStreetMap Overpass API (waterways/esteros, fire stations, roads)
+//    - Building-Name Google News PH RSS (hyper-specific incidents & ISP clues)
+// ============================================================================
+
+export interface ElevationBasinResult {
+  elevationMeters: number | null;
+  surroundingAvgElevationMeters: number | null;
+  basinDipMeters: number | null;
+  isLowLyingBasin: boolean;
+}
+
+export interface OverpassElement {
+  type?: string;
+  id?: number;
+  lat?: number;
+  lon?: number;
+  center?: { lat?: number; lon?: number };
+  tags?: Record<string, string>;
+}
+
+export interface OverpassSpatialSummary {
+  nearestWaterway: { name: string; distanceMeters: number; kind: string } | null;
+  nearestFireStation: { name: string; distanceMeters: number } | null;
+  nearestMajorRoad: { name: string; distanceMeters: number; highway: string } | null;
+  narrowServiceRoadCount: number;
+}
+
+export interface DeepSpatialEvidence {
+  elevation: ElevationBasinResult;
+  overpass: OverpassSpatialSummary;
+  buildingNewsItems: RssNewsItem[];
+  citations: Citation[];
+}
+
+const deepSpatialCache = new Map<string, { expiresAt: number; evidence: DeepSpatialEvidence }>();
+
+function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const rad = Math.PI / 180;
+  const dLat = (lat2 - lat1) * rad;
+  const dLng = (lng2 - lng1) * rad;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return Math.round(6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+}
+
+export function classifyElevationBasin(elevations: number[]): ElevationBasinResult {
+  const valid = elevations.filter((v) => typeof v === 'number' && Number.isFinite(v));
+  if (valid.length === 0) {
+    return {
+      elevationMeters: null,
+      surroundingAvgElevationMeters: null,
+      basinDipMeters: null,
+      isLowLyingBasin: false,
+    };
+  }
+
+  const center = valid[0];
+  const neighbors = valid.slice(1);
+  const surroundingAvg =
+    neighbors.length > 0
+      ? neighbors.reduce((sum, n) => sum + n, 0) / neighbors.length
+      : center;
+
+  const elevationMeters = Math.round(center * 10) / 10;
+  const surroundingAvgElevationMeters = Math.round(surroundingAvg * 10) / 10;
+  const basinDipMeters = Math.round((surroundingAvg - center) * 10) / 10;
+  const isLowLyingBasin = elevationMeters <= 5 || basinDipMeters >= 4;
+
+  return {
+    elevationMeters,
+    surroundingAvgElevationMeters,
+    basinDipMeters,
+    isLowLyingBasin,
+  };
+}
+
+export function parseOverpassSpatialElements(
+  elements: OverpassElement[],
+  lat: number,
+  lng: number
+): OverpassSpatialSummary {
+  let nearestWaterway: { name: string; distanceMeters: number; kind: string } | null = null;
+  let nearestFireStation: { name: string; distanceMeters: number } | null = null;
+  let nearestMajorRoad: { name: string; distanceMeters: number; highway: string } | null = null;
+  let narrowServiceRoadCount = 0;
+
+  for (const el of elements) {
+    const elLat = typeof el.lat === 'number' ? el.lat : el.center?.lat;
+    const elLng = typeof el.lon === 'number' ? el.lon : el.center?.lon;
+    if (typeof elLat !== 'number' || typeof elLng !== 'number') continue;
+
+    const tags = el.tags || {};
+    const dist = haversineMeters(lat, lng, elLat, elLng);
+
+    if (tags.waterway && /^(river|canal|stream|drain|creek)$/i.test(tags.waterway)) {
+      const name = tags.name || `${tags.waterway.charAt(0).toUpperCase()}${tags.waterway.slice(1)}`;
+      if (!nearestWaterway || dist < nearestWaterway.distanceMeters) {
+        nearestWaterway = { name, distanceMeters: dist, kind: tags.waterway };
+      }
+    }
+
+    if (tags.amenity === 'fire_station') {
+      const name = tags.name || 'Fire Station';
+      if (!nearestFireStation || dist < nearestFireStation.distanceMeters) {
+        nearestFireStation = { name, distanceMeters: dist };
+      }
+    }
+
+    if (tags.highway && /^(motorway|trunk|primary)$/i.test(tags.highway)) {
+      const name = tags.name || tags.ref || `${tags.highway} arterial`;
+      if (!nearestMajorRoad || dist < nearestMajorRoad.distanceMeters) {
+        nearestMajorRoad = { name, distanceMeters: dist, highway: tags.highway };
+      }
+    }
+
+    if (tags.highway === 'service' && tags.width) {
+      const widthNum = Number.parseFloat(tags.width);
+      if (Number.isFinite(widthNum) && widthNum <= 4) {
+        narrowServiceRoadCount++;
+      }
+    }
+  }
+
+  return {
+    nearestWaterway,
+    nearestFireStation,
+    nearestMajorRoad,
+    narrowServiceRoadCount,
+  };
+}
+
+async function fetchOpenMeteoElevation(lat: number, lng: number): Promise<ElevationBasinResult> {
+  try {
+    const delta = 0.0027; // ~300m N/S/E/W
+    const lats = [lat, lat + delta, lat - delta, lat, lat].map((v) => v.toFixed(5)).join(',');
+    const lngs = [lng, lng, lng, lng + delta, lng - delta].map((v) => v.toFixed(5)).join(',');
+    const url = `https://api.open-meteo.com/v1/elevation?latitude=${lats}&longitude=${lngs}`;
+    const resp = await fetchWithTimeout(url, 5000);
+    if (!resp.ok) {
+      return classifyElevationBasin([]);
+    }
+    const json = (await resp.json()) as { elevation?: number[] };
+    return classifyElevationBasin(Array.isArray(json.elevation) ? json.elevation : []);
+  } catch {
+    return classifyElevationBasin([]);
+  }
+}
+
+async function fetchOverpassSpatialData(lat: number, lng: number): Promise<OverpassSpatialSummary> {
+  const empty: OverpassSpatialSummary = {
+    nearestWaterway: null,
+    nearestFireStation: null,
+    nearestMajorRoad: null,
+    narrowServiceRoadCount: 0,
+  };
+
+  try {
+    const query = `[out:json][timeout:6];(way["waterway"~"river|canal|stream|drain"](around:800,${lat.toFixed(5)},${lng.toFixed(5)});nwr["amenity"="fire_station"](around:2000,${lat.toFixed(5)},${lng.toFixed(5)});way["highway"~"motorway|trunk|primary"](around:250,${lat.toFixed(5)},${lng.toFixed(5)});way["highway"="service"]["width"](around:120,${lat.toFixed(5)},${lng.toFixed(5)}););out center 25;`;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 6500);
+    try {
+      const resp = await fetch('https://overpass-api.de/api/interpreter', {
+        method: 'POST',
+        signal: controller.signal,
+        headers: {
+          'User-Agent': 'MetroManilaLivabilityApp/1.0 (https://localhost)',
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded',
+        },
+        body: `data=${encodeURIComponent(query)}`,
+      });
+      if (!resp.ok) return empty;
+      const json = (await resp.json()) as { elements?: OverpassElement[] };
+      if (!Array.isArray(json.elements)) return empty;
+      return parseOverpassSpatialElements(json.elements, lat, lng);
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch {
+    return empty;
+  }
+}
+
+export async function gatherDeepSpatialEvidence(params: {
+  buildingName: string;
+  barangay: string;
+  address: string;
+  lat: number;
+  lng: number;
+}): Promise<DeepSpatialEvidence> {
+  const { buildingName, lat, lng } = params;
+  const cleanBldg = (buildingName || '').trim();
+  const cacheKey = `${lat.toFixed(3)},${lng.toFixed(3)}|${cleanBldg.toLowerCase().slice(0, 48)}`;
+  const cached = deepSpatialCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.evidence;
+  }
+
+  const buildingQuery =
+    cleanBldg.length >= 4
+      ? `"${cleanBldg}" (flood OR baha OR fire OR sunog OR outage OR PLDT OR Converge OR Globe OR fiber OR elevator OR water) Philippines`
+      : '';
+
+  const [elevation, overpass, buildingNewsRaw] = await Promise.all([
+    fetchOpenMeteoElevation(lat, lng),
+    fetchOverpassSpatialData(lat, lng),
+    buildingQuery ? fetchGoogleNewsPhRss(buildingQuery, 36) : Promise.resolve([]),
+  ]);
+
+  const buildingNewsItems = buildingNewsRaw.slice(0, 5);
+  const citations: Citation[] = buildingNewsItems.slice(0, 2).map((item) => ({
+    title: `[Building · ${item.source}] ${item.title}`.slice(0, 110),
+    url: item.link,
+  }));
+
+  const evidence: DeepSpatialEvidence = {
+    elevation,
+    overpass,
+    buildingNewsItems,
+    citations,
+  };
+
+  deepSpatialCache.set(cacheKey, {
+    expiresAt: Date.now() + FEED_CACHE_TTL_MS,
+    evidence,
+  });
+
+  return evidence;
+}
+
+export function applyDeepSpatialEvidenceToProfile(
+  profile: DirectHazardProfileResult,
+  spatial: DeepSpatialEvidence,
+  upgradeMode: HazardDataSourceMode = 'deep_spatial_verified'
+): DirectHazardProfileResult {
+  let floodRiskTier = profile.floodRiskTier;
+  const floodNotes: string[] = [];
+
+  if (spatial.elevation.elevationMeters !== null) {
+    const elevStr = `${Math.round(spatial.elevation.elevationMeters)}m ASL`;
+    if (spatial.elevation.isLowLyingBasin) {
+      floodNotes.push(
+        `Terrain elevation ~${elevStr}${spatial.elevation.basinDipMeters && spatial.elevation.basinDipMeters >= 4 ? ` (${spatial.elevation.basinDipMeters}m lower than 300m surroundings — local basin)` : ' (low-lying coastal/basin grade)'}.`
+      );
+    } else {
+      floodNotes.push(`Site elevation ~${elevStr}.`);
+    }
+  }
+
+  if (spatial.overpass.nearestWaterway) {
+    const ww = spatial.overpass.nearestWaterway;
+    floodNotes.push(`Nearest mapped waterway: ${ww.name} (${ww.distanceMeters}m away).`);
+    // Conservative escalation: only nudge low -> medium if site is very low AND immediately beside a waterway
+    if (
+      floodRiskTier === 'low' &&
+      spatial.elevation.elevationMeters !== null &&
+      ((spatial.elevation.elevationMeters <= 3 && ww.distanceMeters <= 150) ||
+        (spatial.elevation.isLowLyingBasin && ww.distanceMeters <= 200))
+    ) {
+      floodRiskTier = 'medium';
+    }
+  }
+
+  const floodSummary =
+    floodNotes.length > 0 && !profile.floodSummary.includes('Site elevation ~') && !profile.floodSummary.includes('Terrain elevation ~')
+      ? `${profile.floodSummary} ${floodNotes.join(' ')}`
+      : profile.floodSummary;
+
+  const fireNotes: string[] = [];
+  if (spatial.overpass.nearestFireStation) {
+    const fs = spatial.overpass.nearestFireStation;
+    const distLabel =
+      fs.distanceMeters >= 1000
+        ? `${(fs.distanceMeters / 1000).toFixed(2)} km`
+        : `${fs.distanceMeters}m`;
+    fireNotes.push(`Nearest mapped fire station: ${fs.name} (${distLabel}).`);
+  }
+  if (spatial.overpass.narrowServiceRoadCount >= 2 && !spatial.overpass.nearestMajorRoad) {
+    fireNotes.push('Narrow side alleys detected nearby — verify fire-truck frontage access.');
+  }
+
+  const fireSummary =
+    fireNotes.length > 0 && !profile.fireSummary.includes('Nearest mapped fire station:')
+      ? `${profile.fireSummary} ${fireNotes.join(' ')}`
+      : profile.fireSummary;
+
+  let chokepointSummary = profile.chokepointSummary;
+  if (
+    spatial.overpass.nearestMajorRoad &&
+    !chokepointSummary.includes(spatial.overpass.nearestMajorRoad.name)
+  ) {
+    const mr = spatial.overpass.nearestMajorRoad;
+    chokepointSummary = `Adjacent arterial: ${mr.name} (${mr.distanceMeters}m away). ${chokepointSummary}`;
+  }
+
+  // Extract any building-level ISP mentions from building-specific news RSS
+  const bldgNewsText = spatial.buildingNewsItems.map((i) => i.title).join(' ');
+  const providerSet = new Set<string>(profile.fiberProviders);
+  if (/\bpldt\b/i.test(bldgNewsText)) providerSet.add('PLDT Home Fibr');
+  if (/\bconverge\b/i.test(bldgNewsText)) providerSet.add('Converge ICT');
+  if (/\b(globe|gfiber)\b/i.test(bldgNewsText)) providerSet.add('Globe GFiber');
+  if (/\b(sky\s*fiber|skyfiber)\b/i.test(bldgNewsText)) providerSet.add('Sky Fiber');
+
+  const fiberProviders = Array.from(providerSet).slice(0, 5);
+  const fiberChecked = profile.fiberChecked || fiberProviders.length > 0;
+
+  // Merge citations without duplicates
+  const citeMap = new Map<string, Citation>();
+  for (const c of [...spatial.citations, ...profile.hazardCitations]) {
+    if (c.url && !citeMap.has(c.url) && citeMap.size < 6) {
+      citeMap.set(c.url, c);
+    }
+  }
+
+  return {
+    ...profile,
+    floodRiskTier,
+    floodSummary,
+    fireSummary,
+    chokepointSummary,
+    fiberProviders,
+    fiberChecked,
+    hazardCitations: Array.from(citeMap.values()),
+    dataSourceMode: upgradeMode,
+    siteElevationMeters: spatial.elevation.elevationMeters,
+    basinDipMeters: spatial.elevation.basinDipMeters,
+    nearestWaterway: spatial.overpass.nearestWaterway
+      ? {
+          name: spatial.overpass.nearestWaterway.name,
+          distanceMeters: spatial.overpass.nearestWaterway.distanceMeters,
+        }
+      : profile.nearestWaterway ?? null,
+    nearestFireStation: spatial.overpass.nearestFireStation
+      ? {
+          name: spatial.overpass.nearestFireStation.name,
+          distanceMeters: spatial.overpass.nearestFireStation.distanceMeters,
+        }
+      : profile.nearestFireStation ?? null,
   };
 }

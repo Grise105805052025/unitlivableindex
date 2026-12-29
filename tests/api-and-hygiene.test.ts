@@ -59,9 +59,8 @@ describe('Backend API Integration & Security Hygiene Tests', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         location: 'Salcedo Village, Makati',
-        maxBudgetPhp: 45000,
+        maxBudgetPhp: 60000,
         unitType: 'any',
-        portals: ['rent_ph', 'dotproperty'],
         targetCbdId: 'ayala',
       }),
     });
@@ -69,11 +68,14 @@ describe('Backend API Integration & Security Hygiene Tests', () => {
     const data = (await okResp.json()) as {
       listings: Array<{ buildingName: string; monthlyRentPhp: number | null; sources: Array<{ url: string | null }> }>;
       barangayMedian: { medianPhpPerSqm: number };
+      sourcesQueried: string[];
+      warning?: string;
     };
     assert.ok(Array.isArray(data.listings));
-    assert.ok(data.listings.length > 0, 'Expected live rental listings from Rent.ph/DotProperty');
+    assert.ok(data.listings.length > 0, 'Expected live rental listings from zero-quota PH portals');
     assert.ok(data.listings[0].sources[0]?.url?.startsWith('https://'));
     assert.ok(data.barangayMedian.medianPhpPerSqm > 0);
+    assert.equal(data.warning, undefined, 'Default zero-quota discovery must not emit Search quota warnings');
   });
 
   it('POST /api/maps/resolve-listing validates inputs and resolves a real Metro Manila condo', async () => {

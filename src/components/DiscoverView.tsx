@@ -13,8 +13,11 @@ import {
 import { METRO_MANILA_CBDS } from '../lib/benchmarks';
 import {
   buildBaselineMedianInfo,
+  buildExternalPortalSearchUrls,
   computeS1Preview,
+  DIRECT_ZERO_QUOTA_PORTALS,
   FURNISHING_LABELS,
+  OPT_IN_WEB_INDEX_PORTALS,
   PORTAL_LABELS,
   UNIT_TYPE_LABELS,
   type BarangayMedianInfo,
@@ -48,13 +51,11 @@ const QUICK_AREAS = [
   'Alabang, Muntinlupa',
 ];
 
-const SELECTABLE_PORTALS: Array<{ id: ListingPortal; label: string }> = [
-  { id: 'rent_ph', label: 'Rent.ph' },
-  { id: 'dotproperty', label: 'DotProperty' },
-  { id: 'lamudi', label: 'Lamudi' },
-  { id: 'rentpad', label: 'Rentpad' },
-  { id: 'carousell', label: 'Carousell' },
-];
+const DIRECT_PORTAL_OPTIONS: Array<{ id: ListingPortal; label: string }> =
+  DIRECT_ZERO_QUOTA_PORTALS.map((id) => ({ id, label: PORTAL_LABELS[id] }));
+
+const OPT_IN_PORTAL_OPTIONS: Array<{ id: ListingPortal; label: string }> =
+  OPT_IN_WEB_INDEX_PORTALS.map((id) => ({ id, label: PORTAL_LABELS[id] }));
 
 function formatRelativeAge(isoString: string): string {
   const diffMs = Math.max(0, Date.now() - Date.parse(isoString));
@@ -78,11 +79,7 @@ export function DiscoverView({
   const [maxBudgetStr, setMaxBudgetStr] = useState('30000');
   const [unitType, setUnitType] = useState<UnitType | 'any'>('any');
   const [selectedPortals, setSelectedPortals] = useState<ListingPortal[]>([
-    'rent_ph',
-    'dotproperty',
-    'lamudi',
-    'rentpad',
-    'carousell',
+    ...DIRECT_ZERO_QUOTA_PORTALS,
   ]);
   const [showFilters, setShowFilters] = useState(false);
   const [sortBy, setSortBy] = useState<SortKey>('best_value');
@@ -374,13 +371,13 @@ export function DiscoverView({
               </label>
             </div>
 
-            {/* Portals category label cleanly above chips */}
+            {/* Direct Live Portals (zero search quota) */}
             <div className="space-y-1.5">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                Portals
+                Direct Live Portals
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {SELECTABLE_PORTALS.map((p) => {
+                {DIRECT_PORTAL_OPTIONS.map((p) => {
                   const active = selectedPortals.includes(p.id);
                   return (
                     <button
@@ -397,6 +394,59 @@ export function DiscoverView({
                     </button>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* Opt-In Web-Indexed Portals + Client-Browser Open & Paste Shortcuts */}
+            <div className="pt-2 border-t border-slate-100 grid grid-cols-1 lg:grid-cols-2 gap-3.5">
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Opt-In Web-Indexed Portals
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {OPT_IN_PORTAL_OPTIONS.map((p) => {
+                    const active = selectedPortals.includes(p.id);
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => togglePortal(p.id)}
+                        className={`min-h-[40px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#0F766E] text-white'
+                            : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
+                  Browse &amp; Paste Directly
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {buildExternalPortalSearchUrls(
+                    locationInput.trim() || 'Metro Manila',
+                    maxBudgetStr.trim() && Number(maxBudgetStr) >= 3000
+                      ? Number(maxBudgetStr)
+                      : null
+                  ).map((shortcut) => (
+                    <a
+                      key={shortcut.portal}
+                      href={shortcut.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="min-h-[40px] px-3 rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200/80 hover:text-slate-900 text-xs font-medium inline-flex items-center gap-1.5 transition-colors"
+                    >
+                      <span>{shortcut.label}</span>
+                      <ExternalLink className="w-3 h-3 text-slate-500" aria-hidden="true" />
+                    </a>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
@@ -712,6 +762,11 @@ export function DiscoverView({
                     {/* Footer: Source Verification Links + Score Livability CTA */}
                     <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2.5">
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500">
+                        {listing.sources.length > 1 && (
+                          <span className="font-semibold text-[#0F766E]">
+                            {listing.sources.length} portals merged
+                          </span>
+                        )}
                         {listing.sources.map((src, idx) =>
                           src.url ? (
                             <a

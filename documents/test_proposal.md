@@ -2,10 +2,10 @@
 
 Living test specification used to define automated unit/integration tests and manual verification criteria for every new feature moving forward.
 
-## 1. Automated Test Suite (`npm test` — 40/40 Passing across 6 Suites)
+## 1. Automated Test Suite (`npm test` — 46/46 Passing across 6 Suites)
 
 ### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 8 tests)
-1. Live discovery feed endpoint availability & response contract.
+1. Live discovery feed endpoint availability & zero-quota default response contract (no Search warnings).
 2. Listing search filtering and normalization.
 3. Market median lookup and fallback behavior.
 4. `POST /api/maps/resolve-listing` input validation & real Metro Manila building resolution.
@@ -14,14 +14,17 @@ Living test specification used to define automated unit/integration tests and ma
 7. `POST /api/listings/record-observation` rejects invalid `buildingName`, `monthlyRentPhp < 1000`, or `floorAreaSqm < 6` (`400`) and updates anonymized barangay medians on valid input.
 8. Security hygiene: verifies `.gitignore`, `firestore.rules` ownership guards, share PII hygiene, and zero `GEMINI_API_KEY` leaks in `dist/`.
 
-### Suite 2: Listing Parser, PII Redaction & Deduplication (`tests/listings.test.ts` — 7 tests)
+### Suite 2: Listing Parser, PII Redaction & Deduplication (`tests/listings.test.ts` — 10 tests)
 1. Strips PH mobile numbers, Metro Manila landlines, emails, and contact handles.
 2. Parses messy Facebook Marketplace condo posts accurately without PII.
 3. Parses shorthand `"k"` rent notation (e.g., `18.5k/mo`) and studio units.
 4. Validates safe HTTP/HTTPS URLs and rejects `javascript:` / `data:` payloads.
-5. Detects all supported Philippine rental portals from URLs.
+5. Detects all supported Philippine rental portals (including Hoppler and FilipinoHomes) from URLs.
 6. Computes instant zero-API-cost S1 Value Preview verdicts accurately.
-7. Normalizes barangay keys and deduplicates cross-portal listings within 6% rent tolerance.
+7. Parses live Hoppler HTML cards cleanly with neighborhood extraction and metrics.
+8. Parses live FilipinoHomes HTML cards cleanly and skips "Price on request" entries.
+9. Consolidates cross-portal duplicates with developer-prefix variations within `±2 sqm` & `±8%` rent tolerance, retaining lowest observed rent.
+10. Builds safe external Browse & Paste search URLs for WAF-blocked portals (Lamudi, Rentpad, Carousell, Facebook Marketplace).
 
 ### Suite 3: Split-TTL Market Store & Barangay Medians (`tests/marketStore.test.ts` — 3 tests)
 1. Caches discovery feed with 48h TTL and detects price drops on matching `dedupeKey`.
@@ -48,13 +51,16 @@ Living test specification used to define automated unit/integration tests and ma
 4. Ranks 3-unit comparisons highest score first, marks tied Top Picks, includes `S6` and fire risk, and filters unsafe URLs.
 5. Produces clean URL-safe PNG filenames for single and multi-unit shares.
 
-### Suite 6: Direct PH Hazard & ISP Intelligence (`tests/hazardIntelligence.test.ts` — 6 tests)
+### Suite 6: Direct PH Hazard & Deep Spatial Intelligence (`tests/hazardIntelligence.test.ts` — 9 tests)
 1. Computes accurate PHIVOLCS West Valley Fault perpendicular distances and tiers across Metro Manila landmarks (`lt_200m`, `200m_to_1km`, `gt_1km`).
 2. Classifies Metro Manila UP NOAH barangay flood susceptibility baselines cleanly (`low`, `medium`, `high`).
 3. Parses Google News PH RSS XML and excludes stale (>36m), grass/rubbish, drill, and negative/false fire alarms.
 4. Extracts Fiber ISPs and indoor mobile signal from Google Reviews merged with the Metro Manila Condo Fiber Registry.
 5. Extracts clean barangay and city query terms from Metro Manila addresses.
 6. Builds deterministic Direct PH hazard profiles with flood escalation, high-alarm fire classification, and zero Search grounding quota usage.
+7. Classifies Open-Meteo 5-point elevation grids into elevated ridges vs. low-lying flood basins.
+8. Parses OSM Overpass elements for nearest waterway, fire station, arterial road, and narrow service alleys.
+9. Enriches Direct PH hazard profiles with Deep Spatial elevation, OSM proximity, and building-level RSS citations (`deep_spatial_verified`).
 
 ---
 

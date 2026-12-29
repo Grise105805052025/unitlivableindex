@@ -1,16 +1,32 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildExternalPortalSearchUrls,
   computeDedupeKey,
   computeS1Preview,
   detectPortalFromUrl,
   isSafeHttpUrl,
   normalizeBarangayKey,
+  normalizeBuildingAlias,
   parsePastedListingDeterministically,
   stripPii,
   type DiscoveredListing,
 } from '../src/lib/listings';
-import { deduplicateListings } from '../server/listingAdapters';
+import {
+  deduplicateListings,
+  parseFilipinoHomesHtml,
+  parseHopplerHtml,
+  type MetroManilaCitySlugInfo,
+} from '../server/listingAdapters';
+
+const MAKATI_CITY_INFO: MetroManilaCitySlugInfo = {
+  keywords: ['makati'],
+  dotPropertySlug: 'makati',
+  rentPhSlug: 'makati',
+  hopplerSlug: 'makati',
+  filipinoHomesSlug: 'makati',
+  displayCity: 'Makati',
+};
 
 describe('Listing Parser, PII Redaction & Deduplication', () => {
   it('strips PH mobile numbers, Metro Manila landlines, emails, and contact handles', () => {
@@ -68,6 +84,8 @@ https://www.facebook.com/marketplace/item/123456789/`;
   it('detects all supported Philippine rental portals from URLs', () => {
     assert.equal(detectPortalFromUrl('https://www.dotproperty.com.ph/ads/123'), 'dotproperty');
     assert.equal(detectPortalFromUrl('https://rent.ph/listing/abc'), 'rent_ph');
+    assert.equal(detectPortalFromUrl('https://www.hoppler.com.ph/makati-salcedo-rr123'), 'hoppler');
+    assert.equal(detectPortalFromUrl('https://filipinohomes.com/detail/1br-makati'), 'filipinohomes');
     assert.equal(detectPortalFromUrl('https://www.lamudi.com.ph/unit'), 'lamudi');
     assert.equal(detectPortalFromUrl('https://rentpad.com.ph/long-term-rentals/1'), 'rentpad');
     assert.equal(detectPortalFromUrl('https://www.carousell.ph/p/123'), 'carousell');
@@ -95,22 +113,83 @@ https://www.facebook.com/marketplace/item/123456789/`;
     assert.equal(computeS1Preview(20000, null, 900), null);
   });
 
-  it('normalizes barangay keys and deduplicates cross-portal listings within 6% rent tolerance', () => {
-    assert.equal(normalizeBarangayKey('Brgy. Highway Hills, Mandaluyong City'), 'highway_hills_mandaluyong');
-    const key = computeDedupeKey('Axis Residences', '1br', 24, 'Mandaluyong');
-    const now = new Date().toISOString();
+  it('parses live Hoppler HTML cards cleanly with neighborhood extraction and metrics', () => {
+    const sampleHtml = `
+      <ul class="card hi-property-card" itemtype="https://schema.org/Offer">
+        <li class="hi-property-card__type-loc">Condominium &bull; Makati</li>
+        <li><a class="hi-type-title hi-property-card__title" href="/makati-legaspi-village-the-residences-at-greenbelt-rr3144381">The Residences at Greenbelt</a></li>
+        <li class="hi-property-card__price" data-price-list="42000">₱ 42,000</li>
+        <li class="hi-property-card__info"><span>1 Bed</span><span>48 sqm</span><span>Fully Furnished</span></li>
+      </ul>`;
+    const items = parseHopplerHtml(
+      sampleHtml,
+      { location: 'Legaspi Village, Makati', maxBudgetPhp: 50000, unitType: 'any', portals: ['hoppler'] },
+      MAKATI_CITY_INFO
+    );
+    assert.equal(items.length, 1);
+    assert.equal(items[0].buildingName, 'The Residences at Greenbelt');
+    assert.equal(items[0].monthlyRentPhp, 42000);
+    assert.equal(items[0].floorAreaSqm, 48);
+    assert.equal(items[0].unitType, '1br');
+    assert.equal(items[0].furnishing, 'fully_furnished');
+    assert.equal(items[0].barangay, 'Legaspi Village, Makati');
+    assert.equal(items[0].sources[0].portal, 'hoppler');
+    assert.equal(
+      items[0].sources[0].url,
+      'https://www.hoppler.com.ph/makati-legaspi-village-the-residences-at-greenbelt-rr3144381'
+    );
+  });
 
+  it('parses FilipinoHomes HTML cards cleanly and skips Price on request entries', () => {
+    const sampleHtml = `
+      <div class="pc-card">
+        <a class="pc-project" href="/project/lush">Lush Residences</a>
+        <div class="pc-body">
+          <p class="pc-price">₱28,000</p>
+          <a class="pc-title" href="/detail/1br-condo-in-san-antonio-makati">1BR Condo for Rent in San Antonio, Makati</a>
+          <p class="pc-sub-text">1 Bedroom • Fully Furnished</p>
+          <div aria-label="Bedrooms"><p class="pc-metric-val">1</p></div>
+          <div aria-label="Floor Area"><p class="pc-metric-val">26.5<span class="pc-metric-unit">sqm</span></p></div>
+        </div>
+      </div>
+      <div class="pc-card">
+        <a class="pc-project" href="/project/other">Other Tower</a>
+        <div class="pc-body">
+          <p class="pc-price">Price on request</p>
+          <a class="pc-title" href="/detail/other">Condo in Makati</a>
+        </div>
+      </div>`;
+    const items = parseFilipinoHomesHtml(
+      sampleHtml,
+      { location: 'Makati', maxBudgetPhp: 35000, unitType: 'any', portals: ['filipinohomes'] },
+      MAKATI_CITY_INFO
+    );
+    assert.equal(items.length, 1);
+    assert.equal(items[0].buildingName, 'Lush Residences');
+    assert.equal(items[0].monthlyRentPhp, 28000);
+    assert.equal(items[0].floorAreaSqm, 27);
+    assert.equal(items[0].unitType, '1br');
+    assert.equal(items[0].furnishing, 'fully_furnished');
+    assert.equal(items[0].barangay, 'San Antonio, Makati');
+    assert.equal(items[0].sources[0].portal, 'filipinohomes');
+  });
+
+  it('consolidates duplicate cross-portal listings with developer-prefix variations and retains lowest rent', () => {
+    assert.equal(normalizeBarangayKey('Brgy. Highway Hills, Mandaluyong City'), 'highway_hills_mandaluyong');
+    assert.equal(normalizeBuildingAlias('SMDC Jazz Residences'), normalizeBuildingAlias('Jazz Residences Tower A'));
+
+    const now = new Date().toISOString();
     const a: DiscoveredListing = {
       id: 'dp_1',
-      dedupeKey: key,
-      title: '1BR at Axis Residences',
-      buildingName: 'Axis Residences',
-      barangay: 'Highway Hills, Mandaluyong',
-      city: 'Mandaluyong',
-      monthlyRentPhp: 20000,
+      dedupeKey: computeDedupeKey('SMDC Jazz Residences', '1br', 27, 'Makati'),
+      title: '1BR at SMDC Jazz Residences',
+      buildingName: 'SMDC Jazz Residences',
+      barangay: 'Makati',
+      city: 'Makati',
+      monthlyRentPhp: 25000,
       previousRentPhp: null,
       priceChangedAt: null,
-      floorAreaSqm: 24,
+      floorAreaSqm: 27,
       unitType: '1br',
       furnishing: 'unknown',
       sources: [{ portal: 'dotproperty', label: 'DotProperty', url: 'https://www.dotproperty.com.ph/ads/1' }],
@@ -121,17 +200,35 @@ https://www.facebook.com/marketplace/item/123456789/`;
 
     const b: DiscoveredListing = {
       ...a,
-      id: 'rph_1',
-      monthlyRentPhp: 20500, // 2.5% diff -> merges with a
+      id: 'hop_1',
+      dedupeKey: computeDedupeKey('Jazz Residences', '1br', 28, 'Bel-Air, Makati'),
+      buildingName: 'Jazz Residences',
+      barangay: 'Bel-Air, Makati',
+      monthlyRentPhp: 24000, // ~4% lower & ±1 sqm -> consolidates into 1 card keeping ₱24,000
+      floorAreaSqm: 28,
       furnishing: 'fully_furnished',
-      sources: [{ portal: 'rent_ph', label: 'Rent.ph', url: 'https://rent.ph/listing/1' }],
+      sources: [{ portal: 'hoppler', label: 'Hoppler', url: 'https://www.hoppler.com.ph/makati-jazz-rr1' }],
       highlights: ['Fully furnished'],
     };
 
     const merged = deduplicateListings([a, b]);
     assert.equal(merged.length, 1);
     assert.equal(merged[0].sources.length, 2);
+    assert.equal(merged[0].monthlyRentPhp, 24000);
+    assert.equal(merged[0].barangay, 'Bel-Air, Makati');
     assert.equal(merged[0].furnishing, 'fully_furnished');
     assert.equal(merged[0].highlights.length, 2);
+  });
+
+  it('builds safe external Browse & Paste search URLs for WAF-blocked portals', () => {
+    const shortcuts = buildExternalPortalSearchUrls('Salcedo Village, Makati', 30000);
+    assert.equal(shortcuts.length, 4);
+    for (const s of shortcuts) {
+      assert.equal(isSafeHttpUrl(s.url), true);
+    }
+    assert.ok(shortcuts.some((s) => s.portal === 'lamudi' && s.url.includes('lamudi.com.ph')));
+    assert.ok(shortcuts.some((s) => s.portal === 'rentpad' && s.url.includes('rentpad.com.ph')));
+    assert.ok(shortcuts.some((s) => s.portal === 'carousell' && s.url.includes('carousell.ph')));
+    assert.ok(shortcuts.some((s) => s.portal === 'facebook_paste' && s.url.includes('facebook.com')));
   });
 });

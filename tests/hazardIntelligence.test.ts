@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  applyDeepSpatialEvidenceToProfile,
   buildDeterministicHazardProfile,
+  classifyElevationBasin,
   computeWestValleyFaultProximity,
   detectFiberAndIndoorSignal,
   extractAreaQueryTerms,
   isConfirmedStructuralFireHeadline,
   lookupNoahFloodBaseline,
   parseGoogleNewsRssXml,
+  parseOverpassSpatialElements,
+  type DeepSpatialEvidence,
   type DirectPhEvidenceBundle,
 } from '../server/hazardIntelligence';
 
@@ -145,5 +149,111 @@ describe('Direct PH Hazard & ISP Intelligence (server/hazardIntelligence.ts)', (
     assert.equal(profile.utilityOutageClusters, 1);
     assert.equal(profile.fiberChecked, true);
     assert.equal(profile.hazardCitations.length, 1);
+  });
+
+  it('classifies Open-Meteo 5-point elevation grids into elevated ridges vs low-lying flood basins', () => {
+    const bgcRidge = classifyElevationBasin([24, 23, 25, 24, 22]);
+    assert.equal(bgcRidge.elevationMeters, 24);
+    assert.equal(bgcRidge.isLowLyingBasin, false);
+
+    const manilaLowland = classifyElevationBasin([2.5, 4, 3.5, 4, 3]);
+    assert.equal(manilaLowland.elevationMeters, 2.5);
+    assert.equal(manilaLowland.isLowLyingBasin, true);
+
+    const localBowl = classifyElevationBasin([10, 15, 16, 15, 14]);
+    assert.equal(localBowl.basinDipMeters, 5);
+    assert.equal(localBowl.isLowLyingBasin, true);
+  });
+
+  it('parses OSM Overpass elements for nearest waterway, fire station, arterial road, and narrow alleys', () => {
+    const lat = 14.554;
+    const lng = 121.0185;
+    const summary = parseOverpassSpatialElements(
+      [
+        {
+          type: 'way',
+          id: 1,
+          center: { lat: 14.555, lon: 121.0185 },
+          tags: { waterway: 'canal', name: 'Estero de Tripa de Gallina' },
+        },
+        {
+          type: 'node',
+          id: 2,
+          lat: 14.560,
+          lon: 121.020,
+          tags: { amenity: 'fire_station', name: 'Makati Central Fire Station' },
+        },
+        {
+          type: 'way',
+          id: 3,
+          center: { lat: 14.5545, lon: 121.019 },
+          tags: { highway: 'primary', name: 'Ayala Avenue' },
+        },
+        {
+          type: 'way',
+          id: 4,
+          center: { lat: 14.5541, lon: 121.0186 },
+          tags: { highway: 'service', width: '3.2' },
+        },
+      ],
+      lat,
+      lng
+    );
+
+    assert.equal(summary.nearestWaterway?.name, 'Estero de Tripa de Gallina');
+    assert.ok((summary.nearestWaterway?.distanceMeters ?? 999) < 200);
+    assert.equal(summary.nearestFireStation?.name, 'Makati Central Fire Station');
+    assert.ok((summary.nearestFireStation?.distanceMeters ?? 9999) < 1000);
+    assert.equal(summary.nearestMajorRoad?.name, 'Ayala Avenue');
+    assert.equal(summary.narrowServiceRoadCount, 1);
+  });
+
+  it('enriches a Direct PH profile with Deep Spatial elevation, OSM proximity, and building RSS citations', () => {
+    const baseEvidence: DirectPhEvidenceBundle = {
+      areaQueryLabel: 'Legazpi Village, Makati',
+      fault: computeWestValleyFaultProximity(14.554, 121.0185),
+      floodBaseline: lookupNoahFloodBaseline('Legazpi Village, Makati', 'Rada St, Makati'),
+      fireNewsItems: [],
+      floodNewsItems: [],
+      outageNewsItems: [],
+      constructionNewsItems: [],
+      txtfireItems: [],
+      fiber: detectFiberAndIndoorSignal('Sample Tower', 'Legazpi Village, Makati', 'Rada St'),
+      citations: [],
+    };
+    const baseline = buildDeterministicHazardProfile(baseEvidence, []);
+    const spatial: DeepSpatialEvidence = {
+      elevation: classifyElevationBasin([2.2, 7.2, 7.0, 6.8, 7.0]),
+      overpass: {
+        nearestWaterway: { name: 'Estero Creek', distanceMeters: 110, kind: 'canal' },
+        nearestFireStation: { name: 'Makati Fire Sub-Station', distanceMeters: 620 },
+        nearestMajorRoad: { name: 'Gil Puyat Ave', distanceMeters: 180, highway: 'primary' },
+        narrowServiceRoadCount: 0,
+      },
+      buildingNewsItems: [
+        {
+          title: 'Sample Tower adds Converge and Sky Fiber lines',
+          link: 'https://news.google.com/rss/articles/bldg-1',
+          pubDate: new Date().toUTCString(),
+          publishedAtMs: Date.now(),
+          source: 'PH Tech',
+        },
+      ],
+      citations: [
+        {
+          title: '[Building · PH Tech] Sample Tower adds Converge and Sky Fiber lines',
+          url: 'https://news.google.com/rss/articles/bldg-1',
+        },
+      ],
+    };
+
+    const enriched = applyDeepSpatialEvidenceToProfile(baseline, spatial, 'deep_spatial_verified');
+    assert.equal(enriched.dataSourceMode, 'deep_spatial_verified');
+    assert.equal(enriched.floodRiskTier, 'medium'); // Low baseline escalated conservatively due to <=3m & <=150m waterway
+    assert.equal(enriched.siteElevationMeters, 2.2);
+    assert.equal(enriched.nearestWaterway?.name, 'Estero Creek');
+    assert.equal(enriched.nearestFireStation?.name, 'Makati Fire Sub-Station');
+    assert.ok(enriched.fiberProviders.includes('Sky Fiber'));
+    assert.equal(enriched.hazardCitations.length, 1);
   });
 });
