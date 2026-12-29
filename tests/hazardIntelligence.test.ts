@@ -2,15 +2,22 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   applyDeepSpatialEvidenceToProfile,
+  buildCleanCitation,
   buildDeterministicHazardProfile,
   classifyElevationBasin,
   computeWestValleyFaultProximity,
   detectFiberAndIndoorSignal,
   extractAreaQueryTerms,
+  isActiveConstructionDisruptionHeadline,
+  isConfirmedFloodHeadline,
   isConfirmedStructuralFireHeadline,
+  isConfirmedUtilityOutageHeadline,
+  isGeographicallyRelevantHeadline,
   lookupNoahFloodBaseline,
+  normalizeNewsSourceName,
   parseGoogleNewsRssXml,
   parseOverpassSpatialElements,
+  stripPublisherSuffix,
   type DeepSpatialEvidence,
   type DirectPhEvidenceBundle,
 } from '../server/hazardIntelligence';
@@ -255,5 +262,135 @@ describe('Direct PH Hazard & ISP Intelligence (server/hazardIntelligence.ts)', (
     assert.equal(enriched.nearestFireStation?.name, 'Makati Fire Sub-Station');
     assert.ok(enriched.fiberProviders.includes('Sky Fiber'));
     assert.equal(enriched.hazardCitations.length, 1);
+  });
+
+  it('rejects dining, lifestyle, PPP seminar, and halted-project false positives while accepting genuine PH incidents', () => {
+    // Exact screenshot false positives MUST be rejected
+    assert.equal(
+      isConfirmedStructuralFireHeadline('Brasa Martinez plays with fire - Philstar Life', 'Philstar Life'),
+      false
+    );
+    assert.equal(
+      isConfirmedStructuralFireHeadline(
+        'Liyab in BGC: A Filipino-Forward Tasting Menu Shaped by Fire and Intention - Philippine Primer',
+        'Philippine Primer'
+      ),
+      false
+    );
+    assert.equal(
+      isConfirmedStructuralFireHeadline('Chef brings wood-fired dining to Makati', 'Inquirer'),
+      false
+    );
+    assert.equal(
+      isConfirmedUtilityOutageHeadline(
+        'PPP Center conducts Knowledge Session on PPP Code and IRR for Manila Water - (PPP) Center of the Philippines',
+        '(PPP) Center of the Philippines'
+      ),
+      false
+    );
+    assert.equal(
+      isConfirmedUtilityOutageHeadline('Meralco posts higher Q3 core net income - BusinessWorld', 'BusinessWorld'),
+      false
+    );
+    assert.equal(
+      isActiveConstructionDisruptionHeadline('MAP: Makati Subway Project - Rappler', 'Rappler'),
+      false
+    );
+    assert.equal(
+      isActiveConstructionDisruptionHeadline('Makati Subway project halted amid territorial dispute - Philstar', 'Philstar'),
+      false
+    );
+    assert.equal(
+      isConfirmedFloodHeadline('Senate probes flood control budget in Metro Manila - Inquirer', 'Inquirer'),
+      false
+    );
+
+    // Genuine Metro Manila incidents MUST still pass
+    assert.equal(
+      isConfirmedStructuralFireHeadline(
+        '2nd alarm residential fire hits Barangay Guadalupe Nuevo in Makati - GMA News',
+        'GMA News'
+      ),
+      true
+    );
+    assert.equal(
+      isConfirmedStructuralFireHeadline('Sunog sumiklab sa condominium sa BGC Taguig - ABS-CBN News', 'ABS-CBN News'),
+      true
+    );
+    assert.equal(
+      isConfirmedUtilityOutageHeadline(
+        'Meralco announces scheduled power interruption in Makati and Taguig this weekend - ABS-CBN News',
+        'ABS-CBN News'
+      ),
+      true
+    );
+    assert.equal(
+      isConfirmedUtilityOutageHeadline(
+        'Maynilad warns of rotational water service interruption in Parañaque - GMA News',
+        'GMA News'
+      ),
+      true
+    );
+    assert.equal(
+      isActiveConstructionDisruptionHeadline(
+        'MMDA announces weekend road reblocking and lane closure along EDSA Guadalupe - Philstar',
+        'Philstar'
+      ),
+      true
+    );
+    assert.equal(
+      isConfirmedFloodHeadline('Waist-deep flood leaves España Blvd impassable after heavy rain - Inquirer', 'Inquirer'),
+      true
+    );
+  });
+
+  it('enforces geographic relevance and sanitizes citation titles without mid-word truncation or duplicate publishers', () => {
+    // Geographic relevance prevents BGC/Makati/Manila cross-leakage
+    assert.equal(
+      isGeographicallyRelevantHeadline('2nd alarm fire hits Guadalupe, Makati', 'Guadalupe', 'Makati'),
+      true
+    );
+    assert.equal(
+      isGeographicallyRelevantHeadline('2nd alarm fire hits BGC, Taguig', 'Fort Bonifacio', 'Taguig'),
+      true
+    );
+    assert.equal(
+      isGeographicallyRelevantHeadline('2nd alarm fire hits BGC, Taguig', 'Legazpi Village', 'Makati'),
+      false
+    );
+    // "Metro Manila" alone does not match Manila City
+    assert.equal(
+      isGeographicallyRelevantHeadline('Power outage hits parts of Metro Manila', 'Sampaloc', 'Manila'),
+      false
+    );
+
+    // Outlet normalization & publisher suffix stripping
+    assert.equal(
+      normalizeNewsSourceName('(PPP) Center of the Philippines'),
+      'PPP Center of the Philippines'
+    );
+    assert.equal(
+      stripPublisherSuffix(
+        'Meralco announces scheduled power interruption in Legazpi Village, Makati for transformer upgrade work - GMA News Online',
+        'GMA News Online'
+      ),
+      'Meralco announces scheduled power interruption in Legazpi Village, Makati for transformer upgrade work'
+    );
+
+    // Full unwrapped citation (even >110 chars) with clean metadata and zero mid-word slicing
+    const longTitle =
+      'Bureau of Fire Protection responds to 2nd alarm residential blaze affecting several apartment units along Chino Roces Avenue in Makati City - Philippine Daily Inquirer';
+    const cite = buildCleanCitation('fire', {
+      title: longTitle,
+      link: 'https://news.google.com/rss/articles/long-fire',
+      source: 'Philippine Daily Inquirer',
+      publishedAtMs: Date.UTC(2026, 2, 15),
+    });
+    assert.equal(cite.category, 'fire');
+    assert.equal(cite.source, 'Philippine Daily Inquirer');
+    assert.equal(cite.publishedDate, 'Mar 2026');
+    assert.ok(cite.title.length > 110); // Never truncated at 110 chars
+    assert.ok(!cite.title.includes('Philippine Daily Inquirer')); // No duplicate publisher suffix
+    assert.ok(cite.title.endsWith('Makati City'));
   });
 });

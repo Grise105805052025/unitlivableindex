@@ -1,5 +1,6 @@
 import type {
   Citation,
+  CitationCategory,
   FaultProximityTier,
   FireRiskTier,
   FloodRiskTier,
@@ -424,27 +425,193 @@ export function parseGoogleNewsRssXml(xml: string, maxAgeMonths = 36): RssNewsIt
   return items;
 }
 
+const NON_HAZARD_OUTLET_REGEX =
+  /\b(philstar life|philippine primer|spot\.ph|yummy\.ph|pepper\.ph|booky|tatler|metro\.style|preview\.ph|esquire|mega magazine|nolisoli|when in manila|clickthecity|pep\.ph|billboard|rolling stone|bandwagon|cosmo\.ph|cosmopolitan|abs-cbn lifestyle|inquirer lifestyle|gma lifestyle|gma entertainment|lifestyle\.inq|interaksyon lifestyle)\b/i;
+
 const FIRE_EXCLUDE_REGEX =
-  /\b(negative alarm|false alarm|grass fire|rubbish fire|trash fire|fire drill|fire prevention|fireworks|ceasefire|gunfire|crossfire|wildfire|fired from|open fire|line of fire|firearms?)\b/i;
+  /\b(negative alarm|false alarm|grass fire|rubbish fire|trash fire|fire drill|fire prevention|fireworks|ceasefire|gunfire|crossfire|wildfire|fired from|open fire|line of fire|firearms?|plays?\s+with\s+fire|shaped\s+by\s+fire|tasting\s+menu|restaurant|chef|culinary|wood-?fired|grill(?:ed|ing)?|barbecue|bbq|kitchen|recipe|dining|bistro|eatery|cafe|café|cocktail|menu|on\s+fire|fire\s+up|under\s+fire|fires\s+back|fire\s+sale|campfire|bonfire|fire\s+truck\s+parade)\b/i;
 
 const FIRE_POSITIVE_REGEX =
-  /\b(fire|blaze|sunog|1st alarm|2nd alarm|3rd alarm|4th alarm|5th alarm|task force|bfp|razes|guts|engulfs|residential fire|condo fire|fire hits|fire breaks out)\b/i;
+  /\b(sunog|1st alarm|2nd alarm|3rd alarm|4th alarm|5th alarm|first alarm|second alarm|third alarm|fourth alarm|fifth alarm|task force alpha|task force bravo|task force charlie|general alarm|bfp|bureau of fire protection|residential fire|condo(?:minium)? fire|apartment fire|building fire|commercial fire|warehouse fire|house fire|market fire|fire hits|fire breaks out|fire erupts|fire razes|fire guts|fire engulfs|fire destroys|fire damages|fire kills|fire claims|fire injures|fire displaces|fire leaves|firefighter|blaze hits|blaze guts|blaze razes|blaze destroys|blaze engulfs|blaze breaks out|engulfed in flames|gutted by fire|razed by fire|destroyed by fire|damaged by fire|killed in (?:a )?fire|injured in (?:a )?fire|displaced (?:by|in) (?:a )?fire)\b/i;
 
 const HIGH_ALARM_FIRE_REGEX =
   /\b(2nd alarm|3rd alarm|4th alarm|5th alarm|second alarm|third alarm|fourth alarm|fifth alarm|task force alpha|task force bravo|task force charlie|general alarm|razes|dozens of homes|hundreds of families)\b/i;
 
+const FLOOD_EXCLUDE_REGEX =
+  /\b(flooded\s+with|flood\s+of\s+(?:calls|complaints|orders|messages|support|tributes|applications)|flood\s+control\s+(?:budget|project|projects|fund|funds|scam|probe|hearing|bill)|anti-flood\s+bill|ghost\s+flood)\b/i;
+
 const FLOOD_POSITIVE_REGEX =
-  /\b(flood|flooded|flooding|baha|waist-deep|knee-deep|chest-deep|gutter-deep|impassable|submerged|inundated)\b/i;
+  /\b(flood|flooded|flooding|baha|waist-deep|knee-deep|chest-deep|gutter-deep|impassable|submerged|inundated|flash flood)\b/i;
+
+const OUTAGE_EXCLUDE_REGEX =
+  /\b(knowledge\s+session|ppp\s+code|ppp\s+center|\birr\b|earnings|net\s+income|profit|dividend|rate\s+hike|rate\s+adjustment|rate\s+cut|tariff|scholarship|foundation|award|partnership|ipo|shares|stocks|bond\s+offer|loan|bidding|concession|expansion|capex|solar\s+deal|renewable|franchise|congress|senate\s+hearing|billing\s+tips|tips\s+to\s+save|rate\s+increase|electricity\s+rates?)\b/i;
 
 const OUTAGE_POSITIVE_REGEX =
-  /\b(meralco|maynilad|manila water|power interruption|power outage|brownout|blackout|water interruption|water service interruption|rotational water)\b/i;
+  /\b(power interruption|power outage|power cut|power loss|brownout|blackout|water interruption|water service interruption|rotational water|scheduled maintenance|unscheduled outage|service interruption|no water|waterless|low water pressure|power restored|outage hits|outage affects|scheduled power|scheduled water)\b/i;
+
+const CONSTRUCTION_EXCLUDE_REGEX =
+  /(?:^map:|^\s*explainer:|\b(halted|scrapped|cancelled|canceled|shelved|abandoned|suspended\s+indefinitely|lawsuit|arbitration|dispute|feasibility\s+study|proposed|master\s*plan|milestone|inaugurat\w*|ribbon[- ]cutting|groundbreaking|tops\s+off|topping\s+off|opens\s+new|launch(?:es|ed)?|project\s+update|timeline|history\s+of)\b)/i;
 
 const CONSTRUCTION_POSITIVE_REGEX =
-  /\b(subway|mrt-?7|skyway|construction|reblocking|road closure|flyover|viaduct|pile driving|condo tower|mixed-use development|nsrp|nsrc)\b/i;
+  /\b(road closure|lane closure|reblocking|rerouting|traffic advisory|excavation|pile driving|roadworks|road works|pipe[- ]?laying|drainage works|bridge repair|asphalt overlay|detour|construction advisory|traffic rerouting|road repair)\b/i;
 
-export function isConfirmedStructuralFireHeadline(title: string): boolean {
-  if (FIRE_EXCLUDE_REGEX.test(title)) return false;
-  return FIRE_POSITIVE_REGEX.test(title);
+const BUILDING_NEWS_EXCLUDE_REGEX =
+  /\b(tasting\s+menu|restaurant|chef|dining|bistro|cafe|café|cocktail|promo|staycation|holiday\s+sale|grand\s+opening|opens\s+new\s+branch|food\s+crawl|where\s+to\s+eat|best\s+places\s+to\s+eat)\b/i;
+
+const AREA_GEO_ALIASES: Array<{ match: RegExp; tokens: string[] }> = [
+  { match: /\b(bgc|bonifacio global city|fort bonifacio)\b/i, tokens: ['bgc', 'bonifacio global city', 'fort bonifacio', 'taguig'] },
+  { match: /\b(qc|quezon city)\b/i, tokens: ['quezon city', 'qc'] },
+  { match: /\bortigas\b/i, tokens: ['ortigas', 'pasig', 'mandaluyong', 'san juan'] },
+  { match: /\balabang\b/i, tokens: ['alabang', 'filinvest', 'muntinlupa'] },
+  { match: /\brockwell\b/i, tokens: ['rockwell', 'poblacion', 'makati'] },
+  { match: /\blegazpi\b/i, tokens: ['legazpi', 'legasp', 'makati'] },
+  { match: /\bsalcedo\b/i, tokens: ['salcedo', 'bel-air', 'makati'] },
+  { match: /\bmoa|bay area\b/i, tokens: ['moa', 'mall of asia', 'pasay', 'bay area'] },
+  { match: /\beastwood\b/i, tokens: ['eastwood', 'libis', 'bagumbayan', 'quezon city'] },
+  { match: /\bparanaque|parañaque\b/i, tokens: ['paranaque', 'parañaque'] },
+  { match: /\blas pinas|las piñas\b/i, tokens: ['las pinas', 'las piñas'] },
+];
+
+export function normalizeNewsSourceName(rawSource: string): string {
+  const cleaned = (rawSource || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\(([A-Za-z0-9&.\-\s]{2,12})\)\s*/, '$1 ')
+    .replace(/\s+-\s+.*$/, '')
+    .trim();
+  return cleaned || 'PH News';
+}
+
+export function stripPublisherSuffix(rawTitle: string, rawSource?: string): string {
+  let clean = (rawTitle || '').replace(/\s+/g, ' ').trim();
+  if (!clean) return '';
+
+  const normalizedSource = rawSource ? normalizeNewsSourceName(rawSource) : '';
+  const candidateSources = [rawSource?.trim(), normalizedSource].filter(
+    (s): s is string => Boolean(s && s.length >= 2)
+  );
+
+  for (const src of candidateSources) {
+    const escaped = src.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const exactSuffix = new RegExp(`\\s*(?:-|–|—|\\|)\\s*${escaped}\\s*$`, 'i');
+    if (exactSuffix.test(clean)) {
+      clean = clean.replace(exactSuffix, '').trim();
+      return clean;
+    }
+  }
+
+  // Fallback: strip Google News trailing " - Publisher Name" when the suffix looks like a short outlet name
+  const trailingSep = clean.match(/^(.*?)\s+(?:-|–|—|\|)\s+([^–—|\-]{2,48})$/);
+  if (trailingSep) {
+    const [, body, suffix] = trailingSep;
+    const wordCount = suffix.trim().split(/\s+/).length;
+    if (body.trim().length >= 18 && wordCount <= 6 && !/\b(in|at|on|for|with|from|to|of)\s+[a-z]/i.test(suffix)) {
+      return body.trim();
+    }
+  }
+
+  return clean;
+}
+
+export function formatCitationMonthYear(
+  publishedAtMs: number | null | undefined,
+  fallbackDateStr?: string | null
+): string | undefined {
+  let ms = typeof publishedAtMs === 'number' && Number.isFinite(publishedAtMs) ? publishedAtMs : NaN;
+  if (!Number.isFinite(ms) && fallbackDateStr) {
+    ms = Date.parse(fallbackDateStr);
+  }
+  if (!Number.isFinite(ms)) return undefined;
+  const d = new Date(ms);
+  const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  return `${months[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+}
+
+export function buildCleanCitation(
+  category: CitationCategory,
+  item: {
+    title: string;
+    link: string;
+    source?: string;
+    publishedAtMs?: number | null;
+    date?: string | null;
+  }
+): Citation {
+  const source = normalizeNewsSourceName(item.source || (category === 'fire' && item.date ? 'TXTFIRE Archive' : 'PH News'));
+  const title = stripPublisherSuffix(item.title, item.source);
+  const publishedDate = formatCitationMonthYear(item.publishedAtMs, item.date);
+  return {
+    title: title || item.title.trim(),
+    url: item.link,
+    category,
+    source,
+    ...(publishedDate ? { publishedDate } : {}),
+  };
+}
+
+export function isGeographicallyRelevantHeadline(
+  title: string,
+  primaryTerm: string,
+  cityTerm: string
+): boolean {
+  const cleanPrimary = (primaryTerm || '').trim().toLowerCase();
+  const cleanCity = (cityTerm || '').trim().toLowerCase();
+  if (!cleanPrimary || cleanPrimary === 'metro manila') {
+    return true;
+  }
+
+  // Strip "metro manila" before checking "manila" so Metro Manila-wide articles do not falsely match Manila City
+  const normalizedTitle = (title || '').toLowerCase();
+  const titleWithoutMetroManila = normalizedTitle.replace(/\bmetro\s+manila\b/g, ' ');
+
+  const candidateTokens = new Set<string>();
+  for (const term of [cleanPrimary, cleanCity]) {
+    if (!term || term === 'metro manila' || term.length < 2) continue;
+    candidateTokens.add(term);
+    for (const alias of AREA_GEO_ALIASES) {
+      if (alias.match.test(term)) {
+        for (const t of alias.tokens) candidateTokens.add(t);
+      }
+    }
+  }
+
+  for (const token of candidateTokens) {
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const haystack = token === 'manila' ? titleWithoutMetroManila : normalizedTitle;
+    if (new RegExp(`\\b${escaped}\\b`, 'i').test(haystack)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+export function isConfirmedStructuralFireHeadline(title: string, source?: string): boolean {
+  if (source && NON_HAZARD_OUTLET_REGEX.test(source)) return false;
+  const cleanTitle = stripPublisherSuffix(title, source);
+  if (FIRE_EXCLUDE_REGEX.test(cleanTitle)) return false;
+  return FIRE_POSITIVE_REGEX.test(cleanTitle);
+}
+
+export function isConfirmedFloodHeadline(title: string, source?: string): boolean {
+  if (source && NON_HAZARD_OUTLET_REGEX.test(source)) return false;
+  const cleanTitle = stripPublisherSuffix(title, source);
+  if (FLOOD_EXCLUDE_REGEX.test(cleanTitle)) return false;
+  return FLOOD_POSITIVE_REGEX.test(cleanTitle);
+}
+
+export function isConfirmedUtilityOutageHeadline(title: string, source?: string): boolean {
+  if (source && NON_HAZARD_OUTLET_REGEX.test(source)) return false;
+  const cleanTitle = stripPublisherSuffix(title, source);
+  if (OUTAGE_EXCLUDE_REGEX.test(cleanTitle)) return false;
+  return OUTAGE_POSITIVE_REGEX.test(cleanTitle);
+}
+
+export function isActiveConstructionDisruptionHeadline(title: string, source?: string): boolean {
+  if (source && NON_HAZARD_OUTLET_REGEX.test(source)) return false;
+  const cleanTitle = stripPublisherSuffix(title, source);
+  if (CONSTRUCTION_EXCLUDE_REGEX.test(cleanTitle)) return false;
+  return CONSTRUCTION_POSITIVE_REGEX.test(cleanTitle);
 }
 
 async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Response> {
@@ -706,49 +873,72 @@ export async function gatherDirectPhHazardEvidence(params: {
   const fiber = detectFiberAndIndoorSignal(buildingName, barangay, address, sampleReviews);
 
   // Parallel zero-quota direct HTTP fetches (Google News PH RSS + TXTFIRE WP JSON)
-  const fireFloodQuery = `"${primaryTerm}" ${cityTerm !== primaryTerm ? `"${cityTerm}" ` : ''}(fire OR sunog OR blaze OR flood OR baha) Philippines`;
-  const utilityConstQuery = `"${primaryTerm}" ${cityTerm !== primaryTerm ? `"${cityTerm}" ` : ''}(Meralco OR Maynilad OR "Manila Water" OR outage OR construction OR subway)`;
+  const fireFloodQuery = `"${primaryTerm}" ${cityTerm !== primaryTerm ? `"${cityTerm}" ` : ''}(sunog OR "fire hits" OR "fire breaks out" OR "alarm" OR BFP OR flood OR baha) Philippines`;
+  const utilityConstQuery = `"${primaryTerm}" ${cityTerm !== primaryTerm ? `"${cityTerm}" ` : ''}("power interruption" OR "water interruption" OR brownout OR outage OR reblocking OR "road closure" OR "traffic advisory") Philippines`;
 
   const [fireFloodRaw, utilityConstRaw, txtfireItems] = await Promise.all([
     fetchGoogleNewsPhRss(fireFloodQuery, 36),
-    fetchGoogleNewsPhRss(utilityConstQuery, 18),
+    fetchGoogleNewsPhRss(utilityConstQuery, 12),
     fetchTxtfireHistoricalAlerts(primaryTerm),
   ]);
 
   const fireNewsItems = fireFloodRaw
-    .filter((item) => isConfirmedStructuralFireHeadline(item.title))
+    .filter(
+      (item) =>
+        isConfirmedStructuralFireHeadline(item.title, item.source) &&
+        isGeographicallyRelevantHeadline(item.title, primaryTerm, cityTerm)
+    )
     .slice(0, 8);
   const floodNewsItems = fireFloodRaw
-    .filter((item) => FLOOD_POSITIVE_REGEX.test(item.title))
+    .filter(
+      (item) =>
+        isConfirmedFloodHeadline(item.title, item.source) &&
+        isGeographicallyRelevantHeadline(item.title, primaryTerm, cityTerm)
+    )
     .slice(0, 6);
   const outageNewsItems = utilityConstRaw
-    .filter((item) => OUTAGE_POSITIVE_REGEX.test(item.title))
+    .filter(
+      (item) =>
+        isConfirmedUtilityOutageHeadline(item.title, item.source) &&
+        isGeographicallyRelevantHeadline(item.title, primaryTerm, cityTerm)
+    )
     .slice(0, 6);
   const constructionNewsItems = utilityConstRaw
-    .filter((item) => CONSTRUCTION_POSITIVE_REGEX.test(item.title))
+    .filter(
+      (item) =>
+        isActiveConstructionDisruptionHeadline(item.title, item.source) &&
+        isGeographicallyRelevantHeadline(item.title, primaryTerm, cityTerm)
+    )
     .slice(0, 5);
 
-  // Build real, clickable citations from fetched direct PH feeds
+  // Build clean, non-truncated clickable citations from fetched direct PH feeds
   const citationMap = new Map<string, Citation>();
-  const addCite = (title: string, url: string) => {
-    if (!url || citationMap.has(url) || citationMap.size >= 6) return;
-    citationMap.set(url, { title: title.slice(0, 110), url });
+  const addCite = (cite: Citation) => {
+    if (!cite.url || !cite.title || citationMap.has(cite.url) || citationMap.size >= 6) return;
+    citationMap.set(cite.url, cite);
   };
 
   for (const item of fireNewsItems.slice(0, 2)) {
-    addCite(`[Fire · ${item.source}] ${item.title}`, item.link);
+    addCite(buildCleanCitation('fire', item));
   }
   for (const item of txtfireItems.slice(0, 1)) {
-    addCite(`[TXTFIRE Archive ${item.date}] ${item.title}`, item.link);
+    addCite(
+      buildCleanCitation('fire', {
+        title: item.title,
+        link: item.link,
+        source: 'TXTFIRE Archive',
+        date: item.date,
+      })
+    );
   }
   for (const item of floodNewsItems.slice(0, 2)) {
-    addCite(`[Flood · ${item.source}] ${item.title}`, item.link);
+    addCite(buildCleanCitation('flood', item));
   }
   for (const item of outageNewsItems.slice(0, 1)) {
-    addCite(`[Utility · ${item.source}] ${item.title}`, item.link);
+    addCite(buildCleanCitation('utility', item));
   }
   for (const item of constructionNewsItems.slice(0, 1)) {
-    addCite(`[Works · ${item.source}] ${item.title}`, item.link);
+    addCite(buildCleanCitation('works', item));
   }
 
   return {
@@ -816,18 +1006,18 @@ export function buildDeterministicHazardProfile(
     );
   }
 
-  // Utility outages
+  // Utility outages (12-month rolling window)
   const utilityOutageClusters = Math.min(3, evidence.outageNewsItems.length);
   const utilitySummary =
     utilityOutageClusters > 0
-      ? `${utilityOutageClusters} recent Meralco/water advisory mention${utilityOutageClusters === 1 ? '' : 's'} found in PH news for ${evidence.areaQueryLabel}.`
-      : `No recurring Meralco or Maynilad/Manila Water outage clusters surfaced in recent PH news for ${evidence.areaQueryLabel}.`;
+      ? `${utilityOutageClusters} recent power/water interruption advisory mention${utilityOutageClusters === 1 ? '' : 's'} found in PH news (12m) for ${evidence.areaQueryLabel}.`
+      : `No recent power or water service interruptions surfaced in PH news (12m) for ${evidence.areaQueryLabel}.`;
 
-  // Construction advisory
+  // Construction advisory (12-month active roadworks / closure alerts)
   const constructionAdvisory =
     evidence.constructionNewsItems.length > 0
-      ? `Recent nearby works reported: ${evidence.constructionNewsItems[0].title}.`
-      : `No major road, subway, or tower construction alerts surfaced in recent PH news for ${evidence.areaQueryLabel}.`;
+      ? `Recent nearby works reported: ${stripPublisherSuffix(evidence.constructionNewsItems[0].title, evidence.constructionNewsItems[0].source)}.`
+      : `No active road closure, reblocking, or construction advisories surfaced in PH news (12m) for ${evidence.areaQueryLabel}.`;
 
   // Simple deterministic review summary if reviews exist
   let sentimentSummary: string | null = null;
@@ -1080,11 +1270,24 @@ export async function gatherDeepSpatialEvidence(params: {
     buildingQuery ? fetchGoogleNewsPhRss(buildingQuery, 36) : Promise.resolve([]),
   ]);
 
-  const buildingNewsItems = buildingNewsRaw.slice(0, 5);
-  const citations: Citation[] = buildingNewsItems.slice(0, 2).map((item) => ({
-    title: `[Building · ${item.source}] ${item.title}`.slice(0, 110),
-    url: item.link,
-  }));
+  const buildingNewsItems = buildingNewsRaw
+    .filter((item) => {
+      if (NON_HAZARD_OUTLET_REGEX.test(item.source)) return false;
+      const cleanTitle = stripPublisherSuffix(item.title, item.source);
+      if (BUILDING_NEWS_EXCLUDE_REGEX.test(cleanTitle)) return false;
+      return (
+        isConfirmedStructuralFireHeadline(item.title, item.source) ||
+        isConfirmedFloodHeadline(item.title, item.source) ||
+        isConfirmedUtilityOutageHeadline(item.title, item.source) ||
+        /\b(pldt|converge|globe|gfiber|sky\s*fiber|fiber|elevator|brownout|blackout|water\s+interruption)\b/i.test(
+          cleanTitle
+        )
+      );
+    })
+    .slice(0, 5);
+  const citations: Citation[] = buildingNewsItems
+    .slice(0, 2)
+    .map((item) => buildCleanCitation('building', item));
 
   const evidence: DeepSpatialEvidence = {
     elevation,

@@ -56,9 +56,14 @@ export const PERSONA_PRESETS: Record<
   },
 };
 
+export type CitationCategory = 'fire' | 'flood' | 'utility' | 'works' | 'building' | 'record';
+
 export interface Citation {
   title: string;
   url: string;
+  category?: CitationCategory;
+  source?: string;
+  publishedDate?: string;
 }
 
 export type FloodRiskTier = 'low' | 'medium' | 'high' | 'unknown';

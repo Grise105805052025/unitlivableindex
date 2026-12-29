@@ -2,7 +2,7 @@
 
 Living test specification used to define automated unit/integration tests and manual verification criteria for every new feature moving forward.
 
-## 1. Automated Test Suite (`npm test` — 54/54 Passing across 7 Suites)
+## 1. Automated Test Suite (`npm test` — 56/56 Passing across 7 Suites)
 
 ### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 8 tests)
 1. Live discovery feed endpoint availability & zero-quota default response contract (no Search warnings).
@@ -51,7 +51,7 @@ Living test specification used to define automated unit/integration tests and ma
 4. Ranks 3-unit comparisons highest score first, marks tied Top Picks, includes `S6` and fire risk, and filters unsafe URLs.
 5. Produces clean URL-safe PNG filenames for single and multi-unit shares.
 
-### Suite 6: Direct PH Hazard & Deep Spatial Intelligence (`tests/hazardIntelligence.test.ts` — 9 tests)
+### Suite 6: Direct PH Hazard & Deep Spatial Intelligence (`tests/hazardIntelligence.test.ts` — 11 tests)
 1. Computes accurate PHIVOLCS West Valley Fault perpendicular distances and tiers across Metro Manila landmarks (`lt_200m`, `200m_to_1km`, `gt_1km`).
 2. Classifies Metro Manila UP NOAH barangay flood susceptibility baselines cleanly (`low`, `medium`, `high`).
 3. Parses Google News PH RSS XML and excludes stale (>36m), grass/rubbish, drill, and negative/false fire alarms.
@@ -61,6 +61,8 @@ Living test specification used to define automated unit/integration tests and ma
 7. Classifies Open-Meteo 5-point elevation grids into elevated ridges vs. low-lying flood basins.
 8. Parses OSM Overpass elements for nearest waterway, fire station, arterial road, and narrow service alleys.
 9. Enriches Direct PH hazard profiles with Deep Spatial elevation, OSM proximity, and building-level RSS citations (`deep_spatial_verified`).
+10. Rejects dining, lifestyle, PPP seminar, corporate-earnings, and halted-project false positives (`Philstar Life`, `Philippine Primer`, PPP Code sessions, `MAP: Makati Subway Project`) while accepting genuine Metro Manila fires, power/water outages, floods, and roadworks.
+11. Enforces barangay/city geographic relevance (preventing cross-city leakage and bare `"Metro Manila"` false matches) and sanitizes citations with zero mid-word truncation and no duplicate publisher suffixes.
 
 ### Suite 7: Progressive Discover Livability Preview (`tests/discoverPreview.test.ts` — 8 tests)
 1. Resolves per-listing local Metro Manila medians without falling back to an unrelated Target Work CBD (`BGC ₱1,200/sqm`) and verifies QC/Parañaque/Chino Roces accuracy.

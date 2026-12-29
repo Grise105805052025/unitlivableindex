@@ -881,7 +881,7 @@ app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
 
     const safeLat = typeof lat === 'number' && Number.isFinite(lat) ? lat : 14.5764;
     const safeLng = typeof lng === 'number' && Number.isFinite(lng) ? lng : 121.0507;
-    const hazardKey = `hazard:${normalizeBarangayKey(buildingName || address)}:${normalizeBarangayKey(barangay)}:${safeLat.toFixed(3)},${safeLng.toFixed(3)}`;
+    const hazardKey = `hazard:v2:${normalizeBarangayKey(buildingName || address)}:${normalizeBarangayKey(barangay)}:${safeLat.toFixed(3)},${safeLng.toFixed(3)}`;
 
     if (!forceRefresh) {
       const persistedHazard = getCachedHazardProfile(hazardKey);

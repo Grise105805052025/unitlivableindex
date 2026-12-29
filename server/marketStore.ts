@@ -28,6 +28,7 @@ export const MARKET_LEDGER_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 export const HAZARD_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 export const BUILDING_GEO_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days (ODbL OSM / centroid only)
 export const BUILDING_PREVIEW_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days (non-Google pillars only)
+export const HAZARD_FILTER_VERSION = 2;
 
 // Plausible Metro Manila long-term rental PHP/sqm guardrails to drop broker typos ("PHP 1/mo")
 const MIN_VALID_PHP_PER_SQM = 150;
@@ -86,6 +87,7 @@ export interface HazardProfileCacheRecord {
   nearestFireStation?: { name: string; distanceMeters: number } | null;
   updatedAt: string;
   expiresAt: string;
+  filterVersion?: number;
 }
 
 export interface BuildingGeoCacheRecord {
@@ -460,7 +462,7 @@ export function getCachedHazardProfile(locationKey: string): HazardProfileCacheR
   ensureLoaded();
   const rec = store.hazardProfiles[locationKey];
   if (!rec) return null;
-  if (Date.parse(rec.expiresAt) <= Date.now()) {
+  if (Date.parse(rec.expiresAt) <= Date.now() || rec.filterVersion !== HAZARD_FILTER_VERSION) {
     delete store.hazardProfiles[locationKey];
     persistToDisk();
     return null;
@@ -479,6 +481,7 @@ export function saveHazardProfileCache(
     locationKey,
     updatedAt: new Date(now).toISOString(),
     expiresAt: new Date(now + HAZARD_CACHE_TTL_MS).toISOString(),
+    filterVersion: HAZARD_FILTER_VERSION,
   };
   const keys = Object.keys(store.hazardProfiles);
   if (keys.length > 200) {
@@ -524,7 +527,7 @@ export function getCachedBuildingPreview(buildingKey: string): BuildingPreviewPr
   ensureLoaded();
   const rec = store.buildingPreviews[buildingKey];
   if (!rec) return null;
-  if (Date.parse(rec.expiresAt) <= Date.now()) {
+  if (Date.parse(rec.expiresAt) <= Date.now() || rec.filterVersion !== HAZARD_FILTER_VERSION) {
     delete store.buildingPreviews[buildingKey];
     persistToDisk();
     return null;
@@ -541,6 +544,7 @@ export function saveBuildingPreviewCache(
     ...profile,
     updatedAt: new Date(now).toISOString(),
     expiresAt: new Date(now + BUILDING_PREVIEW_TTL_MS).toISOString(),
+    filterVersion: HAZARD_FILTER_VERSION,
   };
   const keys = Object.keys(store.buildingPreviews);
   if (keys.length > 500) {

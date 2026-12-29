@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, ExternalLink, Globe, Loader2, Minus, Plus, RotateCcw, X } from 'lucide-react';
 import type {
   AffordabilityTier,
+  Citation,
+  CitationCategory,
   ComputedScorecard,
   FaultProximityTier,
   FieldOverrides,
@@ -43,6 +45,71 @@ const IMPACT_TONE_CLASSES: Record<ImpactTone, string> = {
   negative: 'bg-rose-50 text-rose-700',
   neutral: 'bg-slate-100 text-slate-600',
 };
+
+const CITATION_BADGE_META: Record<
+  CitationCategory,
+  { label: string; className: string }
+> = {
+  fire: { label: 'Fire', className: 'bg-rose-50 text-rose-700' },
+  flood: { label: 'Flood', className: 'bg-sky-50 text-sky-700' },
+  utility: { label: 'Utility', className: 'bg-amber-50 text-amber-800' },
+  works: { label: 'Works', className: 'bg-slate-100 text-slate-700' },
+  building: { label: 'Building', className: 'bg-teal-50 text-[#0F766E]' },
+  record: { label: 'Record', className: 'bg-slate-100 text-slate-600' },
+};
+
+function parseCitationForDisplay(c: Citation): {
+  category: CitationCategory | null;
+  headline: string;
+  metaLine: string | null;
+} {
+  let category: CitationCategory | null = c.category ?? null;
+  let source = (c.source || '').trim();
+  let publishedDate = (c.publishedDate || '').trim();
+  let headline = (c.title || '').trim();
+
+  // Backward-compatible parser for legacy "[Category · Source] Headline - Source" titles
+  if (!category) {
+    const legacyTag = headline.match(/^\[([^\]·]+?)(?:\s*·\s*([^\]]+))?\]\s*(.+)$/);
+    if (legacyTag) {
+      const [, rawCat, rawSrc, rest] = legacyTag;
+      const catLower = rawCat.trim().toLowerCase();
+      if (catLower.startsWith('fire') || catLower.startsWith('txtfire')) {
+        category = 'fire';
+        if (catLower.startsWith('txtfire') && !source) {
+          source = 'TXTFIRE Archive';
+          const dateMatch = rawCat.match(/(\d{4}-\d{2}-\d{2})/);
+          if (dateMatch && !publishedDate) publishedDate = dateMatch[1];
+        }
+      } else if (catLower.startsWith('flood')) {
+        category = 'flood';
+      } else if (catLower.startsWith('utility')) {
+        category = 'utility';
+      } else if (catLower.startsWith('works')) {
+        category = 'works';
+      } else if (catLower.startsWith('building')) {
+        category = 'building';
+      }
+      if (rawSrc && !source) {
+        source = rawSrc.trim().replace(/^\(([A-Za-z0-9&.\-\s]{2,12})\)\s*/, '$1 ');
+      }
+      headline = rest.trim();
+    }
+  }
+
+  // Strip duplicate trailing " - Publisher" if it matches source
+  if (source) {
+    const escaped = source.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    headline = headline.replace(new RegExp(`\\s*(?:-|–|—|\\|)\\s*${escaped}\\s*$`, 'i'), '').trim();
+  }
+
+  const metaParts = [source, publishedDate].filter(Boolean);
+  return {
+    category,
+    headline: headline || c.title,
+    metaLine: metaParts.length > 0 ? metaParts.join(' · ') : null,
+  };
+}
 
 const GAUGE_BAR_CLASSES: Record<ImpactTone, string> = {
   neutral: 'bg-slate-300',
@@ -385,6 +452,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
   const colors = getTierColorClasses(tier);
 
   const [showFormula, setShowFormula] = useState(false);
+  const [showTopFade, setShowTopFade] = useState(false);
   const [showBottomFade, setShowBottomFade] = useState(false);
   const scrollBodyRef = useRef<HTMLDivElement | null>(null);
 
@@ -409,13 +477,14 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
     };
   }, [onClose]);
 
-  // Track whether scrollable content continues below the viewport edge
+  // Track whether scrollable content extends above or below the viewport edges
   useEffect(() => {
     const el = scrollBodyRef.current;
     if (!el) return;
 
     const updateFade = () => {
       const remaining = el.scrollHeight - el.scrollTop - el.clientHeight;
+      setShowTopFade(el.scrollTop > 4);
       setShowBottomFade(remaining > 8);
     };
 
@@ -584,6 +653,13 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
 
         {/* Single-Scrollbar Body: Primary Controls First, Settings & Provenance Below */}
         <div className="relative flex-1 min-h-0 flex flex-col">
+          {/* Subtle Top Scroll-Fade Cue when scrolled below sticky header */}
+          {showTopFade && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 z-10 h-5 bg-gradient-to-b from-white via-white/85 to-transparent"
+            />
+          )}
           <div
             ref={scrollBodyRef}
             className="overflow-y-auto overscroll-contain scrollbar-subtle px-5 py-4 space-y-5 flex-1"
@@ -945,6 +1021,16 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                     {sig.fireSummary && (
                       <p className="text-xs text-slate-600 leading-relaxed">{sig.fireSummary}</p>
                     )}
+                    {ov.fireRiskTier === undefined &&
+                      (sig.fireRiskTier === 'moderate' || sig.fireRiskTier === 'high') &&
+                      sig.hazardCitations.some(
+                        (c) => parseCitationForDisplay(c).category === 'fire'
+                      ) && (
+                        <p className="text-[11px] text-slate-500 leading-relaxed">
+                          Driven by matched fire headlines in Sources below — tap any tier above to
+                          override if this does not affect the building.
+                        </p>
+                      )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
                       <button
@@ -1079,9 +1165,21 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                   </div>
 
                   {sig.utilitySummary && (
-                    <div className="text-xs text-slate-600 leading-relaxed">
-                      <strong className="text-slate-800">Power & Water Note:</strong>{' '}
-                      {sig.utilitySummary}
+                    <div className="text-xs text-slate-600 leading-relaxed space-y-1">
+                      <div>
+                        <strong className="text-slate-800">Power &amp; Water Note:</strong>{' '}
+                        {sig.utilitySummary}
+                      </div>
+                      {ov.utilityOutageClusters === undefined &&
+                        (sig.utilityOutageClusters ?? 0) > 0 &&
+                        sig.hazardCitations.some(
+                          (c) => parseCitationForDisplay(c).category === 'utility'
+                        ) && (
+                          <p className="text-[11px] text-slate-500 leading-relaxed">
+                            Based on matched outage advisories in Sources below — adjust the
+                            stepper above if this does not apply to the building.
+                          </p>
+                        )}
                     </div>
                   )}
                   {sig.constructionAdvisory && (
@@ -1478,18 +1576,18 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                       {sig.hazardDataSource === 'deep_web_verified'
                         ? 'Deep verified (Spatial + Live Web)'
                         : sig.hazardDataSource === 'deep_spatial_verified'
-                          ? 'Deep verified (Terrain, OSM & PH Records)'
+                          ? 'Spatial records + terrain & OSM'
                           : pillarKey === 'S3'
-                            ? 'Verified from Philippine public records'
+                            ? 'Spatial records + public PH news'
                             : 'Detected from condo registry & resident reviews'}
                     </div>
                     <p className="text-xs text-slate-500 leading-relaxed">
                       {pillarKey === 'S3'
                         ? sig.hazardDataSource === 'deep_web_verified'
-                          ? 'Cross-checked terrain elevation, OpenStreetMap waterways & fire stations, PHIVOLCS fault maps, UP NOAH, and live web reports.'
+                          ? 'Combines PHIVOLCS fault geometry, UP NOAH flood baselines, terrain elevation, OpenStreetMap waterways & fire stations, and live web reports.'
                           : sig.hazardDataSource === 'deep_spatial_verified'
-                            ? 'Cross-checked site elevation, nearest waterway & fire station via OpenStreetMap, PHIVOLCS fault maps, and UP NOAH.'
-                            : 'Uses PHIVOLCS fault maps, UP NOAH flood records, and local fire & utility reports.'
+                            ? 'Combines PHIVOLCS fault geometry, UP NOAH flood baselines, terrain elevation, and OpenStreetMap proximity with automated PH news screening.'
+                            : 'Combines deterministic spatial records (PHIVOLCS fault maps, UP NOAH flood baselines) with automated PH news screening — inspect Sources below or override any tier above.'
                         : sig.fiberSourceNote ||
                           'Detected from resident reviews and Metro Manila condo fiber records. Confirm open fiber slots with PMO.'}
                     </p>
@@ -1556,21 +1654,46 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                   )}
 
                 {pillarKey === 'S3' && sig.hazardCitations.length > 0 && (
-                  <div className="space-y-1.5 pt-1">
+                  <div className="space-y-2 pt-1">
                     <div className="text-xs font-semibold text-slate-700">Sources</div>
-                    <div className="space-y-1.5">
-                      {sig.hazardCitations.map((c) => (
-                        <a
-                          key={c.url}
-                          href={c.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-start gap-1.5 text-xs text-[#0F766E] hover:underline leading-snug"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-                          <span className="break-words">{c.title}</span>
-                        </a>
-                      ))}
+                    <div className="space-y-2.5">
+                      {sig.hazardCitations.map((c) => {
+                        const parsed = parseCitationForDisplay(c);
+                        const badge = parsed.category
+                          ? CITATION_BADGE_META[parsed.category]
+                          : null;
+                        return (
+                          <a
+                            key={c.url}
+                            href={c.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="group flex items-start gap-2 text-xs leading-snug"
+                          >
+                            <ExternalLink
+                              className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#0F766E]"
+                              aria-hidden="true"
+                            />
+                            <div className="min-w-0 flex-1 space-y-0.5">
+                              <div className="text-slate-800 group-hover:text-[#0F766E] group-hover:underline break-words leading-snug">
+                                {badge && (
+                                  <span
+                                    className={`inline-flex items-center rounded px-1.5 py-0.5 mr-1.5 text-[10px] font-semibold align-baseline ${badge.className}`}
+                                  >
+                                    {badge.label}
+                                  </span>
+                                )}
+                                <span>{parsed.headline}</span>
+                              </div>
+                              {parsed.metaLine && (
+                                <div className="text-[11px] text-slate-400 leading-tight">
+                                  {parsed.metaLine}
+                                </div>
+                              )}
+                            </div>
+                          </a>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
@@ -1656,7 +1779,15 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
             </button>
           ) : (
             <span className="text-xs text-slate-400">
-              {pillarKey === 'S1' ? 'Updates live as you edit' : 'Using verified data'}
+              {pillarKey === 'S1'
+                ? 'Updates live as you edit'
+                : evaluation.isBenchmark
+                  ? 'Sample benchmark data'
+                  : pillarKey === 'S3'
+                    ? sig.hazardDataSource === 'deep_web_verified'
+                      ? 'Deep spatial + live web'
+                      : 'Spatial records + public news'
+                    : 'Using live map & area signals'}
             </span>
           )}
           <button

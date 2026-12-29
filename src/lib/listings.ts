@@ -64,6 +64,7 @@ export interface BuildingPreviewProfile {
   updatedAt: string;
   expiresAt: string;
   source: 'discover_preview' | 'evaluate_refresh';
+  filterVersion?: number;
 }
 
 export interface DiscoveredListing {

@@ -100,9 +100,11 @@
   display: none;
 }
 
-.scrollbar-subtle {
-  scrollbar-width: thin;
-  scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .scrollbar-subtle {
+    scrollbar-width: thin;
+    scrollbar-color: rgba(148, 163, 184, 0.4) transparent;
+  }
 }
 
 .scrollbar-subtle::-webkit-scrollbar {
@@ -115,7 +117,7 @@
 }
 
 .scrollbar-subtle::-webkit-scrollbar-thumb {
-  background-color: rgba(148, 163, 184, 0.35);
+  background-color: rgba(148, 163, 184, 0.38);
   border-radius: 9999px;
 }
 
@@ -127,6 +129,10 @@
   display: none;
   width: 0;
   height: 0;
+}
+
+.scrollbar-subtle::-webkit-scrollbar-corner {
+  background: transparent;
 }
 
 @keyframes carousel-progress {
