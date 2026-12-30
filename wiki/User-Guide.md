@@ -6,7 +6,15 @@
 
 ## 1. Discover — Area-First Metro Manila Search
 
-![Discover Metro Manila Listings & 4/6 Previews](./assets/discover-flow.gif)
+![Discover Metro Manila Listings & 4/6 Previews (Desktop)](./assets/discover-flow-desktop.webp)
+
+<details>
+<summary><strong>View on Mobile (390×844)</strong></summary>
+<br />
+<p align="center">
+  <img src="./assets/discover-flow-mobile.webp" alt="Discover Metro Manila Listings on Mobile" width="340" />
+</p>
+</details>
 
 Start in **Discover** to browse live rental listings without spending Google Maps API quota up front.
 
@@ -26,7 +34,15 @@ Open any listing from Discover, search a condo/address directly, or drop a pin a
 
 ### Scorecard & Persona Switching
 
-![Evaluate 6-Pillar Scorecard, Persona Presets & Pillar Detail Sheet](./assets/evaluate-scorecard.gif)
+![Evaluate 6-Pillar Scorecard, Persona Presets & Pillar Detail Sheet (Desktop)](./assets/evaluate-scorecard-desktop.webp)
+
+<details>
+<summary><strong>View on Mobile (390×844)</strong></summary>
+<br />
+<p align="center">
+  <img src="./assets/evaluate-scorecard-mobile.webp" alt="Evaluate 6-Pillar Scorecard on Mobile" width="340" />
+</p>
+</details>
 
 * **Target Work CBD:** Pick your primary workplace (*BGC*, *Ayala / Makati*, *Ortigas*, *Eastwood*, *QC Vertis*, *Alabang*, or *Bay Area*) to calculate live peak vs. off-peak **Traffic Tax**.
 * **Persona Presets:** Switch between **Balanced**, **WFH**, **Commuter**, **Budget**, or **Custom** weights to re-rank the unit immediately without refetching data.
@@ -35,7 +51,15 @@ Open any listing from Discover, search a condo/address directly, or drop a pin a
 
 ### Interactive 1 km / 2 km Map Explorer
 
-![Interactive 1 km / 2 km Map Explorer, Category Filters & Walk to Transit](./assets/map-explorer.gif)
+![Interactive 1 km / 2 km Map Explorer, Category Filters & Walk to Transit (Desktop)](./assets/map-explorer-desktop.webp)
+
+<details>
+<summary><strong>View on Mobile (390×844)</strong></summary>
+<br />
+<p align="center">
+  <img src="./assets/map-explorer-mobile.webp" alt="Interactive Map Explorer on Mobile" width="340" />
+</p>
+</details>
 
 * **Auto-Framed Walkshed:** Centers on your unit with a `1 km (~15m walk)` ring (and reveals a `2 km` Hospital ring when the **Hospital** filter is selected).
 * **Category Filter Legend:** Filter by *All*, *Transit*, *Grocery*, *Pharmacy*, *Hospital*, *Convenience*, *Water*, *Laundry*, *Gym*, or *Park* with color-coded dots and live counts.
@@ -53,7 +77,15 @@ Open any listing from Discover, search a condo/address directly, or drop a pin a
 
 ## 4. Compare & Share
 
-![Side-by-Side Compare Matrix & 9-Slide Story Mode Deck](./assets/compare-story-mode.gif)
+![Side-by-Side Compare Matrix & 9-Slide Story Mode Deck (Desktop)](./assets/compare-story-mode-desktop.webp)
+
+<details>
+<summary><strong>View on Mobile (390×844)</strong></summary>
+<br />
+<p align="center">
+  <img src="./assets/compare-story-mode-mobile.webp" alt="Compare & Story Mode on Mobile" width="340" />
+</p>
+</details>
 
 ### Matrix & Mobile Story Mode
 * Select two or more saved units to compare side-by-side.
