@@ -2,7 +2,7 @@
 
 Living test specification used to define automated unit/integration tests and manual verification criteria for every new feature moving forward.
 
-## 1. Automated Test Suite (`npm test` — 64/64 Passing across 7 Suites)
+## 1. Automated Test Suite (`npm test` — 67/67 Passing across 8 Suites)
 
 ### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 8 tests)
 1. Live discovery feed endpoint availability & zero-quota default response contract (no Search warnings).
@@ -82,6 +82,11 @@ Living test specification used to define automated unit/integration tests and ma
 8. Persists Evaluate non-Google refreshes into the 30-day preview cache and attaches per-listing medians + cached previews to Discover listings.
 9. Keeps `Complete (6/6)` cards strictly sorted descending even while `Estimated` cards are scroll-pinned, flags severe `<40` pillars accurately, and repairs cached generic `"Metro Manila"` records into real NCR cities.
 
+### Suite 8: Map Explorer Coverage & Clustering Utilities (`tests/mapUtils.test.ts` — 3 tests)
+1. Prevents dense close-in categories from starving out transit stations, outer-ring walkability anchors (`>=140m` spatial spread), and 2 km hospitals while deduplicating by place ID and coordinates.
+2. Clusters overlapping markers dynamically by zoom level, preserves same-building clusters (`<=35m` spread) for multi-place sheet disambiguation, separates spread pairs when zoomed in, and clears the evaluated unit pin footprint.
+3. Positions the inline 1 km walkability ring label accurately at the northern crown of the circle.
+
 ---
 
 ## 2. Manual UX & 3-Device Responsive Verification Checklist
@@ -89,5 +94,5 @@ Living test specification used to define automated unit/integration tests and ma
 - **Tablet & Desktop Navigation Parity**: 5-tab top navigation (`Discover`, `Evaluate`, `Map Explorer`, `Saved (n)`, `Compare (n)`) activates at `md:` (`>=768px`), hiding the mobile bottom navigation bar and mobile Back button cleanly; switching tabs auto-dismisses open sheets/modals.
 - **Unified Design Language**: Single 4-tier score scale (`Strong` 80–100 Emerald, `Good` 65–79 Teal, `Fair` 50–64 Amber, `Weak` 0–49 Rose), unified 6-pillar weight palette (`PILLAR_PALETTE`), consistent `₱` currency (zero `PHP` or `$`), consistent `Saved` terminology (zero `Shortlist`), and `>=44px` touch targets across controls.
 - **Screen-Specific Polish**: Evaluate auto-collapses unit parameters on mobile after loading a building/benchmark and uses a 2×2 input grid at `1024px` (`4-across` at `>=1280px`); S4 displays `✓ Water` accurately and dims `Urgent Clinic` as `Covered` when `Hospital` is active; Map Explorer reclaims `>=65%` mobile viewport height with floating `Drop Pin` / `Walk to Transit` chips; Saved separates `Your Saved Units` from `Metro Manila Reference Benchmarks`; Compare replaces the floating FAB with a header `Matrix | Story Mode` segmented switcher.
-- **PWA Installability & Build Hygiene**: Valid manifest, crisp PNG icons, `npm test` (64/64), `npm run lint` (`tsc --noEmit`), and `npm run build` succeed with zero errors.
+- **PWA Installability & Build Hygiene**: Valid manifest, crisp PNG icons, `npm test` (67/67), `npm run lint` (`tsc --noEmit`), and `npm run build` succeed with zero errors.
 

@@ -15,6 +15,7 @@ import {
   type ListingPortal,
   type UnitType,
 } from './src/lib/listings';
+import { selectBalancedNearbyPlaces } from './src/lib/mapUtils';
 import {
   attachLocalMediansAndCachedPreviews,
   buildDiscoveryQueryKey,
@@ -80,7 +81,7 @@ function getGeminiClient(): GoogleGenAI {
 }
 
 function getMapsApiKey(): string {
-  return process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY || '';
+  return process.env.GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || '';
 }
 
 function haversineMeters(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -389,71 +390,77 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       return;
     }
 
-    // 2. Nearby Search (1 km) for 15-min walk anchors, transit hubs, clinics, gyms, parks
-    const nearby1kmPromise = fetch('https://places.googleapis.com/v1/places:searchNearby', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask':
-          'places.id,places.displayName,places.location,places.types,places.priceLevel,places.regularOpeningHours,places.formattedAddress,places.googleMapsUri',
-      },
-      body: JSON.stringify({
-        includedTypes: [
-          'supermarket',
-          'grocery_store',
-          'pharmacy',
-          'convenience_store',
-          'laundry',
-          'gym',
-          'fitness_center',
-          'doctor',
-          'transit_station',
-          'subway_station',
-          'light_rail_station',
-          'bus_station',
-          'park',
-        ],
-        maxResultCount: 20,
-        rankPreference: 'DISTANCE',
-        locationRestriction: {
-          circle: {
-            center: { latitude: lat, longitude: lng },
-            radius: 1000.0,
-          },
-        },
-      }),
-    });
+    const NEARBY_FULL_FIELD_MASK =
+      'places.id,places.displayName,places.location,places.types,places.priceLevel,places.regularOpeningHours,places.formattedAddress,places.googleMapsUri';
+    const NEARBY_LIGHT_FIELD_MASK =
+      'places.id,places.location,places.types,places.priceLevel,places.regularOpeningHours';
 
-    // 3. Nearby Search (2 km) for hospitals, delivery/logistics hubs & budget food density
-    const nearby2kmPromise = fetch('https://places.googleapis.com/v1/places:searchNearby', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask':
-          'places.id,places.displayName,places.location,places.types,places.priceLevel,places.regularOpeningHours,places.formattedAddress,places.googleMapsUri',
-      },
-      body: JSON.stringify({
-        includedTypes: [
-          'hospital',
-          'restaurant',
-          'fast_food_restaurant',
-          'hardware_store',
-          'courier_service',
-          'post_office',
-        ],
-        maxResultCount: 20,
-        locationRestriction: {
-          circle: {
-            center: { latitude: lat, longitude: lng },
-            radius: 2000.0,
-          },
+    const fetchNearby = (
+      includedTypes: string[],
+      radius: number,
+      maxResultCount: number,
+      rankPreference: 'DISTANCE' | 'POPULARITY',
+      fieldMask = NEARBY_FULL_FIELD_MASK
+    ) =>
+      fetch('https://places.googleapis.com/v1/places:searchNearby', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Goog-Api-Key': apiKey,
+          'X-Goog-FieldMask': fieldMask,
         },
-      }),
-    });
+        body: JSON.stringify({
+          includedTypes,
+          maxResultCount,
+          rankPreference,
+          locationRestriction: {
+            circle: {
+              center: { latitude: lat, longitude: lng },
+              radius,
+            },
+          },
+        }),
+      });
 
-    // 3b. Lightweight Text Search (600m bias) for Metro Manila water refilling stations
+    // 2. Category-isolated Nearby Searches (1 km) so dense clinics/gyms/stores never starve transit or other anchors
+    const nearbyTransit1kmPromise = fetchNearby(
+      ['subway_station', 'light_rail_station', 'train_station', 'transit_station', 'bus_station'],
+      1000.0,
+      10,
+      'DISTANCE'
+    );
+
+    const nearbyEssentials1kmPromise = fetchNearby(
+      ['supermarket', 'grocery_store', 'pharmacy', 'laundry'],
+      1000.0,
+      16,
+      'DISTANCE'
+    );
+
+    const nearbyLifestyle1kmPromise = fetchNearby(
+      ['convenience_store', 'gym', 'fitness_center', 'park'],
+      1000.0,
+      16,
+      'DISTANCE'
+    );
+
+    // 3. Dedicated 2 km Healthcare search (isolated from restaurants & solo doctor offices) + 2 km Food & Delivery density
+    const nearbyHealthcare2kmPromise = fetchNearby(
+      ['hospital', 'general_hospital', 'medical_clinic'],
+      2000.0,
+      12,
+      'POPULARITY'
+    );
+
+    const nearbyFoodDelivery2kmPromise = fetchNearby(
+      ['restaurant', 'fast_food_restaurant', 'hardware_store', 'courier_service', 'post_office'],
+      2000.0,
+      20,
+      'POPULARITY',
+      NEARBY_LIGHT_FIELD_MASK
+    );
+
+    // 3b. Lightweight Text Search (750m bias) for Metro Manila water refilling stations
     const waterStationPromise = fetch('https://places.googleapis.com/v1/places:searchText', {
       method: 'POST',
       headers: {
@@ -464,11 +471,11 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       },
       body: JSON.stringify({
         textQuery: 'water refilling station',
-        maxResultCount: 3,
+        maxResultCount: 4,
         locationBias: {
           circle: {
             center: { latitude: lat, longitude: lng },
-            radius: 600.0,
+            radius: 750.0,
           },
         },
       }),
@@ -510,25 +517,53 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       body: routePayload(offPeakDeparture),
     });
 
-    const [nearby1Resp, nearby2Resp, peakResp, offPeakResp, waterResp, sakayCoverage] = await Promise.all([
-      nearby1kmPromise,
-      nearby2kmPromise,
+    const [
+      transitResp,
+      essentialsResp,
+      lifestyleResp,
+      healthcareResp,
+      foodDeliveryResp,
+      peakResp,
+      offPeakResp,
+      waterResp,
+      sakayCoverage,
+    ] = await Promise.all([
+      nearbyTransit1kmPromise,
+      nearbyEssentials1kmPromise,
+      nearbyLifestyle1kmPromise,
+      nearbyHealthcare2kmPromise,
+      nearbyFoodDelivery2kmPromise,
       peakRoutePromise,
       offPeakRoutePromise,
       waterStationPromise,
       sakayPromise,
     ]);
 
-    const [nearby1Text, nearby2Text, peakText, offPeakText, waterText] = await Promise.all([
-      nearby1Resp.text(),
-      nearby2Resp.text(),
+    const [
+      transitText,
+      essentialsText,
+      lifestyleText,
+      healthcareText,
+      foodDeliveryText,
+      peakText,
+      offPeakText,
+      waterText,
+    ] = await Promise.all([
+      transitResp.text(),
+      essentialsResp.text(),
+      lifestyleResp.text(),
+      healthcareResp.text(),
+      foodDeliveryResp.text(),
       peakResp.text(),
       offPeakResp.text(),
       waterResp ? waterResp.text() : Promise.resolve(''),
     ]);
 
-    checkQuota(nearby1Resp.status, nearby1Text);
-    checkQuota(nearby2Resp.status, nearby2Text);
+    checkQuota(transitResp.status, transitText);
+    checkQuota(essentialsResp.status, essentialsText);
+    checkQuota(lifestyleResp.status, lifestyleText);
+    checkQuota(healthcareResp.status, healthcareText);
+    checkQuota(foodDeliveryResp.status, foodDeliveryText);
     checkQuota(peakResp.status, peakText);
     checkQuota(offPeakResp.status, offPeakText);
 
@@ -539,16 +574,31 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       return;
     }
 
-    const nearby1Places: PlacesNewResult[] = nearby1Resp.ok
-      ? (JSON.parse(nearby1Text).places || [])
-      : [];
-    const nearby2Places: PlacesNewResult[] = nearby2Resp.ok
-      ? (JSON.parse(nearby2Text).places || [])
-      : [];
-    const waterPlaces: PlacesNewResult[] =
-      waterResp && waterResp.ok && waterText ? (JSON.parse(waterText).places || []) : [];
+    const parsePlacesList = (ok: boolean, rawText: string): PlacesNewResult[] => {
+      if (!ok || !rawText) return [];
+      try {
+        const parsed = JSON.parse(rawText);
+        return Array.isArray(parsed.places) ? parsed.places : [];
+      } catch {
+        return [];
+      }
+    };
+
+    const transitPlaces = parsePlacesList(transitResp.ok, transitText);
+    const essentialsPlaces = parsePlacesList(essentialsResp.ok, essentialsText);
+    const lifestylePlaces = parsePlacesList(lifestyleResp.ok, lifestyleText);
+    const healthcarePlaces = parsePlacesList(healthcareResp.ok, healthcareText);
+    const nearby2Places = parsePlacesList(foodDeliveryResp.ok, foodDeliveryText);
+    const waterPlaces = parsePlacesList(Boolean(waterResp && waterResp.ok), waterText);
+
+    const nearby1Places: PlacesNewResult[] = [
+      ...transitPlaces,
+      ...essentialsPlaces,
+      ...lifestylePlaces,
+    ];
 
     const mappedPlaces: NearbyPlaceItem[] = [];
+    const seenPlaceIds = new Set<string>();
     const transitStops: NearbyPlaceItem[] = [];
     let hasGrocery15Min = false;
     let hasPharmacy15Min = false;
@@ -566,6 +616,9 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       const pLat = p.location?.latitude;
       const pLng = p.location?.longitude;
       if (typeof pLat !== 'number' || typeof pLng !== 'number') continue;
+      if (p.id && seenPlaceIds.has(p.id)) continue;
+      if (p.id) seenPlaceIds.add(p.id);
+
       const dist = haversineMeters(lat, lng, pLat, pLng);
       const walkMin = Math.max(1, Math.round(dist / 78)); // ~4.7 km/h metro walking pace
       const types = p.types || [];
@@ -577,7 +630,11 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       }
 
       let category: NearbyPlaceItem['category'] | null = null;
-      if (types.some((t) => ['subway_station', 'light_rail_station', 'transit_station', 'bus_station'].includes(t))) {
+      if (
+        types.some((t) =>
+          ['subway_station', 'light_rail_station', 'train_station', 'transit_station', 'bus_station'].includes(t)
+        )
+      ) {
         category = 'transit';
       } else if (types.some((t) => ['supermarket', 'grocery_store'].includes(t))) {
         category = 'grocery';
@@ -595,10 +652,6 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       } else if (types.some((t) => ['gym', 'fitness_center'].includes(t))) {
         category = 'gym';
         if (dist <= 1000) hasGym1km = true;
-      } else if (types.some((t) => ['hospital', 'doctor', 'medical_clinic'].includes(t))) {
-        category = 'hospital';
-        if (types.includes('hospital') && dist <= 2000) hasHospital2km = true;
-        if (dist <= 1000) hasUrgentClinic1km = true;
       } else if (types.includes('park')) {
         category = 'park';
         if (dist <= 1000) hasParkWithin1km = true;
@@ -625,6 +678,46 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       }
     }
 
+    for (const hp of healthcarePlaces) {
+      const pLat = hp.location?.latitude;
+      const pLng = hp.location?.longitude;
+      if (typeof pLat !== 'number' || typeof pLng !== 'number') continue;
+      const dist = haversineMeters(lat, lng, pLat, pLng);
+      const types = hp.types || [];
+      const isHospital = types.includes('hospital') || types.includes('general_hospital');
+      const open247 = isLikelyOpen247(hp.regularOpeningHours);
+      const priceLevel = parsePriceLevel(hp.priceLevel);
+
+      if (isHospital && dist <= 2000) {
+        hasHospital2km = true;
+      }
+      if (dist <= 1000) {
+        hasUrgentClinic1km = true;
+      }
+      if (open247 && dist <= 500) {
+        open247Within500m += 1;
+      }
+
+      // Plot hospitals up to 2 km and urgent clinics within 1 km
+      if ((isHospital && dist <= 2000) || dist <= 1000) {
+        if (hp.id && seenPlaceIds.has(hp.id)) continue;
+        if (hp.id) seenPlaceIds.add(hp.id);
+        mappedPlaces.push({
+          id: hp.id || `hospital_${dist}_${mappedPlaces.length}`,
+          name: hp.displayName?.text || (isHospital ? 'Hospital' : 'Medical Clinic'),
+          category: 'hospital',
+          lat: pLat,
+          lng: pLng,
+          distanceMeters: dist,
+          walkMinutes: Math.max(1, Math.round(dist / 78)),
+          priceLevel,
+          isOpen247: open247,
+          address: hp.formattedAddress,
+          googleMapsUri: hp.googleMapsUri,
+        });
+      }
+    }
+
     for (const wp of waterPlaces) {
       const pLat = wp.location?.latitude;
       const pLng = wp.location?.longitude;
@@ -632,6 +725,8 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       const dist = haversineMeters(lat, lng, pLat, pLng);
       if (dist <= 850) {
         hasWaterStation15Min = true;
+        if (wp.id && seenPlaceIds.has(wp.id)) continue;
+        if (wp.id) seenPlaceIds.add(wp.id);
         mappedPlaces.push({
           id: wp.id || `water_${dist}_${mappedPlaces.length}`,
           name: wp.displayName?.text || 'Water Refilling Station',
@@ -653,34 +748,16 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       if (pl) priceLevels.push(pl);
       const pLat = p.location?.latitude;
       const pLng = p.location?.longitude;
-      const types = p.types || [];
       if (typeof pLat === 'number' && typeof pLng === 'number') {
         const dist = haversineMeters(lat, lng, pLat, pLng);
         const open247 = isLikelyOpen247(p.regularOpeningHours);
         if (open247 && dist <= 500) {
           open247Within500m += 1;
         }
-        if (types.includes('hospital') && dist <= 2000) {
-          hasHospital2km = true;
-          if (!mappedPlaces.some((m) => m.id === p.id)) {
-            mappedPlaces.push({
-              id: p.id || `hospital_${dist}_${mappedPlaces.length}`,
-              name: p.displayName?.text || 'Hospital',
-              category: 'hospital',
-              lat: pLat,
-              lng: pLng,
-              distanceMeters: dist,
-              walkMinutes: Math.max(1, Math.round(dist / 78)),
-              priceLevel: pl,
-              isOpen247: open247,
-              address: p.formattedAddress,
-              googleMapsUri: p.googleMapsUri,
-            });
-          }
-        }
       }
     }
 
+    const balancedNearbyPlaces = selectBalancedNearbyPlaces(mappedPlaces, 42);
     const hasLaundryWater15Min = hasWaterStation15Min || hasLaundry15Min;
 
     transitStops.sort((a, b) => a.distanceMeters - b.distanceMeters);
@@ -748,7 +825,7 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       hasParkWithin1km,
       distanceToHighwayOrMrtMeters: nearestTransit ? nearestTransit.distanceMeters : null,
       nearestNoiseSource: nearestTransit ? nearestTransit.name : null,
-      nearbyPlaces: mappedPlaces.slice(0, 24),
+      nearbyPlaces: balancedNearbyPlaces,
       googleRating: typeof placeDetails?.rating === 'number' ? placeDetails.rating : null,
       recencyWeightedRating: reviewStats.recencyWeightedRating,
       reviewCount: typeof placeDetails?.userRatingCount === 'number' ? placeDetails.userRatingCount : 0,
