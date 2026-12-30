@@ -8,6 +8,8 @@ Choosing a condo or apartment in Metro Manila usually means juggling half a doze
 
 **Livable Index** turns any Metro Manila rental listing, building, or dropped pin into an objective, apples-to-apples **6-pillar Livability Scorecard** so renters can discover, inspect, compare, and share real neighborhood trade-offs in one place.
 
+![Livable Index Feature Walkthrough](./wiki/assets/readme-walkthrough.gif)
+
 ---
 
 ## Documentation Wiki

@@ -25,10 +25,14 @@ jobs:
         run: |
           git clone "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.wiki.git" .wiki-repo
 
-      - name: Mirror /wiki markdown files and rewrite links for GitHub Wiki
+      - name: Mirror /wiki markdown files and assets for GitHub Wiki
         run: |
           find .wiki-repo -maxdepth 1 -type f -name '*.md' -delete
+          rm -rf .wiki-repo/assets
           cp wiki/*.md .wiki-repo/
+          if [ -d wiki/assets ]; then
+            cp -R wiki/assets .wiki-repo/assets
+          fi
 
           # Rewrite relative wiki links (./Page-Name.md or Page-Name.md) to GitHub Wiki page slugs
           # and rewrite ../README.md links to the main repository README.

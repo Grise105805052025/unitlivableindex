@@ -6,6 +6,8 @@
 
 ## 1. Discover — Area-First Metro Manila Search
 
+![Discover Metro Manila Listings & 4/6 Previews](./assets/discover-flow.gif)
+
 Start in **Discover** to browse live rental listings without spending Google Maps API quota up front.
 
 * **Area Search & Popular Shortcuts:** Search any Metro Manila city, district, or barangay (e.g., *Salcedo Village*, *BGC*, *Ortigas*, *Katipunan*) or tap a popular area chip.
@@ -23,12 +25,18 @@ Start in **Discover** to browse live rental listings without spending Google Map
 Open any listing from Discover, search a condo/address directly, or drop a pin anywhere in Metro Manila.
 
 ### Scorecard & Persona Switching
+
+![Evaluate 6-Pillar Scorecard, Persona Presets & Pillar Detail Sheet](./assets/evaluate-scorecard.gif)
+
 * **Target Work CBD:** Pick your primary workplace (*BGC*, *Ayala / Makati*, *Ortigas*, *Eastwood*, *QC Vertis*, *Alabang*, or *Bay Area*) to calculate live peak vs. off-peak **Traffic Tax**.
 * **Persona Presets:** Switch between **Balanced**, **WFH**, **Commuter**, **Budget**, or **Custom** weights to re-rank the unit immediately without refetching data.
 * **Pillar Detail Sheets (`S1`–`S6`):** Tap any pillar card to inspect the underlying metrics, citations, and score impact strip, toggle **"Include in overall score"** (dynamic weight re-normalization), or enter **ocular field overrides** during a physical condo viewing (marked `[Field-verified]`).
 * **Deep Verify (`S3` / `S6`):** Trigger an on-demand deeper hazard and connectivity sweep combining Open-Meteo elevation micro-basins, OSM Overpass waterways/fire stations/alleys, building-level PH news checks, and opportunistic web verification.
 
 ### Interactive 1 km / 2 km Map Explorer
+
+![Interactive 1 km / 2 km Map Explorer, Category Filters & Walk to Transit](./assets/map-explorer.gif)
+
 * **Auto-Framed Walkshed:** Centers on your unit with a `1 km (~15m walk)` ring (and reveals a `2 km` Hospital ring when the **Hospital** filter is selected).
 * **Category Filter Legend:** Filter by *All*, *Transit*, *Grocery*, *Pharmacy*, *Hospital*, *Convenience*, *Water*, *Laundry*, *Gym*, or *Park* with color-coded dots and live counts.
 * **Zoom-Aware Clustering:** Dense Makati/BGC clusters expand cleanly on tap; tightly co-located tower/mall amenities open an accessible multi-place picker sheet.
@@ -44,6 +52,8 @@ Open any listing from Discover, search a condo/address directly, or drop a pin a
 ---
 
 ## 4. Compare & Share
+
+![Side-by-Side Compare Matrix & 9-Slide Story Mode Deck](./assets/compare-story-mode.gif)
 
 ### Matrix & Mobile Story Mode
 * Select two or more saved units to compare side-by-side.
