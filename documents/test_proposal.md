@@ -2,7 +2,7 @@
 
 Living test specification used to define automated unit/integration tests and manual verification criteria for every new feature moving forward.
 
-## 1. Automated Test Suite (`npm test` — 62/62 Passing across 7 Suites)
+## 1. Automated Test Suite (`npm test` — 64/64 Passing across 7 Suites)
 
 ### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 8 tests)
 1. Live discovery feed endpoint availability & zero-quota default response contract (no Search warnings).
@@ -14,7 +14,7 @@ Living test specification used to define automated unit/integration tests and ma
 7. `POST /api/listings/record-observation` rejects invalid `buildingName`, `monthlyRentPhp < 1000`, or `floorAreaSqm < 6` (`400`) and updates anonymized barangay medians on valid input.
 8. Security hygiene: verifies `.gitignore`, `firestore.rules` ownership guards, share PII hygiene, and zero `GEMINI_API_KEY` leaks in `dist/`.
 
-### Suite 2: Listing Parser, PII Redaction & Deduplication (`tests/listings.test.ts` — 12 tests)
+### Suite 2: Listing Parser, PII Redaction & Deduplication (`tests/listings.test.ts` — 14 tests)
 1. Strips PH mobile numbers, Metro Manila landlines, emails, and contact handles.
 2. Parses messy Facebook Marketplace condo posts accurately without PII.
 3. Parses shorthand `"k"` rent notation (e.g., `18.5k/mo`) and studio units.
@@ -27,6 +27,8 @@ Living test specification used to define automated unit/integration tests and ma
 10. Builds safe external Browse & Paste search URLs for WAF-blocked portals (Lamudi, Rentpad, Carousell, Facebook Marketplace).
 11. Extracts actual NCR cities and cleans fused city/trailing-comma DotProperty titles on broad `"Metro Manila"` searches and cached records.
 12. Strips embedded `"— 31 sqm"` / `"(31 sqm)"` artifacts from FilipinoHomes barangay/title strings and recovers `floorAreaSqm`.
+13. Normalizes Makati and NCR barangay-only strings (`Bel-Air`, `San Antonio`, `San Lorenzo`, `Pioneer`, `Loyola Heights`) into canonical city building preview keys.
+14. Rejects Google Places stub sublocality tokens (`Brgy`, `Brgy.`, `Barangay`, `District I`) and preserves clean barangay hints (`Bel-Air, Makati`).
 
 ### Suite 3: Split-TTL Market Store & Barangay Medians (`tests/marketStore.test.ts` — 3 tests)
 1. Caches discovery feed with 48h TTL and detects price drops on matching `dedupeKey`.
@@ -87,5 +89,5 @@ Living test specification used to define automated unit/integration tests and ma
 - **Tablet & Desktop Navigation Parity**: 5-tab top navigation (`Discover`, `Evaluate`, `Map Explorer`, `Saved (n)`, `Compare (n)`) activates at `md:` (`>=768px`), hiding the mobile bottom navigation bar and mobile Back button cleanly; switching tabs auto-dismisses open sheets/modals.
 - **Unified Design Language**: Single 4-tier score scale (`Strong` 80–100 Emerald, `Good` 65–79 Teal, `Fair` 50–64 Amber, `Weak` 0–49 Rose), unified 6-pillar weight palette (`PILLAR_PALETTE`), consistent `₱` currency (zero `PHP` or `$`), consistent `Saved` terminology (zero `Shortlist`), and `>=44px` touch targets across controls.
 - **Screen-Specific Polish**: Evaluate auto-collapses unit parameters on mobile after loading a building/benchmark and uses a 2×2 input grid at `1024px` (`4-across` at `>=1280px`); S4 displays `✓ Water` accurately and dims `Urgent Clinic` as `Covered` when `Hospital` is active; Map Explorer reclaims `>=65%` mobile viewport height with floating `Drop Pin` / `Walk to Transit` chips; Saved separates `Your Saved Units` from `Metro Manila Reference Benchmarks`; Compare replaces the floating FAB with a header `Matrix | Story Mode` segmented switcher.
-- **PWA Installability & Build Hygiene**: Valid manifest, crisp PNG icons, `npm test` (62/62), `npm run lint` (`tsc --noEmit`), and `npm run build` succeed with zero errors.
+- **PWA Installability & Build Hygiene**: Valid manifest, crisp PNG icons, `npm test` (64/64), `npm run lint` (`tsc --noEmit`), and `npm run build` succeed with zero errors.
 

@@ -2,6 +2,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildExternalPortalSearchUrls,
+  computeBuildingPreviewKey,
   computeDedupeKey,
   computeS1Preview,
   detectPortalFromUrl,
@@ -10,7 +11,9 @@ import {
   normalizeBarangayKey,
   normalizeBuildingAlias,
   parsePastedListingDeterministically,
+  resolveCleanBarangayLabel,
   sanitizeListingTitleAndLocation,
+  sanitizeResolvedSublocality,
   stripPii,
   type DiscoveredListing,
 } from '../src/lib/listings';
@@ -315,5 +318,39 @@ https://www.facebook.com/marketplace/item/123456789/`;
     assert.equal(items[0].floorAreaSqm, 31);
     assert.ok(!/31\s*sqm/i.test(items[0].barangay));
     assert.ok(!/31\s*sqm/i.test(items[0].title));
+  });
+
+  it('normalizes Makati and NCR barangay-only strings into canonical city building preview keys', () => {
+    assert.equal(computeBuildingPreviewKey('The Lerato', 'Bel-Air'), 'bldg:lerato:makati');
+    assert.equal(computeBuildingPreviewKey('The Lerato', 'Bel-Air, Makati'), 'bldg:lerato:makati');
+    assert.equal(computeBuildingPreviewKey('The Lerato', 'San Antonio'), 'bldg:lerato:makati');
+    assert.equal(computeBuildingPreviewKey('Greenbelt Parkplace', 'San Lorenzo'), 'bldg:greenbeltparkplace:makati');
+    assert.equal(computeBuildingPreviewKey('Avida Towers Centera', 'Pioneer'), 'bldg:centera:mandaluyong');
+    assert.equal(computeBuildingPreviewKey('Blue Residences', 'Loyola Heights'), 'bldg:blue:quezon_city');
+  });
+
+  it('rejects Google Places stub sublocality tokens like "Brgy" and preserves clean barangay hints', () => {
+    assert.equal(sanitizeResolvedSublocality('Brgy'), '');
+    assert.equal(sanitizeResolvedSublocality('Brgy.'), '');
+    assert.equal(sanitizeResolvedSublocality('Barangay'), '');
+    assert.equal(sanitizeResolvedSublocality('District I'), '');
+    assert.equal(sanitizeResolvedSublocality('Bel-Air'), 'Bel-Air');
+
+    assert.equal(
+      resolveCleanBarangayLabel('Brgy', 'Makati', 'Bel-Air, Makati', '7232 Malugay, Brgy, Makati'),
+      'Bel-Air, Makati'
+    );
+    assert.equal(
+      resolveCleanBarangayLabel('Brgy', 'Makati', 'Bel-Air', '7232 Malugay, Brgy, Makati'),
+      'Bel-Air, Makati'
+    );
+    assert.equal(
+      resolveCleanBarangayLabel('Brgy', 'Makati', '', '7232 Malugay, Brgy, Makati'),
+      'Makati'
+    );
+    assert.equal(
+      resolveCleanBarangayLabel('Salcedo Village', 'Makati', 'Bel-Air, Makati'),
+      'Salcedo Village, Makati'
+    );
   });
 });

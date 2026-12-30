@@ -278,12 +278,50 @@ export function computeDedupeKey(
 }
 
 const CANONICAL_CITY_TOKENS: Array<{ match: string[]; token: string }> = [
-  { match: ['makati', 'salcedo', 'legazpi', 'legaspi', 'rockwell', 'poblacion', 'pio del pilar', 'chino roces'], token: 'makati' },
+  {
+    match: [
+      'makati',
+      'salcedo',
+      'legazpi',
+      'legaspi',
+      'bel-air',
+      'bel air',
+      'san antonio',
+      'san lorenzo',
+      'urdaneta',
+      'magallanes',
+      'bangkal',
+      'guadalupe',
+      'rockwell',
+      'poblacion',
+      'pio del pilar',
+      'chino roces',
+    ],
+    token: 'makati',
+  },
   { match: ['taguig', 'bgc', 'bonifacio', 'mckinley', 'acacia estates', 'ususan'], token: 'taguig' },
-  { match: ['mandaluyong', 'greenfield', 'highway hills', 'shaw', 'boni', 'barangka'], token: 'mandaluyong' },
-  { match: ['pasig', 'kapitolyo', 'ortigas', 'ugong'], token: 'pasig' },
-  { match: ['quezon', 'qc', 'katipunan', 'cubao', 'diliman', 'eastwood', 'vertis', 'timog', 'tomas morato', 'batasan', 'commonwealth', 'fairview', 'novaliches'], token: 'quezon_city' },
-  { match: ['pasay', 'bay area', 'moa', 'aseana', 'manila bay', 'roxas blvd'], token: 'pasay' },
+  { match: ['mandaluyong', 'greenfield', 'highway hills', 'shaw', 'boni', 'barangka', 'pioneer'], token: 'mandaluyong' },
+  { match: ['pasig', 'kapitolyo', 'ortigas', 'ugong', 'kapasigan', 'pineda', 'valle verde'], token: 'pasig' },
+  {
+    match: [
+      'quezon',
+      'qc',
+      'katipunan',
+      'loyola heights',
+      'cubao',
+      'diliman',
+      'eastwood',
+      'vertis',
+      'timog',
+      'tomas morato',
+      'batasan',
+      'commonwealth',
+      'fairview',
+      'novaliches',
+    ],
+    token: 'quezon_city',
+  },
+  { match: ['pasay', 'bay area', 'moa', 'aseana', 'manila bay', 'roxas blvd', 'newport'], token: 'pasay' },
   { match: ['muntinlupa', 'alabang', 'filinvest'], token: 'muntinlupa' },
   { match: ['paranaque', 'parañaque', 'bf homes', 'sucat', 'bicutan'], token: 'paranaque' },
   { match: ['san juan', 'greenhills'], token: 'san_juan' },
@@ -293,6 +331,70 @@ const CANONICAL_CITY_TOKENS: Array<{ match: string[]; token: string }> = [
   { match: ['valenzuela'], token: 'valenzuela' },
   { match: ['manila', 'taft', 'malate', 'ermita', 'sampaloc', 'binondo', 'espana', 'españa'], token: 'manila' },
 ];
+
+const STUB_SUBLOCALITY_REGEX =
+  /^(?:brgy\.?|barangay|district(?:\s+(?:[ivx]+|\d+))?|\d+(?:st|nd|rd|th)?\s+district|metro\s+manila|kalakhang\s+maynila|ncr|philippines)$/i;
+
+/**
+ * Strips placeholder/stub Google Places sublocality tokens such as "Brgy", "Brgy.",
+ * "Barangay", or "District I" so labels never save as "Brgy, Makati".
+ */
+export function sanitizeResolvedSublocality(raw: string | null | undefined): string {
+  const cleaned = String(raw || '')
+    .replace(/\s+/g, ' ')
+    .replace(/^[\s,.\-–—]+|[\s,.\-–—]+$/g, '')
+    .trim();
+  if (!cleaned || cleaned.length < 2) return '';
+  if (STUB_SUBLOCALITY_REGEX.test(cleaned)) return '';
+  return cleaned;
+}
+
+/**
+ * Builds a clean "<Neighborhood>, <City>" label from Google Places components with
+ * an optional listing neighborhood hint when Google returns a stub sublocality.
+ */
+export function resolveCleanBarangayLabel(
+  sublocality: string | null | undefined,
+  locality: string | null | undefined,
+  barangayHint?: string | null,
+  fallbackAddress?: string | null
+): string {
+  const cleanLocality = sanitizeResolvedSublocality(locality);
+  let cleanSub = sanitizeResolvedSublocality(sublocality);
+
+  if (!cleanSub && barangayHint) {
+    const hintParts = String(barangayHint)
+      .split(',')
+      .map((p) => sanitizeResolvedSublocality(p))
+      .filter(Boolean);
+    const nonCityHint = hintParts.find(
+      (part) =>
+        !cleanLocality ||
+        part.toLowerCase() !== cleanLocality.toLowerCase() &&
+        !part.toLowerCase().includes(cleanLocality.toLowerCase())
+    );
+    if (nonCityHint) {
+      cleanSub = nonCityHint;
+    }
+  }
+
+  if (cleanSub && cleanLocality) {
+    if (cleanSub.toLowerCase() === cleanLocality.toLowerCase()) return cleanLocality;
+    if (cleanSub.toLowerCase().includes(cleanLocality.toLowerCase())) return cleanSub;
+    return `${cleanSub}, ${cleanLocality}`;
+  }
+  if (cleanSub) return cleanSub;
+  if (cleanLocality) return cleanLocality;
+
+  const fallbackParts = String(fallbackAddress || '')
+    .split(',')
+    .map((p) => sanitizeResolvedSublocality(p))
+    .filter(Boolean);
+  if (fallbackParts.length >= 2) {
+    return fallbackParts.slice(-2).join(', ');
+  }
+  return fallbackParts[0] || 'Metro Manila';
+}
 
 export function extractCanonicalCityToken(cityOrArea: string): string {
   const lower = (cityOrArea || '')

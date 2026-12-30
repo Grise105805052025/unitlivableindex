@@ -65,6 +65,11 @@ interface DiscoverViewProps {
   isActive?: boolean;
   onCbdChange: (cbdId: CbdId) => void;
   onScoreListing: (payload: ListingHandoffPayload, listingId?: string) => Promise<void>;
+  onOpenCompleteEvaluation?: (
+    matchedEval: RentalEvaluation,
+    payload: ListingHandoffPayload,
+    listingId?: string
+  ) => void;
   onJumpToManualEvaluate: () => void;
 }
 
@@ -106,6 +111,7 @@ interface ResolvedDiscoverCardModel {
   coveredCount: number;
   pillars: Record<PillarKey, number | null>;
   completeScorecard: ComputedScorecard | null;
+  matchedEval: RentalEvaluation | null;
   priceDropPhp: number | null;
   pricePerSqm: number | null;
 }
@@ -357,6 +363,7 @@ export function DiscoverView({
   isActive = true,
   onCbdChange,
   onScoreListing,
+  onOpenCompleteEvaluation,
   onJumpToManualEvaluate,
 }: DiscoverViewProps) {
   const [locationInput, setLocationInput] = useState('');
@@ -666,7 +673,10 @@ export function DiscoverView({
     return items.map((listing) => {
       const buildingKey =
         listing.buildingKey ||
-        computeBuildingPreviewKey(listing.buildingName, listing.city || listing.barangay);
+        computeBuildingPreviewKey(
+          listing.buildingName,
+          `${listing.barangay || ''} ${listing.city || ''}`.trim()
+        );
 
       const localMedianRate = listing.localMedianPhpPerSqm ?? activeMedian.medianPhpPerSqm;
       const localMedianLabel =
@@ -726,6 +736,7 @@ export function DiscoverView({
           coveredCount: sc.availablePillarCount,
           pillars,
           completeScorecard: sc,
+          matchedEval,
           priceDropPhp,
           pricePerSqm,
         };
@@ -765,6 +776,7 @@ export function DiscoverView({
         coveredCount: weighted.coveredCount,
         pillars: weighted.pillars,
         completeScorecard: null,
+        matchedEval: null,
         priceDropPhp,
         pricePerSqm,
       };
@@ -855,23 +867,27 @@ export function DiscoverView({
     }
 
     const primarySource = listing.sources[0];
-    void onScoreListing(
-      {
-        buildingName: listing.buildingName,
-        barangay: listing.barangay,
-        city: listing.city,
-        monthlyRentPhp: listing.monthlyRentPhp,
-        floorAreaSqm: listing.floorAreaSqm,
-        unitType: listing.unitType,
-        targetCbdId: defaultCbdId,
-        sourcePortal: primarySource?.portal || 'other',
-        sourceListingUrl: primarySource?.url || null,
-        areaMedianPhpPerSqm: model.localMedianRate,
-        medianSampleSize: model.localMedianSampleSize,
-        medianConfidence: model.localMedianConfidence,
-      },
-      listing.id
-    );
+    const payload: ListingHandoffPayload = {
+      buildingName: listing.buildingName,
+      barangay: listing.barangay,
+      city: listing.city,
+      monthlyRentPhp: listing.monthlyRentPhp,
+      floorAreaSqm: listing.floorAreaSqm,
+      unitType: listing.unitType,
+      targetCbdId: defaultCbdId,
+      sourcePortal: primarySource?.portal || 'other',
+      sourceListingUrl: primarySource?.url || null,
+      areaMedianPhpPerSqm: model.localMedianRate,
+      medianSampleSize: model.localMedianSampleSize,
+      medianConfidence: model.localMedianConfidence,
+    };
+
+    if (model.completeness === 'complete' && model.matchedEval && onOpenCompleteEvaluation) {
+      onOpenCompleteEvaluation(model.matchedEval, payload, listing.id);
+      return;
+    }
+
+    void onScoreListing(payload, listing.id);
   };
 
   return (
@@ -1491,24 +1507,30 @@ export function DiscoverView({
                 const targetModel = pendingConfirmModel;
                 const target = targetModel.listing;
                 const primarySource = target.sources[0];
+                const payload: ListingHandoffPayload = {
+                  buildingName: target.buildingName,
+                  barangay: target.barangay,
+                  city: target.city,
+                  monthlyRentPhp: confirmRent,
+                  floorAreaSqm: confirmSqm,
+                  unitType: target.unitType,
+                  targetCbdId: defaultCbdId,
+                  sourcePortal: primarySource?.portal || 'other',
+                  sourceListingUrl: primarySource?.url || null,
+                  areaMedianPhpPerSqm: targetModel.localMedianRate,
+                  medianSampleSize: targetModel.localMedianSampleSize,
+                  medianConfidence: targetModel.localMedianConfidence,
+                };
                 setPendingConfirmModel(null);
-                void onScoreListing(
-                  {
-                    buildingName: target.buildingName,
-                    barangay: target.barangay,
-                    city: target.city,
-                    monthlyRentPhp: confirmRent,
-                    floorAreaSqm: confirmSqm,
-                    unitType: target.unitType,
-                    targetCbdId: defaultCbdId,
-                    sourcePortal: primarySource?.portal || 'other',
-                    sourceListingUrl: primarySource?.url || null,
-                    areaMedianPhpPerSqm: targetModel.localMedianRate,
-                    medianSampleSize: targetModel.localMedianSampleSize,
-                    medianConfidence: targetModel.localMedianConfidence,
-                  },
-                  target.id
-                );
+                if (
+                  targetModel.completeness === 'complete' &&
+                  targetModel.matchedEval &&
+                  onOpenCompleteEvaluation
+                ) {
+                  onOpenCompleteEvaluation(targetModel.matchedEval, payload, target.id);
+                } else {
+                  void onScoreListing(payload, target.id);
+                }
               }}
               className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#115E59] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
             >

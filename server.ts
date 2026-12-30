@@ -11,6 +11,7 @@ import {
   normalizeBarangayKey,
   parsePastedListingDeterministically,
   PORTAL_LABELS,
+  resolveCleanBarangayLabel,
   type ListingPortal,
   type UnitType,
 } from './src/lib/listings';
@@ -322,13 +323,22 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       return;
     }
 
-    const { placeId, lat, lng, targetCbdId = 'ayala', buildingName = '', address = '' } = req.body as {
+    const {
+      placeId,
+      lat,
+      lng,
+      targetCbdId = 'ayala',
+      buildingName = '',
+      address = '',
+      barangayHint = '',
+    } = req.body as {
       placeId?: string;
       lat: number;
       lng: number;
       targetCbdId?: CbdId;
       buildingName?: string;
       address?: string;
+      barangayHint?: string;
     };
 
     if (typeof lat !== 'number' || typeof lng !== 'number' || Number.isNaN(lat) || Number.isNaN(lng)) {
@@ -699,7 +709,12 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
         ?.longText || '';
     const locality =
       addrComp.find((c) => c.types?.includes('locality'))?.longText || '';
-    const resolvedBarangay = [sublocality, locality].filter(Boolean).join(', ') || address.split(',').slice(-3, -1).join(',').trim() || 'Metro Manila';
+    const resolvedBarangay = resolveCleanBarangayLabel(
+      sublocality,
+      locality,
+      barangayHint,
+      address
+    );
     const resolvedAddress = placeDetails?.formattedAddress || address || `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
     const resolvedName = placeDetails?.displayName?.text || buildingName || resolvedAddress.split(',')[0];
 
@@ -1826,6 +1841,12 @@ app.post('/api/maps/resolve-listing', async (req, res) => {
     }
 
     const textQuery = [...userParts, 'Philippines'].join(', ').slice(0, 180);
+    const resolveCacheKey = `resolve:${textQuery.toLowerCase()}`;
+    const cachedResolve = getCached(resolveCacheKey);
+    if (cachedResolve) {
+      res.json(cachedResolve);
+      return;
+    }
 
     const resp = await fetch('https://places.googleapis.com/v1/places:searchText', {
       method: 'POST',
@@ -1881,13 +1902,15 @@ app.post('/api/maps/resolve-listing', async (req, res) => {
       return;
     }
 
-    res.json({
+    const resolvedPayload = {
       placeId: match.id,
       buildingName: match.displayName?.text || buildingName,
       address: match.formattedAddress || textQuery,
       lat: match.location.latitude,
       lng: match.location.longitude,
-    });
+    };
+    setCached(resolveCacheKey, resolvedPayload);
+    res.json(resolvedPayload);
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to resolve listing location.';
     console.warn(`[maps] /api/maps/resolve-listing failed: ${msg}`);

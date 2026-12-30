@@ -103,6 +103,14 @@ const TAB_BACK_LABELS: Record<AppTab, string> = {
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string) || '';
 const LOCAL_SAVED_KEY = 'livable_index_saved_v1';
 const LOCAL_PREFS_KEY = 'livable_index_prefs_v1';
+const SESSION_COMPLETE_EVALS_KEY = 'livable_session_complete_evals_v1';
+const SESSION_COMPLETE_TTL_MS = 15 * 60 * 1000;
+const SESSION_COMPLETE_MAX_ENTRIES = 25;
+
+interface StoredSessionCompleteEntry {
+  entry: CompleteEvaluationEntry;
+  storedAt: number;
+}
 
 function readLocalSaved(): RentalEvaluation[] {
   try {
@@ -120,6 +128,42 @@ function writeLocalSaved(items: RentalEvaluation[]): void {
     localStorage.setItem(LOCAL_SAVED_KEY, JSON.stringify(items));
   } catch {
     // Ignore storage quota errors
+  }
+}
+
+function readSessionCompleteEvals(): CompleteEvaluationEntry[] {
+  try {
+    const raw = sessionStorage.getItem(SESSION_COMPLETE_EVALS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const now = Date.now();
+    const fresh = parsed.filter(
+      (item): item is StoredSessionCompleteEntry =>
+        Boolean(item) &&
+        typeof item.storedAt === 'number' &&
+        now - item.storedAt < SESSION_COMPLETE_TTL_MS &&
+        Boolean(item.entry?.buildingKey) &&
+        Boolean(item.entry?.evaluation)
+    );
+    if (fresh.length !== parsed.length) {
+      sessionStorage.setItem(SESSION_COMPLETE_EVALS_KEY, JSON.stringify(fresh));
+    }
+    return fresh.slice(0, SESSION_COMPLETE_MAX_ENTRIES).map((item) => item.entry);
+  } catch {
+    return [];
+  }
+}
+
+function writeSessionCompleteEvals(entries: CompleteEvaluationEntry[]): void {
+  try {
+    const now = Date.now();
+    const wrapped: StoredSessionCompleteEntry[] = entries
+      .slice(0, SESSION_COMPLETE_MAX_ENTRIES)
+      .map((entry) => ({ entry, storedAt: now }));
+    sessionStorage.setItem(SESSION_COMPLETE_EVALS_KEY, JSON.stringify(wrapped));
+  } catch {
+    // Ignore sessionStorage quota errors
   }
 }
 
@@ -283,8 +327,10 @@ export default function App() {
     }
   });
   const [savedUnits, setSavedUnits] = useState<RentalEvaluation[]>(() => readLocalSaved());
-  // Transient in-session (RAM-only) Complete 6/6 evaluations & refreshed non-Google previews for Discover sync
-  const [sessionCompleteEvals, setSessionCompleteEvals] = useState<CompleteEvaluationEntry[]>([]);
+  // Session-scoped (15-min TTL sessionStorage) Complete 6/6 evaluations & refreshed non-Google previews for Discover sync
+  const [sessionCompleteEvals, setSessionCompleteEvals] = useState<CompleteEvaluationEntry[]>(() =>
+    readSessionCompleteEvals()
+  );
   const [refreshedPreviews, setRefreshedPreviews] = useState<
     Record<string, BuildingPreviewProfile>
   >({});
@@ -570,7 +616,10 @@ export default function App() {
     for (const unit of savedUnits) {
       if (unit.isBenchmark) continue;
       entries.push({
-        buildingKey: computeBuildingPreviewKey(unit.buildingName, unit.barangay || unit.address),
+        buildingKey: computeBuildingPreviewKey(
+          unit.buildingName,
+          `${unit.barangay || ''} ${unit.address || ''}`.trim()
+        ),
         evaluation: unit,
       });
     }
@@ -585,17 +634,17 @@ export default function App() {
       if (completedEval.isBenchmark) return;
       const primaryKey = computeBuildingPreviewKey(
         completedEval.buildingName,
-        completedEval.barangay || completedEval.address
+        `${completedEval.barangay || ''} ${completedEval.address || ''}`.trim()
       );
       const originKey =
         context?.originBuildingName
           ? computeBuildingPreviewKey(
               context.originBuildingName,
-              context.originArea || completedEval.barangay || completedEval.address
+              context.originArea || `${completedEval.barangay || ''} ${completedEval.address || ''}`.trim()
             )
           : null;
 
-      // 1. Update in-session RAM-only Complete 6/6 entries for instant Discover promotion
+      // 1. Update 15-min session-scoped Complete 6/6 entries for instant Discover promotion across reloads
       setSessionCompleteEvals((prev) => {
         const nextEntries: CompleteEvaluationEntry[] = [
           {
@@ -617,7 +666,9 @@ export default function App() {
             item.buildingKey !== primaryKey &&
             (!originKey || item.buildingKey !== originKey)
         );
-        return [...nextEntries, ...filtered].slice(0, 60);
+        const next = [...nextEntries, ...filtered].slice(0, SESSION_COMPLETE_MAX_ENTRIES);
+        writeSessionCompleteEvals(next);
+        return next;
       });
 
       // 2. Write back ONLY non-Google signals to the server's 30-day buildingPreviewCache
@@ -849,6 +900,7 @@ export default function App() {
             buildingName: loc.buildingName,
             address: loc.address,
             targetCbdId: cbdId,
+            barangayHint: listingMeta?.originArea || '',
           }),
         });
 
@@ -1031,6 +1083,12 @@ export default function App() {
 
         setShowEvalInputs(false);
         navigateToTab('evaluate', { scrollTop: true });
+        const originArea =
+          payload.barangay &&
+          payload.city &&
+          !payload.barangay.toLowerCase().includes(payload.city.toLowerCase())
+            ? `${payload.barangay}, ${payload.city}`
+            : payload.barangay || payload.city;
         await runLiveEvaluation(
           {
             placeId: data.placeId,
@@ -1050,7 +1108,7 @@ export default function App() {
             medianConfidence: payload.medianConfidence,
             discoverListingId: listingId,
             originBuildingName: payload.buildingName,
-            originArea: payload.city || payload.barangay,
+            originArea,
           }
         );
       } catch (err) {
@@ -1060,6 +1118,72 @@ export default function App() {
         navigateToTab('evaluate', { scrollTop: true });
       } finally {
         setResolvingListingId(null);
+      }
+    },
+    [navigateToTab, runLiveEvaluation]
+  );
+
+  // Zero-quota direct open when clicking View Scorecard on an already-Complete (6/6) Discover card
+  const handleOpenCompleteEvaluationFromDiscover = useCallback(
+    (matchedEval: RentalEvaluation, payload: ListingHandoffPayload, listingId?: string) => {
+      setEvalError(null);
+      setIntelWarning(null);
+
+      const updatedEval: RentalEvaluation = {
+        ...matchedEval,
+        monthlyRentPhp: payload.monthlyRentPhp,
+        floorAreaSqm: payload.floorAreaSqm,
+        areaMedianPricePerSqm: payload.areaMedianPhpPerSqm || matchedEval.areaMedianPricePerSqm,
+        targetCbdId: payload.targetCbdId,
+        sourcePortal: payload.sourcePortal || matchedEval.sourcePortal || null,
+        sourceListingUrl: payload.sourceListingUrl ?? matchedEval.sourceListingUrl ?? null,
+        medianSampleSize: payload.medianSampleSize ?? matchedEval.medianSampleSize,
+        medianConfidence: payload.medianConfidence ?? matchedEval.medianConfidence,
+      };
+
+      setDraftRentPhp(updatedEval.monthlyRentPhp);
+      setDraftFloorAreaSqm(updatedEval.floorAreaSqm);
+      setDraftAreaMedian(updatedEval.areaMedianPricePerSqm);
+      setDraftTargetCbdId(updatedEval.targetCbdId);
+      setActiveEval(updatedEval);
+      setShowEvalInputs(false);
+      navigateToTab('evaluate', { scrollTop: true });
+
+      // Only refresh commute/location if the user switched Target Work CBD since the unit was scored
+      if (
+        matchedEval.targetCbdId !== payload.targetCbdId &&
+        matchedEval.placeId &&
+        typeof matchedEval.lat === 'number' &&
+        typeof matchedEval.lng === 'number'
+      ) {
+        const originArea =
+          payload.barangay &&
+          payload.city &&
+          !payload.barangay.toLowerCase().includes(payload.city.toLowerCase())
+            ? `${payload.barangay}, ${payload.city}`
+            : payload.barangay || payload.city;
+        void runLiveEvaluation(
+          {
+            placeId: matchedEval.placeId,
+            buildingName: matchedEval.buildingName,
+            address: matchedEval.address,
+            lat: matchedEval.lat,
+            lng: matchedEval.lng,
+          },
+          updatedEval.monthlyRentPhp,
+          updatedEval.floorAreaSqm,
+          updatedEval.targetCbdId,
+          {
+            sourcePortal: updatedEval.sourcePortal,
+            sourceListingUrl: updatedEval.sourceListingUrl,
+            areaMedianOverride: updatedEval.areaMedianPricePerSqm,
+            medianSampleSize: updatedEval.medianSampleSize,
+            medianConfidence: updatedEval.medianConfidence,
+            discoverListingId: listingId,
+            originBuildingName: payload.buildingName,
+            originArea,
+          }
+        );
       }
     },
     [navigateToTab, runLiveEvaluation]
@@ -1354,6 +1478,7 @@ export default function App() {
                   persistPreferences(activePersona, customWeights, nextCbd);
                 }}
                 onScoreListing={handleScoreDiscoveredListing}
+                onOpenCompleteEvaluation={handleOpenCompleteEvaluationFromDiscover}
                 onJumpToManualEvaluate={() => {
                   setShowEvalInputs(true);
                   navigateToTab('evaluate', { scrollTop: true });
