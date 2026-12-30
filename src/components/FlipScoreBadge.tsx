@@ -15,16 +15,16 @@ interface FlipScoreBadgeProps {
 function getScoreTextColor(score: number | null): string {
   if (score === null) return 'text-slate-400';
   if (score >= 80) return 'text-emerald-700';
-  if (score >= 60) return 'text-[#0F766E]';
-  if (score >= 40) return 'text-amber-700';
+  if (score >= 65) return 'text-[#0F766E]';
+  if (score >= 50) return 'text-amber-700';
   return 'text-rose-700';
 }
 
 function getPillarSegmentColor(score: number | null): string {
   if (score === null) return 'bg-slate-100 border border-dashed border-slate-300';
   if (score >= 80) return 'bg-emerald-500';
-  if (score >= 60) return 'bg-[#0F766E]';
-  if (score >= 40) return 'bg-amber-500';
+  if (score >= 65) return 'bg-[#0F766E]';
+  if (score >= 50) return 'bg-amber-500';
   return 'bg-rose-500';
 }
 
@@ -194,6 +194,7 @@ export function FlipScoreBadge({
 interface PillarCoverageStripProps {
   completeness: DiscoverCompletenessState;
   pillars: Record<PillarKey, number | null>;
+  hideSubtext?: boolean;
 }
 
 const PILLAR_SHORT_LABELS: Record<PillarKey, string> = {
@@ -207,7 +208,11 @@ const PILLAR_SHORT_LABELS: Record<PillarKey, string> = {
 
 const PILLAR_ORDER: PillarKey[] = ['S1', 'S2', 'S3', 'S4', 'S5', 'S6'];
 
-export function PillarCoverageStrip({ completeness, pillars }: PillarCoverageStripProps) {
+export function PillarCoverageStrip({
+  completeness,
+  pillars,
+  hideSubtext = false,
+}: PillarCoverageStripProps) {
   const isComplete = completeness === 'complete';
   const isCalculating = completeness === 'calculating';
 
@@ -263,17 +268,18 @@ export function PillarCoverageStrip({ completeness, pillars }: PillarCoverageStr
         })}
       </div>
 
-      {isCalculating ? (
-        <p className="text-[11px] leading-snug text-slate-400">
-          Checking transit, hazards &amp; fiber…
-        </p>
-      ) : !isComplete ? (
-        <p className="text-[11px] leading-snug text-slate-400">
-          {pillars.S1 === null
-            ? 'Enter floor area on tap for S1 · S4 Amenities & S5 Reviews on tap'
-            : 'S4 Amenities & S5 Reviews verified on tap'}
-        </p>
-      ) : null}
+      {!hideSubtext &&
+        (isCalculating ? (
+          <p className="text-[11px] leading-snug text-slate-400">
+            Checking transit, hazards &amp; fiber…
+          </p>
+        ) : !isComplete ? (
+          <p className="text-[11px] leading-snug text-slate-400">
+            {pillars.S1 === null
+              ? 'Enter floor area on tap for S1 · S4 Amenities & S5 Reviews on tap'
+              : 'S4 Amenities & S5 Reviews verified on tap'}
+          </p>
+        ) : null)}
     </div>
   );
 }

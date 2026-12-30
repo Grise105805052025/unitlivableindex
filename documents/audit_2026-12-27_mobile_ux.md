@@ -1,4 +1,4 @@
-# Mobile UI/UX Audit Report (2026-12-27)
+# [Audit] [2026-12-27] Mobile UI/UX Audit Report
 
 **Audit Scope:** Full mobile portrait viewport review (`360px–430px` width) across all root tabs (`Discover`, `Evaluate`, `Map`, `Saved`), nested flows (`Compare`, `Story Mode`), and overlays (`Pillar Detail`, `Share Scorecard`, `Paste Listing`, `Custom Weights`, `Autocomplete`).
 

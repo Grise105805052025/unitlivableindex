@@ -8,13 +8,13 @@ interface CustomWeightsSheetProps {
   onClose: () => void;
 }
 
-const SLIDER_META: Array<{ key: keyof PillarWeights; label: string; sub: string }> = [
-  { key: 'w1', label: 'S1 · Value for Money', sub: 'Unit PHP/sqm vs barangay median' },
-  { key: 'w2', label: 'S2 · Accessibility & Traffic', sub: 'Transit hub, Sakay.ph routes & rush-hour Traffic Tax' },
-  { key: 'w3', label: 'S3 · Hazards & Safety', sub: 'Flood, active fault, fire risk, outages & 24/7 life' },
-  { key: 'w4', label: 'S4 · Amenities & Walkability', sub: '7 daily anchors, grocery tier, hospital & gym' },
-  { key: 'w5', label: 'S5 · Building Sentiment', sub: 'Recency reviews, elevator/pest/Airbnb flags' },
-  { key: 'w6', label: 'S6 · Digital Connectivity', sub: 'Fiber ISP redundancy & indoor mobile signal' },
+const SLIDER_META: Array<{ key: keyof PillarWeights; label: string; sub: string; dotClass: string }> = [
+  { key: 'w1', label: 'S1 · Value for Money', sub: 'Unit ₱/sqm vs barangay median', dotClass: 'bg-[#0F766E]' },
+  { key: 'w2', label: 'S2 · Accessibility & Mobility', sub: 'Transit hub, Sakay.ph routes & rush-hour commute', dotClass: 'bg-sky-600' },
+  { key: 'w3', label: 'S3 · Hazards & Safety', sub: 'Flood, active fault, fire risk, outages & 24/7 life', dotClass: 'bg-amber-500' },
+  { key: 'w4', label: 'S4 · Amenities & Walkability', sub: '7 daily anchors, grocery tier, hospital & gym', dotClass: 'bg-emerald-500' },
+  { key: 'w5', label: 'S5 · Building Sentiment', sub: 'Recency reviews, elevator/pest/Airbnb flags', dotClass: 'bg-violet-500' },
+  { key: 'w6', label: 'S6 · Digital Connectivity', sub: 'Fiber ISP redundancy & indoor mobile signal', dotClass: 'bg-cyan-500' },
 ];
 
 export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
@@ -83,16 +83,30 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
           <div className="space-y-1.5">
             <div className="text-[11px] font-semibold text-slate-500">Presets</div>
             <div className="flex flex-wrap gap-1.5">
-              {Object.values(PERSONA_PRESETS).map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  onClick={() => applyPreset(preset.weights)}
-                  className="min-h-[40px] px-3 rounded-xl bg-slate-100 text-xs font-medium text-slate-600 hover:text-slate-900 transition-colors cursor-pointer"
-                >
-                  {preset.shortLabel}
-                </button>
-              ))}
+              {Object.values(PERSONA_PRESETS).map((preset) => {
+                const isActivePreset =
+                  Math.abs(normalized.w1 - preset.weights.w1) < 0.015 &&
+                  Math.abs(normalized.w2 - preset.weights.w2) < 0.015 &&
+                  Math.abs(normalized.w3 - preset.weights.w3) < 0.015 &&
+                  Math.abs(normalized.w4 - preset.weights.w4) < 0.015 &&
+                  Math.abs(normalized.w5 - preset.weights.w5) < 0.015 &&
+                  Math.abs(normalized.w6 - preset.weights.w6) < 0.015;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    aria-pressed={isActivePreset}
+                    onClick={() => applyPreset(preset.weights)}
+                    className={`min-h-[44px] px-3.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer ${
+                      isActivePreset
+                        ? 'bg-[#0F766E] text-white'
+                        : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    {preset.shortLabel}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -103,7 +117,7 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
               { key: 'w2', pct: normalized.w2 * 100, fill: 'fill-sky-600' },
               { key: 'w3', pct: normalized.w3 * 100, fill: 'fill-amber-500' },
               { key: 'w4', pct: normalized.w4 * 100, fill: 'fill-emerald-500' },
-              { key: 'w5', pct: normalized.w5 * 100, fill: 'fill-indigo-500' },
+              { key: 'w5', pct: normalized.w5 * 100, fill: 'fill-violet-500' },
               { key: 'w6', pct: normalized.w6 * 100, fill: 'fill-cyan-500' },
             ];
             let acc = 0;
@@ -133,27 +147,31 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
             );
           })()}
 
-          <div className="space-y-3.5">
+          <div className="space-y-1.5">
             {SLIDER_META.map((item) => {
               const pct = Math.round(normalized[item.key] * 100);
               return (
-                <div key={item.key} className="space-y-1">
+                <div key={item.key} className="space-y-0.5">
                   <div className="flex items-center justify-between text-xs gap-2">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex items-center gap-1.5">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${item.dotClass}`} aria-hidden="true" />
                       <span className="font-semibold text-slate-900">{item.label}</span>
-                      <span className="text-slate-500 ml-1.5 hidden sm:inline">· {item.sub}</span>
+                      <span className="text-slate-500 hidden sm:inline truncate">· {item.sub}</span>
                     </div>
                     <span className="font-mono font-bold tabular-nums text-[#0F766E] shrink-0">{pct}%</span>
                   </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={60}
-                    step={5}
-                    value={raw[item.key]}
-                    onChange={(e) => setRaw((prev) => ({ ...prev, [item.key]: Number(e.target.value) }))}
-                    className="w-full accent-[#0F766E] h-2 cursor-pointer"
-                  />
+                  <div className="min-h-[44px] flex items-center">
+                    <input
+                      type="range"
+                      aria-label={item.label}
+                      min={0}
+                      max={60}
+                      step={5}
+                      value={raw[item.key]}
+                      onChange={(e) => setRaw((prev) => ({ ...prev, [item.key]: Number(e.target.value) }))}
+                      className="w-full accent-[#0F766E] h-2 cursor-pointer"
+                    />
+                  </div>
                 </div>
               );
             })}

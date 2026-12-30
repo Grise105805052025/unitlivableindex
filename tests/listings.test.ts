@@ -284,4 +284,36 @@ https://www.facebook.com/marketplace/item/123456789/`;
     assert.equal(inferMetroManilaCityFromText('Barangay 2, Metro Manila'), null);
     assert.equal(inferMetroManilaCityFromText('1BR Condo in Makati near BGC'), 'Makati');
   });
+
+  it('strips embedded sqm artifacts from FilipinoHomes barangay/title strings and recovers floorAreaSqm', () => {
+    const cleaned = sanitizeListingTitleAndLocation({
+      title: '1BR Condo at One Uptown Residence, BGC — 31 sqm',
+      buildingName: 'One Uptown Residence',
+      barangay: 'BGC — 31 sqm, Taguig',
+      city: 'Taguig',
+    });
+    assert.equal(cleaned.extractedSqm, 31);
+    assert.ok(!/31\s*sqm/i.test(cleaned.barangay), `Expected sqm stripped from barangay, got "${cleaned.barangay}"`);
+    assert.ok(!/31\s*sqm/i.test(cleaned.title), `Expected sqm stripped from title, got "${cleaned.title}"`);
+
+    const fhHtml = `
+      <div class="pc-card">
+        <a class="pc-project" href="/project/one-uptown">One Uptown Residence</a>
+        <div class="pc-body">
+          <p class="pc-price">₱32,000</p>
+          <a class="pc-title" href="/detail/1br-one-uptown-bgc-31sqm">1BR Condo for Rent in Salcedo — 31 sqm, Makati</a>
+          <p class="pc-sub-text">1 Bedroom • Fully Furnished</p>
+          <div aria-label="Bedrooms"><p class="pc-metric-val">1</p></div>
+        </div>
+      </div>`;
+    const items = parseFilipinoHomesHtml(
+      fhHtml,
+      { location: 'Makati', maxBudgetPhp: 40000, unitType: 'any', portals: ['filipinohomes'] },
+      MAKATI_CITY_INFO
+    );
+    assert.equal(items.length, 1);
+    assert.equal(items[0].floorAreaSqm, 31);
+    assert.ok(!/31\s*sqm/i.test(items[0].barangay));
+    assert.ok(!/31\s*sqm/i.test(items[0].title));
+  });
 });

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronDown, ExternalLink, Globe, Loader2, Minus, Plus, RotateCcw, X } from 'lucide-react';
+import { Check, ChevronDown, ExternalLink, Globe, Loader2, Minus, Plus, RotateCcw, X } from 'lucide-react';
 import type {
   AffordabilityTier,
   Citation,
@@ -1095,7 +1095,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                                     utilityOutageClusters: Math.max(0, outageVal - 1),
                                   })
                                 }
-                                className="min-h-[38px] min-w-[38px] flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-35 rounded-l-xl cursor-pointer transition-colors"
+                                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-35 rounded-l-xl cursor-pointer transition-colors"
                               >
                                 <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
@@ -1111,7 +1111,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                                     utilityOutageClusters: Math.min(4, outageVal + 1),
                                   })
                                 }
-                                className="min-h-[38px] min-w-[38px] flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-35 rounded-r-xl cursor-pointer transition-colors"
+                                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-35 rounded-r-xl cursor-pointer transition-colors"
                               >
                                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
@@ -1137,7 +1137,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                                     open247Within500m: Math.max(0, venuesVal - 1),
                                   })
                                 }
-                                className="min-h-[38px] min-w-[38px] flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-35 rounded-l-xl cursor-pointer transition-colors"
+                                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-35 rounded-l-xl cursor-pointer transition-colors"
                               >
                                 <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
@@ -1153,7 +1153,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                                     open247Within500m: Math.min(30, venuesVal + 1),
                                   })
                                 }
-                                className="min-h-[38px] min-w-[38px] flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-35 rounded-r-xl cursor-pointer transition-colors"
+                                className="min-h-[44px] min-w-[44px] flex items-center justify-center text-slate-600 hover:bg-slate-50 disabled:opacity-35 rounded-r-xl cursor-pointer transition-colors"
                               >
                                 <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                               </button>
@@ -1197,86 +1197,127 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                     <div className="text-xs font-semibold text-slate-800">
                       Walkable Daily & Health Anchors (up to 68 pts)
                     </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      {(
-                        [
-                          {
-                            key: 'hasGrocery15Min',
-                            label: 'Grocery / Supermarket',
-                            pts: 18,
-                            val: ov.hasGrocery15Min ?? sig.hasGrocery15Min,
-                          },
-                          {
-                            key: 'hasConvenience15Min',
-                            label: '24/7 Convenience Store',
-                            pts: 14,
-                            val: ov.hasConvenience15Min ?? sig.hasConvenience15Min,
-                          },
-                          {
-                            key: 'hasPharmacy15Min',
-                            label: 'Pharmacy (<= 1 km)',
-                            pts: 10,
-                            val: ov.hasPharmacy15Min ?? sig.hasPharmacy15Min,
-                          },
-                          {
-                            key: 'hasHospital2km',
-                            label: 'Hospital (<= 2 km)',
-                            pts: 10,
-                            val: ov.hasHospital2km ?? sig.hasHospital2km ?? false,
-                          },
-                          {
-                            key: 'hasUrgentClinic1km',
-                            label: 'Urgent Clinic (<= 1 km, fallback)',
-                            pts: 6,
-                            val: ov.hasUrgentClinic1km ?? sig.hasUrgentClinic1km ?? false,
-                          },
-                          {
-                            key: 'hasWaterStation15Min',
-                            label: 'Water Refilling Station',
-                            pts: 6,
-                            val:
-                              ov.hasWaterStation15Min ??
-                              sig.hasWaterStation15Min ??
-                              sig.hasLaundryWater15Min,
-                          },
-                          {
-                            key: 'hasLaundry15Min',
-                            label: 'Laundry / Self-Service',
-                            pts: 5,
-                            val:
-                              ov.hasLaundry15Min ??
-                              sig.hasLaundry15Min ??
-                              sig.hasLaundryWater15Min,
-                          },
-                          {
-                            key: 'hasGym1km',
-                            label: 'Gym (<= 1 km or Condo Gym)',
-                            pts: 5,
-                            val: ov.hasGym1km ?? sig.hasGym1km ?? false,
-                          },
-                        ] as const
-                      ).map((anchor) => (
-                        <button
-                          key={anchor.key}
-                          type="button"
-                          onClick={() => patchOverride({ [anchor.key]: !anchor.val })}
-                          className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                            anchor.val
-                              ? 'bg-[#0F766E] text-white border-[#0F766E]'
-                              : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
-                          }`}
-                        >
-                          <span>{anchor.label}</span>
-                          <span className="font-mono tabular-nums shrink-0">
-                            {anchor.val ? `+${anchor.pts}` : '0'}
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                    <p className="text-[11px] text-slate-500">
-                      Hospital &le;2 km awards +10 pts; if absent, an Urgent Clinic &le;1 km awards +6
-                      pts.
-                    </p>
+                    {(() => {
+                      const hospitalActive = Boolean(ov.hasHospital2km ?? sig.hasHospital2km ?? false);
+
+                      return (
+                        <>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {(
+                              [
+                                {
+                                  key: 'hasGrocery15Min',
+                                  label: 'Grocery / Supermarket',
+                                  pts: 18,
+                                  val: ov.hasGrocery15Min ?? sig.hasGrocery15Min,
+                                },
+                                {
+                                  key: 'hasConvenience15Min',
+                                  label: '24/7 Convenience Store',
+                                  pts: 14,
+                                  val: ov.hasConvenience15Min ?? sig.hasConvenience15Min,
+                                },
+                                {
+                                  key: 'hasPharmacy15Min',
+                                  label: 'Pharmacy (<= 1 km)',
+                                  pts: 10,
+                                  val: ov.hasPharmacy15Min ?? sig.hasPharmacy15Min,
+                                },
+                                {
+                                  key: 'hasHospital2km',
+                                  label: 'Hospital (<= 2 km)',
+                                  pts: 10,
+                                  val: hospitalActive,
+                                },
+                                {
+                                  key: 'hasUrgentClinic1km',
+                                  label: 'Urgent Clinic (<= 1 km)',
+                                  pts: 6,
+                                  val: ov.hasUrgentClinic1km ?? sig.hasUrgentClinic1km ?? false,
+                                },
+                                {
+                                  key: 'hasWaterStation15Min',
+                                  label: 'Water Refilling Station',
+                                  pts: 6,
+                                  val:
+                                    ov.hasWaterStation15Min ??
+                                    sig.hasWaterStation15Min ??
+                                    sig.hasLaundryWater15Min,
+                                },
+                                {
+                                  key: 'hasLaundry15Min',
+                                  label: 'Laundry / Self-Service',
+                                  pts: 5,
+                                  val:
+                                    ov.hasLaundry15Min ??
+                                    sig.hasLaundry15Min ??
+                                    sig.hasLaundryWater15Min,
+                                },
+                                {
+                                  key: 'hasGym1km',
+                                  label: 'Gym (<= 1 km or Condo)',
+                                  pts: 5,
+                                  val: ov.hasGym1km ?? sig.hasGym1km ?? false,
+                                },
+                              ] as const
+                            ).map((anchor) => {
+                              const isCoveredFallback =
+                                anchor.key === 'hasUrgentClinic1km' && hospitalActive;
+                              return (
+                                <button
+                                  key={anchor.key}
+                                  type="button"
+                                  onClick={() => patchOverride({ [anchor.key]: !anchor.val })}
+                                  className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                    isCoveredFallback
+                                      ? 'bg-slate-50/80 text-slate-400 border-slate-200/80'
+                                      : anchor.val
+                                        ? 'bg-emerald-50/60 text-slate-900 border-emerald-200'
+                                        : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  <span className="inline-flex items-center gap-2 min-w-0">
+                                    <span
+                                      className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
+                                        isCoveredFallback
+                                          ? 'border-slate-300 bg-slate-100 text-slate-400'
+                                          : anchor.val
+                                            ? 'border-emerald-600 bg-emerald-600 text-white'
+                                            : 'border-slate-300 bg-white'
+                                      }`}
+                                    >
+                                      {anchor.val && (
+                                        <Check className="w-3 h-3" aria-hidden="true" />
+                                      )}
+                                    </span>
+                                    <span className="truncate">{anchor.label}</span>
+                                  </span>
+                                  <span
+                                    className={`font-mono tabular-nums shrink-0 ${
+                                      isCoveredFallback
+                                        ? 'text-[10px] font-sans text-slate-400'
+                                        : anchor.val
+                                          ? 'font-semibold text-emerald-700'
+                                          : 'text-slate-400'
+                                    }`}
+                                  >
+                                    {isCoveredFallback
+                                      ? 'Covered'
+                                      : anchor.val
+                                        ? `+${anchor.pts}`
+                                        : '0'}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                          <p className="text-[11px] text-slate-500">
+                            Hospital &le;2 km awards +10 pts; if absent, an Urgent Clinic &le;1 km
+                            awards +6 pts.
+                          </p>
+                        </>
+                      );
+                    })()}
                   </div>
 
                   <div className="pt-3 border-t border-slate-100 space-y-1.5">
@@ -1288,9 +1329,9 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                       value={ov.groceryAffordabilityTier ?? sig.groceryAffordabilityTier ?? 2}
                       onChange={(next) => patchOverride({ groceryAffordabilityTier: next })}
                       options={[
-                        { id: 1 as AffordabilityTier, label: '$ Budget', sublabel: '+14', tone: 'positive' },
-                        { id: 2 as AffordabilityTier, label: '$$ Mid', sublabel: '+9', tone: 'caution' },
-                        { id: 3 as AffordabilityTier, label: '$$$+ Boutique', sublabel: '+4', tone: 'negative' },
+                        { id: 1 as AffordabilityTier, label: '₱ Budget', sublabel: '+14', tone: 'positive' },
+                        { id: 2 as AffordabilityTier, label: '₱₱ Mid', sublabel: '+9', tone: 'caution' },
+                        { id: 3 as AffordabilityTier, label: '₱₱₱ Boutique', sublabel: '+4', tone: 'negative' },
                       ]}
                     />
                   </div>
@@ -1342,24 +1383,48 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                     </label>
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      patchOverride({
-                        hasParkWithin1km: !(ov.hasParkWithin1km ?? sig.hasParkWithin1km),
-                      })
-                    }
-                    className={`w-full min-h-[44px] px-3.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${
-                      ov.hasParkWithin1km ?? sig.hasParkWithin1km
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900'
-                        : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    <span className="whitespace-nowrap">Park / Jogging Path (1 km)</span>
-                    <span className="font-mono font-semibold tabular-nums shrink-0">
-                      {(ov.hasParkWithin1km ?? sig.hasParkWithin1km) ? 'Yes · +8/+4' : 'No'}
-                    </span>
-                  </button>
+                  {(() => {
+                    const noiseDist =
+                      ov.distanceToHighwayOrMrtMeters ?? sig.distanceToHighwayOrMrtMeters;
+                    const earnedParkPts =
+                      noiseDist === null || noiseDist === undefined || noiseDist > 200 ? 8 : 4;
+                    const parkActive = Boolean(ov.hasParkWithin1km ?? sig.hasParkWithin1km);
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => patchOverride({ hasParkWithin1km: !parkActive })}
+                        className={`w-full min-h-[44px] px-3.5 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                          parkActive
+                            ? 'bg-emerald-50/70 border-emerald-200 text-slate-900'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-2 whitespace-nowrap">
+                          <span
+                            className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
+                              parkActive
+                                ? 'border-emerald-600 bg-emerald-600 text-white'
+                                : 'border-slate-300 bg-white'
+                            }`}
+                          >
+                            {parkActive && <Check className="w-3 h-3" aria-hidden="true" />}
+                          </span>
+                          <span>Park / Jogging Path (1 km)</span>
+                        </span>
+                        <span
+                          className={`font-mono font-semibold tabular-nums shrink-0 ${
+                            parkActive ? 'text-emerald-700' : 'text-slate-400'
+                          }`}
+                        >
+                          {parkActive
+                            ? earnedParkPts === 8
+                              ? 'Yes · +8 pts'
+                              : 'Yes · +4 pts (near road)'
+                            : 'No'}
+                        </span>
+                      </button>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -1530,13 +1595,22 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                             key={isp}
                             type="button"
                             onClick={() => toggleFiber(isp)}
-                            className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium text-left transition-colors cursor-pointer ${
+                            className={`min-h-[44px] px-3 rounded-xl border text-xs font-medium text-left flex items-center gap-2 transition-colors cursor-pointer ${
                               checked
-                                ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                                ? 'bg-teal-50/70 text-slate-900 border-teal-200'
                                 : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                             }`}
                           >
-                            {isp}
+                            <span
+                              className={`w-4 h-4 rounded-md border flex items-center justify-center shrink-0 ${
+                                checked
+                                  ? 'border-[#0F766E] bg-[#0F766E] text-white'
+                                  : 'border-slate-300 bg-white'
+                              }`}
+                            >
+                              {checked && <Check className="w-3 h-3" aria-hidden="true" />}
+                            </span>
+                            <span className="truncate">{isp}</span>
                           </button>
                         );
                       })}
@@ -1597,7 +1671,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                       type="button"
                       disabled={isVerifying}
                       onClick={onDeepWebVerify}
-                      className="min-h-[42px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white border border-slate-200 shadow-2xs px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 hover:border-slate-300 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                      className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-xl bg-white border border-slate-200 shadow-2xs px-3.5 text-xs font-semibold text-slate-800 hover:bg-slate-50 hover:border-slate-300 disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                     >
                       {isVerifying ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />

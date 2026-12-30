@@ -43,7 +43,7 @@ export const AreaAutocompleteInput: React.FC<AreaAutocompleteInputProps> = ({
   onChange,
   onSelectArea,
   disabled = false,
-  placeholder = 'Where do you want to rent? (e.g., Kapitolyo, Salcedo Village, BGC)',
+  placeholder = 'Search condo or area (e.g., BGC, Makati)',
 }) => {
   const placesLib = useMapsLibrary('places');
   const [suggestions, setSuggestions] = useState<google.maps.places.AutocompleteSuggestion[]>([]);

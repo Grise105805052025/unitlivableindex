@@ -44,8 +44,10 @@ import {
 import {
   computeLivableScorecard,
   getScoreTier,
+  getTrafficTaxDotClass,
   normalizeWeights,
   PERSONA_PRESETS,
+  PILLAR_PALETTE,
   type CbdId,
   type FieldOverrides,
   type PersonaId,
@@ -73,6 +75,7 @@ import {
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstallButton';
 import { PlaceSearchInput, type SelectedLocation } from './components/PlaceSearchInput';
 import { getTierColorClasses, ScoreGauge } from './components/ScoreGauge';
+import { PillarCoverageStrip } from './components/FlipScoreBadge';
 import { PillarDetailSheet } from './components/PillarDetailSheet';
 import { CustomWeightsSheet } from './components/CustomWeightsSheet';
 import { MapExplorer } from './components/MapExplorer';
@@ -198,13 +201,6 @@ function getFireDotClass(tier: string): string {
   }
 }
 
-function getTrafficDotClass(multiplier: number | null): string {
-  if (multiplier === null) return 'bg-slate-300';
-  if (multiplier <= 1.45) return 'bg-emerald-500';
-  if (multiplier <= 2.0) return 'bg-amber-500';
-  if (multiplier <= 2.5) return 'bg-orange-500';
-  return 'bg-red-500';
-}
 
 export default function App() {
   const [tabHistory, setTabHistory] = useState<AppTab[]>(['discover']);
@@ -292,10 +288,7 @@ export default function App() {
   const [refreshedPreviews, setRefreshedPreviews] = useState<
     Record<string, BuildingPreviewProfile>
   >({});
-  const [compareIds, setCompareIds] = useState<string[]>([
-    METRO_MANILA_BENCHMARKS[0].id,
-    METRO_MANILA_BENCHMARKS[1].id,
-  ]);
+  const [compareIds, setCompareIds] = useState<string[]>([]);
 
   // Evaluation progress & feedback state
   const [evalStage, setEvalStage] = useState<string | null>(null);
@@ -356,6 +349,11 @@ export default function App() {
 
   const navigateToTab = useCallback(
     (nextTab: AppTab, options?: { reset?: boolean; scrollTop?: boolean }) => {
+      // Auto-dismiss any open overlays so modals never bleed across tabs
+      setDetailPillar(null);
+      setShowCustomWeights(false);
+      setShareMode(null);
+
       const prev = tabHistoryRef.current;
       const current = prev[prev.length - 1];
       tabScrollRef.current[current] = window.scrollY;
@@ -399,6 +397,10 @@ export default function App() {
   );
 
   const handleMobileBack = useCallback(() => {
+    setDetailPillar(null);
+    setShowCustomWeights(false);
+    setShareMode(null);
+
     const prev = tabHistoryRef.current;
     const current = prev[prev.length - 1];
     tabScrollRef.current[current] = window.scrollY;
@@ -1067,10 +1069,8 @@ export default function App() {
     if (!activeEval) return;
     const toSave: RentalEvaluation = {
       ...activeEval,
-      id: activeEval.isBenchmark
-        ? `saved_${activeEval.id}_${Date.now()}`
-        : activeEval.id || `eval_${Date.now()}`,
-      isBenchmark: false,
+      id: activeEval.id || `eval_${Date.now()}`,
+      isBenchmark: Boolean(activeEval.isBenchmark),
       updatedAt: new Date().toISOString(),
       createdAt: activeEval.createdAt || new Date().toISOString(),
     };
@@ -1087,7 +1087,7 @@ export default function App() {
       setSyncingCloud(true);
       try {
         await saveEvaluationToCloud(user.uid, toSave);
-        showToast('Saved to cloud shortlist');
+        showToast('Saved to cloud');
       } catch (err) {
         console.error('Cloud save error:', err);
         showToast('Saved locally (cloud sync failed)');
@@ -1095,7 +1095,7 @@ export default function App() {
         setSyncingCloud(false);
       }
     } else {
-      showToast('Saved to device shortlist');
+      showToast('Saved on this device');
     }
   }, [activeEval, user, showToast]);
 
@@ -1115,7 +1115,7 @@ export default function App() {
           console.error('Cloud delete error:', err);
         }
       }
-      showToast('Removed from shortlist');
+      showToast('Removed from Saved');
     },
     [user, showToast]
   );
@@ -1199,7 +1199,7 @@ export default function App() {
 
   return (
     <APIProvider apiKey={MAPS_API_KEY} language="en" region="PH">
-      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col pb-20 lg:pb-8">
+      <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col pb-20 md:pb-8">
         {/* Mandatory Case A Google Maps Quota Banner */}
         {quotaReached && (
           <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
@@ -1220,18 +1220,18 @@ export default function App() {
 
         <OfflineIndicator />
 
-        {/* Clean 3-Zone Top App Bar (52px–56px height) */}
+        {/* Clean 3-Zone Top App Bar (56px height) */}
         <header className="sticky top-0 z-30 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200">
-          <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-4 lg:gap-8">
+          <div className="max-w-7xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-3 md:gap-5 lg:gap-8">
             {/* Zone 1: Synchronized directional swap between UN?T logo and mobile contextual Back button */}
             <div className="relative h-11 min-w-[76px] flex items-center shrink-0">
               <button
                 type="button"
                 onClick={() => navigateToTab('discover', { reset: true })}
                 aria-label="UN?T Home"
-                className={`h-7 w-[68px] inline-flex items-center justify-center overflow-hidden shrink-0 cursor-pointer rounded-md transition-[opacity,transform] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] ${
+                className={`min-h-[44px] w-[72px] inline-flex items-center justify-center overflow-hidden shrink-0 cursor-pointer rounded-md transition-[opacity,transform] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] ${
                   showMobileBack
-                    ? 'opacity-0 -translate-x-2.5 duration-150 ease-in pointer-events-none lg:opacity-100 lg:translate-x-0 lg:pointer-events-auto'
+                    ? 'opacity-0 -translate-x-2.5 duration-150 ease-in pointer-events-none md:opacity-100 md:translate-x-0 md:pointer-events-auto'
                     : 'opacity-100 translate-x-0 duration-[260ms] delay-[40ms] ease-[cubic-bezier(0.22,1,0.36,1)] pointer-events-auto'
                 }`}
               >
@@ -1249,7 +1249,7 @@ export default function App() {
                 aria-label={`Back to ${lastBackLabelRef.current}`}
                 aria-hidden={!showMobileBack}
                 tabIndex={showMobileBack ? 0 : -1}
-                className={`lg:hidden absolute left-0 top-1/2 -translate-y-1/2 min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900 hover:text-[#0F766E] whitespace-nowrap shrink-0 cursor-pointer transition-[opacity,transform] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] rounded-lg ${
+                className={`md:hidden absolute left-0 top-1/2 -translate-y-1/2 min-h-[44px] -ml-2 px-2 inline-flex items-center gap-1.5 text-sm font-semibold text-slate-900 hover:text-[#0F766E] whitespace-nowrap shrink-0 cursor-pointer transition-[opacity,transform] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] rounded-lg ${
                   showMobileBack
                     ? 'opacity-100 translate-x-0 duration-[280ms] delay-[40ms] ease-[cubic-bezier(0.22,1,0.36,1)] pointer-events-auto'
                     : 'opacity-0 translate-x-2.5 duration-150 ease-in pointer-events-none'
@@ -1260,31 +1260,36 @@ export default function App() {
               </button>
             </div>
 
-            {/* Zone 2: Desktop single-line text nav links */}
+            {/* Zone 2: Tablet (md+) & Desktop single-line text nav links */}
             <nav
               aria-label="Primary navigation"
-              className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600"
+              className="hidden md:flex items-center gap-4 lg:gap-6 text-xs lg:text-sm font-medium text-slate-600"
             >
               {(
                 [
                   { id: 'discover', label: 'Discover' },
                   { id: 'evaluate', label: 'Evaluate' },
-                  { id: 'map', label: 'Map Explorer' },
-                  { id: 'saved', label: `Shortlist (${savedUnits.length})` },
+                  { id: 'map', label: 'Map', desktopSuffix: ' Explorer' },
+                  { id: 'saved', label: `Saved (${savedUnits.length})` },
                   { id: 'compare', label: `Compare (${comparedUnits.length})` },
-                ] as Array<{ id: AppTab; label: string }>
+                ] as Array<{ id: AppTab; label: string; desktopSuffix?: string }>
               ).map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => navigateToTab(item.id, { reset: true })}
-                  className={`py-1 whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
+                  className={`min-h-[44px] inline-flex items-center whitespace-nowrap shrink-0 border-b-2 transition-colors cursor-pointer ${
                     activeTab === item.id
                       ? 'border-[#0F766E] text-slate-900 font-semibold'
                       : 'border-transparent hover:text-slate-900'
                   }`}
                 >
-                  {item.label}
+                  <span>
+                    {item.label}
+                    {item.desktopSuffix && (
+                      <span className="hidden lg:inline">{item.desktopSuffix}</span>
+                    )}
+                  </span>
                 </button>
               ))}
             </nav>
@@ -1297,7 +1302,7 @@ export default function App() {
                   type="button"
                   onClick={() => void handleSignOut()}
                   title={`Signed in as ${user.email || 'Google user'}`}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {syncingCloud ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F766E]" aria-hidden="true" />
@@ -1314,7 +1319,7 @@ export default function App() {
                   type="button"
                   disabled={signingIn}
                   onClick={() => void handleGoogleSignIn()}
-                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap shrink-0"
+                  className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   {signingIn ? (
                     <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F766E]" aria-hidden="true" />
@@ -1381,7 +1386,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setShowEvalInputs(true)}
-                      className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                      className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs font-semibold text-slate-800 hover:bg-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       <Pencil className="w-3.5 h-3.5 text-[#0F766E]" aria-hidden="true" />
                       <span>Edit / Search</span>
@@ -1410,7 +1415,7 @@ export default function App() {
                         type="button"
                         onClick={() => setShowEvalInputs(false)}
                         aria-label="Hide search inputs"
-                        className="lg:hidden min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 shrink-0 cursor-pointer"
+                        className="lg:hidden min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 shrink-0 cursor-pointer"
                       >
                         <ChevronUp className="w-4 h-4" aria-hidden="true" />
                       </button>
@@ -1420,6 +1425,7 @@ export default function App() {
                   <PlaceSearchInput
                     disabled={Boolean(evalStage)}
                     onSelect={(loc) => {
+                      setShowEvalInputs(false);
                       void runLiveEvaluation(
                         loc,
                         effectiveRentPhp,
@@ -1429,8 +1435,8 @@ export default function App() {
                     }}
                   />
 
-                  {/* Unit Inputs Grid with mobile numeric keypads & inline units */}
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                  {/* Unit Inputs Grid: 2x2 on Mobile & Tablet Landscape (1024px), 4-across on xl+ Desktop */}
+                  <div className="grid grid-cols-2 xl:grid-cols-4 gap-2.5">
                     <label className="block space-y-1">
                       <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">Monthly Rent</span>
                       <div className="relative flex items-center">
@@ -1541,16 +1547,18 @@ export default function App() {
                                 if (selected) {
                                   setActiveEval(null);
                                   setDetailPillar(null);
+                                  setShowEvalInputs(true);
                                 } else {
                                   setActiveEval(bm);
                                   setDraftRentPhp(bm.monthlyRentPhp);
                                   setDraftFloorAreaSqm(bm.floorAreaSqm);
                                   setDraftAreaMedian(bm.areaMedianPricePerSqm);
+                                  setShowEvalInputs(false);
                                 }
                                 setEvalError(null);
                                 setIntelWarning(null);
                               }}
-                              className={`min-h-[40px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
+                              className={`min-h-[44px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                                 selected
                                   ? 'bg-[#0F766E] text-white'
                                   : 'bg-slate-100 text-slate-600 hover:text-slate-900'
@@ -1582,7 +1590,7 @@ export default function App() {
                               activeEval.targetCbdId
                             )
                           }
-                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[#0F766E] hover:bg-teal-50 disabled:opacity-50 cursor-pointer"
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[#0F766E] hover:bg-teal-50 disabled:opacity-50 cursor-pointer"
                         >
                           <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
                           <span>Refresh Live Commute</span>
@@ -1663,20 +1671,20 @@ export default function App() {
                         a sample 6-pillar scorecard.
                       </p>
                     </div>
-                    <div className="pt-1 flex flex-wrap items-center justify-center gap-2">
+                    <div className="pt-2 grid grid-cols-2 sm:inline-flex items-center justify-center gap-2.5 max-w-sm mx-auto">
                       <button
                         type="button"
                         onClick={() => navigateToTab('discover', { reset: true })}
-                        className="min-h-[42px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
+                        className="min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap transition-colors cursor-pointer"
                       >
-                        Browse Discover Feed
+                        Browse Discover
                       </button>
                       <button
                         type="button"
                         onClick={() => navigateToTab('map', { reset: true })}
-                        className="min-h-[42px] px-4 rounded-xl bg-slate-100 text-xs font-semibold text-slate-700 hover:bg-slate-200 transition-colors cursor-pointer"
+                        className="min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap transition-colors cursor-pointer"
                       >
-                        Explore on Map
+                        Explore Map
                       </button>
                     </div>
                   </section>
@@ -1771,6 +1779,7 @@ export default function App() {
                         confidence={scorecard.confidence}
                         availablePillars={scorecard.availablePillarCount}
                         totalPillars={scorecard.totalPillarCount}
+                        personaLabel={activePersonaLabel}
                       />
 
                       {(() => {
@@ -1822,7 +1831,7 @@ export default function App() {
                               </div>
                               <div className="flex items-center gap-1.5">
                                 <span
-                                  className={`w-2 h-2 rounded-full shrink-0 ${getTrafficDotClass(
+                                  className={`w-2 h-2 rounded-full shrink-0 ${getTrafficTaxDotClass(
                                     scorecard.trafficTaxMultiplier
                                   )}`}
                                   aria-hidden="true"
@@ -1870,19 +1879,22 @@ export default function App() {
                                 <Wifi className="w-3 h-3 text-slate-400" aria-hidden="true" />
                                 <span>Fiber ISPs</span>
                               </div>
-                              <div className="flex items-center gap-2">
-                                <div className="flex items-end gap-0.5 h-3.5" aria-hidden="true">
-                                  {[1, 2, 3].map((bar) => (
-                                    <span
-                                      key={bar}
-                                      className={`w-1.5 rounded-xs ${
-                                        bar === 1 ? 'h-1.5' : bar === 2 ? 'h-2.5' : 'h-3.5'
-                                      } ${fiberCount >= bar ? 'bg-[#0F766E]' : 'bg-slate-200'}`}
-                                    />
-                                  ))}
-                                </div>
+                              <div className="flex items-center gap-1.5">
+                                <Wifi
+                                  className={`w-4 h-4 shrink-0 ${
+                                    fiberCount >= 2
+                                      ? 'text-emerald-600'
+                                      : fiberCount === 1
+                                        ? 'text-amber-600'
+                                        : 'text-slate-300'
+                                  }`}
+                                  aria-hidden="true"
+                                />
                                 <span className="font-mono font-bold tabular-nums text-slate-900 text-sm">
                                   {fiberCount}
+                                </span>
+                                <span className="text-[11px] text-slate-500">
+                                  {fiberCount === 1 ? 'provider' : 'providers'}
                                 </span>
                               </div>
                             </div>
@@ -2012,6 +2024,11 @@ export default function App() {
                                 />
                                 <span>{formatFireLabel(String(d.fireRisk))}</span>
                               </span>
+                              {Number(d.outagePenalty) > 0 && (
+                                <span className="text-amber-700 font-medium">
+                                  Outages −{d.outagePenalty}
+                                </span>
+                              )}
                               {Number(d.nightBonus) > 0 && (
                                 <span className="text-emerald-700 font-medium">+10 24/7 safety</span>
                               )}
@@ -2028,7 +2045,7 @@ export default function App() {
                                     label: d.hasHospital ? 'Hospital' : 'Clinic',
                                     Icon: Hospital,
                                   },
-                                  { ok: Boolean(d.hasWaterStation), label: 'Water', Icon: Droplets },
+                                  { ok: Boolean(d.hasWater), label: 'Water', Icon: Droplets },
                                   { ok: Boolean(d.hasLaundry), label: 'Laundry', Icon: Sparkles },
                                   { ok: Boolean(d.hasGym), label: 'Gym', Icon: Dumbbell },
                                 ] as const
@@ -2092,6 +2109,14 @@ export default function App() {
                     })}
                   </div>
 
+                  {/* Read-only Benchmark Reference Summary (keeps user Viewing Notes blank) */}
+                  {activeEval.isBenchmark && activeEval.benchmarkSummary && (
+                    <div className="px-4 sm:px-5 py-3 bg-teal-50/40 border-t border-slate-100 text-xs text-slate-600 leading-relaxed">
+                      <span className="font-semibold text-slate-800">Benchmark Reference:</span>{' '}
+                      {activeEval.benchmarkSummary}
+                    </div>
+                  )}
+
                   {/* Personal Viewing Notes */}
                   <div className="p-4 sm:p-5 bg-slate-50/70 border-t border-slate-100 space-y-2">
                     <label className="block space-y-1.5">
@@ -2122,7 +2147,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => setShowCustomWeights(true)}
-                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[#0F766E] hover:bg-teal-50 cursor-pointer"
+                      className="min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[#0F766E] hover:bg-teal-50 cursor-pointer"
                     >
                       <SlidersHorizontal className="w-3.5 h-3.5" aria-hidden="true" />
                       <span>Custom Sliders</span>
@@ -2137,7 +2162,7 @@ export default function App() {
                           setActivePersona(preset.id);
                           persistPreferences(preset.id, customWeights, effectiveTargetCbdId);
                         }}
-                        className={`min-h-[42px] rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                        className={`min-h-[44px] rounded-lg text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
                           activePersona === preset.id
                             ? 'bg-white text-slate-900 shadow-xs'
                             : 'text-slate-600 hover:text-slate-900'
@@ -2151,12 +2176,12 @@ export default function App() {
                   {/* Proportional 6-segment visual weight bar */}
                   {(() => {
                     const segs = [
-                      { key: 'S1', label: 'Value', pct: Math.round(activeWeights.w1 * 100), fill: 'fill-[#0F766E]', dot: 'bg-[#0F766E]' },
-                      { key: 'S2', label: 'Mobility', pct: Math.round(activeWeights.w2 * 100), fill: 'fill-sky-600', dot: 'bg-sky-600' },
-                      { key: 'S3', label: 'Hazards', pct: Math.round(activeWeights.w3 * 100), fill: 'fill-amber-500', dot: 'bg-amber-500' },
-                      { key: 'S4', label: 'Walk', pct: Math.round(activeWeights.w4 * 100), fill: 'fill-violet-600', dot: 'bg-violet-600' },
-                      { key: 'S5', label: 'Reviews', pct: Math.round(activeWeights.w5 * 100), fill: 'fill-rose-500', dot: 'bg-rose-500' },
-                      { key: 'S6', label: 'Fiber', pct: Math.round(activeWeights.w6 * 100), fill: 'fill-cyan-500', dot: 'bg-cyan-500' },
+                      { key: 'S1' as const, label: 'Value', pct: Math.round(activeWeights.w1 * 100) },
+                      { key: 'S2' as const, label: 'Mobility', pct: Math.round(activeWeights.w2 * 100) },
+                      { key: 'S3' as const, label: 'Hazards', pct: Math.round(activeWeights.w3 * 100) },
+                      { key: 'S4' as const, label: 'Walk', pct: Math.round(activeWeights.w4 * 100) },
+                      { key: 'S5' as const, label: 'Reviews', pct: Math.round(activeWeights.w5 * 100) },
+                      { key: 'S6' as const, label: 'Fiber', pct: Math.round(activeWeights.w6 * 100) },
                     ];
                     let offset = 0;
                     return (
@@ -2177,7 +2202,7 @@ export default function App() {
                                 y="0"
                                 width={seg.pct}
                                 height="5"
-                                className={seg.fill}
+                                fill={PILLAR_PALETTE[seg.key].accentHex}
                               />
                             );
                           })}
@@ -2185,7 +2210,7 @@ export default function App() {
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
                           {segs.map((seg) => (
                             <span key={seg.key} className="inline-flex items-center gap-1 font-mono tabular-nums">
-                              <span className={`w-2 h-2 rounded-full ${seg.dot}`} aria-hidden="true" />
+                              <span className={`w-2 h-2 rounded-full ${PILLAR_PALETTE[seg.key].dotClass}`} aria-hidden="true" />
                               <span className="font-sans text-slate-500">{seg.label}</span>
                               <strong className="text-slate-800">{seg.pct}%</strong>
                             </span>
@@ -2225,33 +2250,33 @@ export default function App() {
           {/* FULL MAP TAB */}
           {visitedTabs.map && (
             <div
-              className={activeTab === 'map' ? `space-y-4 ${activePageMotionClass}` : 'hidden'}
+              className={activeTab === 'map' ? `space-y-3 ${activePageMotionClass}` : 'hidden'}
               aria-hidden={activeTab !== 'map'}
             >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h1 className="text-lg font-bold text-slate-900">
-                    {activeEval ? activeEval.buildingName : 'Metro Manila Explorer'}
-                  </h1>
-                  <p className="text-xs text-slate-500">
-                    {activeEval && scorecard ? (
-                      <>
-                        {activeEval.address} · UN?T Score{' '}
-                        <strong className="font-mono text-slate-900">
-                          {scorecard.livableIndex}/100
-                        </strong>
-                      </>
-                    ) : (
-                      'Tap Drop Pin to score any condo or neighborhood on the map.'
+              <div className="flex items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <h1 className="text-base sm:text-lg font-bold text-slate-900 truncate">
+                      {activeEval ? activeEval.buildingName : 'Metro Manila Explorer'}
+                    </h1>
+                    {activeEval && scorecard && (
+                      <span className="shrink-0 text-xs font-mono font-bold tabular-nums text-[#0F766E] bg-teal-50 border border-teal-200/80 rounded-lg px-2 py-0.5 whitespace-nowrap">
+                        {scorecard.livableIndex}/100
+                      </span>
                     )}
+                  </div>
+                  <p className="text-xs text-slate-500 truncate">
+                    {activeEval
+                      ? activeEval.address
+                      : 'Tap Drop Pin to score any condo or neighborhood on the map.'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => navigateToTab('evaluate', { reset: true })}
-                  className="min-h-[40px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="min-h-[44px] px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {activeEval ? 'Back to Scorecard' : 'Go to Evaluate'}
+                  {activeEval ? 'Scorecard' : 'Evaluate'}
                 </button>
               </div>
 
@@ -2277,166 +2302,237 @@ export default function App() {
             </div>
           )}
 
-          {/* SAVED SHORTLIST TAB */}
-          {visitedTabs.saved && (
-            <div
-              className={activeTab === 'saved' ? `space-y-5 ${activePageMotionClass}` : 'hidden'}
-              aria-hidden={activeTab !== 'saved'}
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h1 className="text-lg sm:text-xl font-bold text-slate-900">Saved Rentals & Benchmarks</h1>
-                  <p className="text-xs text-slate-500">
-                    {user
-                      ? `Synced to your Google account · ${savedUnits.length} saved unit${savedUnits.length === 1 ? '' : 's'}`
-                      : `Stored locally on this device · Sign in to sync across Android and desktop`}
-                  </p>
-                </div>
-                {comparedUnits.length >= 2 && (
-                  <button
-                    type="button"
-                    onClick={() => navigateToTab('compare')}
-                    className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#0F766E] px-4 text-xs sm:text-sm font-semibold text-white hover:bg-[#115E59]"
-                  >
-                    <Columns2 className="w-4 h-4" aria-hidden="true" />
-                    <span>Compare Selected ({comparedUnits.length})</span>
-                  </button>
-                )}
-              </div>
+          {/* SAVED UNITS & BENCHMARKS TAB */}
+          {visitedTabs.saved && (() => {
+            const savedIds = new Set(savedUnits.map((u) => u.id));
+            const referenceBenchmarks = METRO_MANILA_BENCHMARKS.filter(
+              (bm) => !savedIds.has(bm.id)
+            );
 
-              {savedUnits.length === 0 && (
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-2">
-                  <div className="text-sm font-bold text-slate-900">No saved units yet</div>
-                  <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    Search any condo in the Evaluate tab and tap <strong>Save Unit</strong> to build your viewing shortlist. Meanwhile, you can compare the Metro Manila benchmarks below.
-                  </p>
-                </div>
-              )}
+            const renderUnitCard = (unit: RentalEvaluation, isSaved: boolean) => {
+              const sc = computeLivableScorecard(unit, activeWeights);
+              const colors = getTierColorClasses(sc.tier);
+              const selectedForCompare = compareIds.includes(unit.id);
+              const displayNote = unit.notes || unit.benchmarkSummary || '';
+              const isLongNote = displayNote.length > 130;
+              const isExpanded = Boolean(expandedSavedNotes[unit.id]);
 
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                {allComparablePool.map((unit) => {
-                  const sc = computeLivableScorecard(unit, activeWeights);
-                  const colors = getTierColorClasses(sc.tier);
-                  const selectedForCompare = compareIds.includes(unit.id);
-                  const isSaved = savedUnits.some((s) => s.id === unit.id);
-                  return (
-                    <div
-                      key={unit.id}
-                      className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col justify-between gap-4"
-                    >
-                      <div className="space-y-2.5">
-                        {/* Clean title-first header with compact status + score strip */}
-                        <div className="space-y-1">
-                          <div className="flex items-center justify-between gap-3">
-                            <span className="text-[11px] font-medium text-slate-500">
-                              {isSaved ? 'Saved Unit' : 'Sample Benchmark'}
-                            </span>
-                            <div className="flex items-baseline gap-1.5 shrink-0">
-                              <span className="text-xl font-mono font-bold tabular-nums text-slate-900">
-                                {sc.livableIndex}
-                              </span>
-                              <span className={`text-[11px] font-semibold ${colors.text}`}>{sc.tier}</span>
-                            </div>
-                          </div>
-                          <h3 className="text-base font-bold text-slate-900 leading-snug">
-                            {unit.buildingName}
-                          </h3>
-                          <p className="text-xs text-slate-500 leading-snug">{unit.barangay}</p>
+              return (
+                <div
+                  key={unit.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-[11px] font-medium text-slate-500">
+                          {isSaved
+                            ? unit.isBenchmark
+                              ? 'Saved Benchmark'
+                              : 'Saved Unit'
+                            : 'Sample Benchmark'}
+                        </span>
+                        <div className="flex items-baseline gap-1.5 shrink-0">
+                          <span className="text-xl font-mono font-bold tabular-nums text-slate-900">
+                            {sc.livableIndex}
+                          </span>
+                          <span className={`text-[11px] font-semibold ${colors.text}`}>
+                            {sc.tier}
+                          </span>
                         </div>
-
-                        <div className="text-xs font-mono tabular-nums text-slate-600">
-                          ₱{unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm · ₱{sc.pricePerSqm}/sqm
-                        </div>
-
-                        <div className="grid grid-cols-6 gap-1 pt-0.5 text-center font-mono text-[11px] tabular-nums">
-                          {(['S1', 'S2', 'S3', 'S4', 'S5', 'S6'] as const).map((k) => {
-                            const pScore = sc.pillars[k].score;
-                            const pColors = getTierColorClasses(getScoreTier(pScore));
-                            return (
-                              <div
-                                key={k}
-                                className="bg-slate-50 rounded-lg pt-1.5 pb-1 px-1 border border-slate-100 flex flex-col items-center gap-1"
-                              >
-                                <div className="text-[10px] text-slate-400 leading-none">{k}</div>
-                                <div className="font-bold text-slate-800 leading-none">
-                                  {pScore ?? '—'}
-                                </div>
-                                <span className={`w-full h-1 rounded-full ${pColors.bar}`} aria-hidden="true" />
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        {unit.notes && (() => {
-                          const isLong = unit.notes.length > 130;
-                          const isExpanded = Boolean(expandedSavedNotes[unit.id]);
-                          return (
-                            <div className="pt-1 space-y-1">
-                              <p className="text-xs text-slate-600 leading-relaxed">
-                                {isLong && !isExpanded ? `${unit.notes.slice(0, 128).trimEnd()}…` : unit.notes}
-                              </p>
-                              {isLong && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setExpandedSavedNotes((prev) => ({
-                                      ...prev,
-                                      [unit.id]: !prev[unit.id],
-                                    }))
-                                  }
-                                  className="text-[11px] font-semibold text-[#0F766E] hover:underline cursor-pointer"
-                                >
-                                  {isExpanded ? 'Show less' : 'Read full note'}
-                                </button>
-                              )}
-                            </div>
-                          );
-                        })()}
                       </div>
+                      <h3 className="text-base font-bold text-slate-900 leading-snug">
+                        {unit.buildingName}
+                      </h3>
+                      <p className="text-xs text-slate-500 leading-snug">{unit.barangay}</p>
+                    </div>
 
-                      <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setActiveEval(unit);
-                              setShowEvalInputs(false);
-                              navigateToTab('evaluate', { scrollTop: true });
-                            }}
-                            className="min-h-[42px] px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
-                          >
-                            Open
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => toggleCompareId(unit.id)}
-                            className={`min-h-[42px] px-3.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
-                              selectedForCompare
-                                ? 'bg-teal-50 border-[#0F766E] text-[#0F766E]'
-                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                            }`}
-                          >
-                            {selectedForCompare ? 'In Compare' : 'Compare'}
-                          </button>
-                        </div>
+                    <div className="text-xs font-mono tabular-nums text-slate-600">
+                      ₱{unit.monthlyRentPhp.toLocaleString()}/mo · {unit.floorAreaSqm} sqm · ₱
+                      {sc.pricePerSqm.toLocaleString()}/sqm
+                    </div>
 
-                        {isSaved && (
+                    <PillarCoverageStrip
+                      completeness="complete"
+                      pillars={{
+                        S1: sc.pillars.S1.score,
+                        S2: sc.pillars.S2.score,
+                        S3: sc.pillars.S3.score,
+                        S4: sc.pillars.S4.score,
+                        S5: sc.pillars.S5.score,
+                        S6: sc.pillars.S6.score,
+                      }}
+                      hideSubtext
+                    />
+
+                    {displayNote && (
+                      <div className="pt-0.5 space-y-1">
+                        <p className="text-xs text-slate-600 leading-relaxed">
+                          {isLongNote && !isExpanded
+                            ? `${displayNote.slice(0, 128).trimEnd()}…`
+                            : displayNote}
+                        </p>
+                        {isLongNote && (
                           <button
                             type="button"
-                            onClick={() => void handleDeleteSaved(unit.id)}
-                            aria-label={`Delete ${unit.buildingName}`}
-                            className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                            onClick={() =>
+                              setExpandedSavedNotes((prev) => ({
+                                ...prev,
+                                [unit.id]: !prev[unit.id],
+                              }))
+                            }
+                            className="min-h-[44px] -my-2 inline-flex items-center text-[11px] font-semibold text-[#0F766E] hover:underline cursor-pointer"
                           >
-                            <Trash2 className="w-4 h-4" />
+                            {isExpanded ? 'Show less' : 'Read full note'}
                           </button>
                         )}
                       </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 pt-3 border-t border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveEval(unit);
+                          setShowEvalInputs(false);
+                          navigateToTab('evaluate', { scrollTop: true });
+                        }}
+                        className="min-h-[44px] px-4 rounded-xl bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800 cursor-pointer"
+                      >
+                        Open
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => toggleCompareId(unit.id)}
+                        className={`min-h-[44px] px-3.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                          selectedForCompare
+                            ? 'bg-teal-50 border-[#0F766E] text-[#0F766E]'
+                            : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                        }`}
+                      >
+                        {selectedForCompare ? 'In Compare' : 'Compare'}
+                      </button>
                     </div>
-                  );
-                })}
+
+                    {isSaved && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteSaved(unit.id)}
+                        aria-label={`Delete ${unit.buildingName}`}
+                        className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-400 hover:text-red-600 hover:bg-red-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            };
+
+            return (
+              <div
+                className={activeTab === 'saved' ? `space-y-6 ${activePageMotionClass}` : 'hidden'}
+                aria-hidden={activeTab !== 'saved'}
+              >
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-lg sm:text-xl font-bold text-slate-900">
+                      Saved Units &amp; Benchmarks
+                    </h1>
+                    <p className="text-xs text-slate-500">
+                      {user
+                        ? `Synced to your Google account · ${savedUnits.length} saved unit${savedUnits.length === 1 ? '' : 's'}`
+                        : `Stored locally on this device · Sign in to sync across mobile and desktop`}
+                    </p>
+                  </div>
+                  {comparedUnits.length >= 2 && (
+                    <button
+                      type="button"
+                      onClick={() => navigateToTab('compare')}
+                      className="min-h-[44px] inline-flex items-center gap-2 rounded-xl bg-[#0F766E] px-4 text-xs sm:text-sm font-semibold text-white hover:bg-[#115E59] whitespace-nowrap cursor-pointer"
+                    >
+                      <Columns2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                      <span>Compare Selected ({comparedUnits.length})</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Section 1: User's Saved Units */}
+                <section className="space-y-3">
+                  <div className="flex items-baseline justify-between gap-2 border-b border-slate-200 pb-2">
+                    <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-700">
+                      Your Saved Units ({savedUnits.length})
+                    </h2>
+                    {comparedUnits.length === 1 && (
+                      <span className="text-[11px] text-[#0F766E] font-medium">
+                        Select 1 more unit to compare
+                      </span>
+                    )}
+                  </div>
+
+                  {savedUnits.length === 0 ? (
+                    <div className="bg-white border border-slate-200 rounded-2xl p-6 text-center space-y-3">
+                      <div className="text-sm font-bold text-slate-900">No saved units yet</div>
+                      <p className="text-xs text-slate-500 max-w-md mx-auto leading-relaxed">
+                        Score a listing from Discover or Evaluate and tap <strong>Save Unit</strong>{' '}
+                        to keep it here for side-by-side comparison.
+                      </p>
+                      <div className="flex flex-wrap justify-center gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={() => navigateToTab('discover', { reset: true })}
+                          className="min-h-[44px] px-4 rounded-xl bg-[#0F766E] text-xs font-semibold text-white hover:bg-[#115E59] cursor-pointer"
+                        >
+                          Browse Discover
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => navigateToTab('evaluate', { reset: true })}
+                          className="min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          Evaluate a Building
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {savedUnits.map((unit) => renderUnitCard(unit, true))}
+                    </div>
+                  )}
+                </section>
+
+                {/* Section 2: Metro Manila Reference Benchmarks */}
+                {referenceBenchmarks.length > 0 && (
+                  <section className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-2">
+                      <h2 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
+                        Metro Manila Reference Benchmarks ({referenceBenchmarks.length})
+                      </h2>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCompareIds([
+                            METRO_MANILA_BENCHMARKS[0].id,
+                            METRO_MANILA_BENCHMARKS[1].id,
+                          ]);
+                          navigateToTab('compare');
+                        }}
+                        className="min-h-[44px] -my-2 inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[#0F766E] hover:bg-teal-50 whitespace-nowrap cursor-pointer"
+                      >
+                        <Columns2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>Compare Sample Benchmarks</span>
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {referenceBenchmarks.map((bm) => renderUnitCard(bm, false))}
+                    </div>
+                  </section>
+                )}
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* COMPARE TAB */}
           {visitedTabs.compare && (
@@ -2464,10 +2560,10 @@ export default function App() {
           )}
         </main>
 
-        {/* Mobile Fixed Bottom Navigation Bar (Android Thumb-Zone Pattern) */}
+        {/* Mobile Fixed Bottom Navigation Bar (hidden at md+ where top nav takes over) */}
         <nav
           aria-label="Mobile navigation"
-          className="lg:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
+          className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
         >
           <div className="grid grid-cols-4 h-16 items-center">
             {(
@@ -2575,11 +2671,11 @@ export default function App() {
           />
         )}
 
-        {/* Non-blocking Confirmation Toast */}
+        {/* Non-blocking Top-Center Confirmation Toast (never collides with sheets or mobile nav) */}
         {toast && (
           <div
             role="status"
-            className="fixed bottom-20 lg:bottom-6 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium whitespace-nowrap"
+            className="fixed top-16 left-1/2 -translate-x-1/2 z-50 bg-slate-900 text-white px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium whitespace-nowrap"
           >
             {toast}
           </div>

@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
   ArrowRight,
   Car,
@@ -13,6 +12,7 @@ import {
 } from 'lucide-react';
 import {
   computeLivableScorecard,
+  getTrafficTaxDotClass,
   type FaultProximityTier,
   type FireRiskTier,
   type FloodRiskTier,
@@ -21,7 +21,7 @@ import {
   type RentalEvaluation,
 } from '../lib/scoring';
 import { getCbdById } from '../lib/benchmarks';
-import { getTierColorClasses } from './ScoreGauge';
+import { getScoreBarFillClass, getTierColorClasses } from './ScoreGauge';
 import { CompareStoryDeck } from './CompareStoryDeck';
 
 type CompareDisplayMode = 'standard' | 'story';
@@ -38,13 +38,6 @@ interface CompareViewProps {
   onShareComparison: () => void;
 }
 
-function getScoreBarFill(score: number | null): string {
-  if (score === null) return 'fill-slate-300';
-  if (score >= 80) return 'fill-[#0F766E]';
-  if (score >= 65) return 'fill-amber-500';
-  if (score >= 50) return 'fill-orange-500';
-  return 'fill-red-600';
-}
 
 function formatFloodLabel(tier: FloodRiskTier): string {
   if (tier === 'low') return 'Low';
@@ -74,12 +67,6 @@ function getFaultDotClass(tier: FaultProximityTier): string {
   return 'bg-slate-300';
 }
 
-function getTrafficDotClass(mult: number | null): string {
-  if (mult === null) return 'bg-slate-300';
-  if (mult <= 1.4) return 'bg-emerald-500';
-  if (mult <= 1.8) return 'bg-amber-500';
-  return 'bg-red-500';
-}
 
 function formatFireLabel(tier?: FireRiskTier): string {
   if (tier === 'low') return 'Low';
@@ -104,7 +91,9 @@ function getWalkAnchors(unit: RentalEvaluation) {
     { label: 'Pharmacy', ok: ov.hasPharmacy15Min ?? sig.hasPharmacy15Min },
     {
       label: 'Hospital',
-      ok: Boolean(ov.hasHospital2km ?? sig.hasHospital2km ?? ov.hasUrgentClinic1km ?? sig.hasUrgentClinic1km),
+      ok:
+        Boolean(ov.hasHospital2km ?? sig.hasHospital2km) ||
+        Boolean(ov.hasUrgentClinic1km ?? sig.hasUrgentClinic1km),
     },
     { label: 'Water', ok: ov.hasWaterStation15Min ?? sig.hasWaterStation15Min ?? sig.hasLaundryWater15Min },
     { label: 'Laundry', ok: ov.hasLaundry15Min ?? sig.hasLaundry15Min ?? sig.hasLaundryWater15Min },
@@ -134,7 +123,7 @@ function renderCompactPillarCue(
     return (
       <div className="text-[11px] text-slate-600 mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 leading-snug">
         <span className="inline-flex items-center gap-1 font-mono tabular-nums">
-          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getTrafficDotClass(rush)}`} />
+          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${getTrafficTaxDotClass(rush)}`} />
           {rush !== null ? `${rush.toFixed(2)}x rush` : 'No rush data'}
         </span>
         {typeof rWalk === 'number' && typeof rBrgy === 'number' && rBrgy > 0 ? (
@@ -214,16 +203,13 @@ export const CompareView: React.FC<CompareViewProps> = ({
     }
   });
 
-  const toggleDisplayMode = () => {
-    setDisplayMode((prev) => {
-      const next: CompareDisplayMode = prev === 'standard' ? 'story' : 'standard';
-      try {
-        localStorage.setItem(COMPARE_MODE_STORAGE_KEY, next);
-      } catch {
-        // Ignore storage errors
-      }
-      return next;
-    });
+  const selectDisplayMode = (next: CompareDisplayMode) => {
+    setDisplayMode(next);
+    try {
+      localStorage.setItem(COMPARE_MODE_STORAGE_KEY, next);
+    } catch {
+      // Ignore storage errors
+    }
   };
 
   if (units.length < 2) {
@@ -231,7 +217,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
       <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 text-center space-y-3">
         <h2 className="text-lg font-bold text-slate-900">Compare 2 to 3 Rentals Side by Side</h2>
         <p className="text-sm text-slate-600 max-w-md mx-auto">
-          Select at least two saved or benchmark units from your shortlist to compare true PHP/sqm value, commute Traffic Tax, flood risk, and building sentiment under the <strong>{personaLabel}</strong> persona.
+          Select at least two saved or benchmark units from your Saved list to compare true ₱/sqm value, commute Traffic Tax, flood risk, and building sentiment under the <strong>{personaLabel}</strong> persona.
         </p>
         <button
           type="button"
@@ -256,36 +242,71 @@ export const CompareView: React.FC<CompareViewProps> = ({
   const isTwoUnitPortrait = rows.length === 2;
 
   return (
-    <div className="space-y-4 pb-16 lg:pb-14">
+    <div className="space-y-4 pb-6">
       {/* Header & Responsive Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div className="min-w-0">
           <h2 className="text-lg font-bold text-slate-900">Side-by-Side Comparison</h2>
           <p className="text-xs text-slate-500">
             Scored under <strong className="text-slate-700">{personaLabel}</strong> ·{' '}
             {displayMode === 'story'
               ? 'Story Mode — swipe or step through each category.'
-              : 'Standard View — highlighted metrics mark the leader.'}
+              : 'Matrix View — highlighted metrics mark the leader.'}
           </p>
         </div>
-        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto shrink-0">
-          <button
-            type="button"
-            onClick={onShareComparison}
-            className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-[#0F766E] text-xs font-semibold text-white hover:bg-[#115E59] whitespace-nowrap transition-colors"
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full lg:w-auto shrink-0">
+          {/* Segmented View Mode Switcher (replaces floating FAB) */}
+          <div
+            role="group"
+            aria-label="Comparison view mode"
+            className="grid grid-cols-2 sm:inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200/70"
           >
-            <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span className="sm:hidden">Share</span>
-            <span className="hidden sm:inline">Share Comparison</span>
-          </button>
-          <button
-            type="button"
-            onClick={onGoToSaved}
-            className="min-h-[44px] inline-flex items-center justify-center px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap transition-colors"
-          >
-            <span className="sm:hidden">Edit ({units.length}/3)</span>
-            <span className="hidden sm:inline">Edit Selection ({units.length}/3)</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => selectDisplayMode('standard')}
+              aria-pressed={displayMode === 'standard'}
+              className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                displayMode === 'standard'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <LayoutList className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Matrix</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => selectDisplayMode('story')}
+              aria-pressed={displayMode === 'story'}
+              className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                displayMode === 'story'
+                  ? 'bg-white text-slate-900 shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <GalleryHorizontalEnd className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>Story Mode</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 sm:flex sm:items-center gap-2">
+            <button
+              type="button"
+              onClick={onShareComparison}
+              className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 rounded-xl bg-[#0F766E] text-xs font-semibold text-white hover:bg-[#115E59] whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+              <span>Share</span>
+            </button>
+            <button
+              type="button"
+              onClick={onGoToSaved}
+              className="min-h-[44px] inline-flex items-center justify-center px-3.5 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <span>Edit ({units.length}/3)</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -295,7 +316,6 @@ export const CompareView: React.FC<CompareViewProps> = ({
           personaLabel={personaLabel}
           isActive={isActive}
           onSelectUnit={onSelectUnit}
-          onShareComparison={onShareComparison}
         />
       ) : (
         <>
@@ -332,7 +352,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                           type="button"
                           onClick={() => onRemoveFromCompare(unit.id)}
                           aria-label={`Remove ${unit.buildingName} from comparison`}
-                          className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 shrink-0 transition-colors"
+                          className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-red-600 shrink-0 transition-colors"
                         >
                           <X className="w-4 h-4" aria-hidden="true" />
                         </button>
@@ -452,7 +472,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                       </span>
                       {isBestRate && (
                         <span className="text-[11px] font-semibold text-[#0F766E] shrink-0">
-                          Best
+                          Best Rate
                         </span>
                       )}
                     </div>
@@ -527,7 +547,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                             width={barPct}
                             height="6"
                             rx="3"
-                            className={getScoreBarFill(p.score)}
+                            className={getScoreBarFillClass(p.score)}
                           />
                         </svg>
                         {renderCompactPillarCue(key, unit, scorecard)}
@@ -560,7 +580,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                     </div>
                     <div className="inline-flex items-center gap-1.5 text-xs font-mono font-semibold tabular-nums text-slate-800 leading-snug">
                       <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${getTrafficDotClass(scorecard.trafficTaxMultiplier)}`}
+                        className={`w-2 h-2 rounded-full shrink-0 ${getTrafficTaxDotClass(scorecard.trafficTaxMultiplier)}`}
                         aria-hidden="true"
                       />
                       <span>
@@ -687,7 +707,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onRemoveFromCompare(unit.id)}
-                        className="text-[11px] font-medium text-slate-400 hover:text-red-600 shrink-0 px-1.5 py-0.5"
+                        className="min-h-[44px] -mt-2 -mr-1.5 inline-flex items-center text-[11px] font-medium text-slate-400 hover:text-red-600 shrink-0 px-2"
                       >
                         Remove
                       </button>
@@ -730,7 +750,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                       </span>
                       {isBestRate && (
                         <span className="text-[11px] font-sans font-semibold text-[#0F766E]">
-                          Best rate
+                          Best Rate
                         </span>
                       )}
                     </div>
@@ -769,7 +789,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                             {isBest ? (
                               <span className="font-sans font-semibold text-[#0F766E]">Leader · </span>
                             ) : null}
-                            wt {Math.round(p.effectiveWeight * 100)}%
+                            {Math.round(p.effectiveWeight * 100)}% wt
                           </span>
                         </div>
                         <svg
@@ -785,7 +805,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                             width={barPct}
                             height="6"
                             rx="3"
-                            className={getScoreBarFill(p.score)}
+                            className={getScoreBarFillClass(p.score)}
                           />
                         </svg>
                         {renderCompactPillarCue(key, unit, scorecard)}
@@ -805,7 +825,7 @@ export const CompareView: React.FC<CompareViewProps> = ({
                     <span className="inline-flex items-center gap-1.5">
                       <Car className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                       <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${getTrafficDotClass(scorecard.trafficTaxMultiplier)}`}
+                        className={`w-2 h-2 rounded-full shrink-0 ${getTrafficTaxDotClass(scorecard.trafficTaxMultiplier)}`}
                         aria-hidden="true"
                       />
                       <span>
@@ -878,35 +898,6 @@ export const CompareView: React.FC<CompareViewProps> = ({
       </div>
         </>
       )}
-
-      {/* Bottom-Right Floating Action Button to switch Standard <-> Story Mode */}
-      {isActive &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <button
-            type="button"
-            onClick={toggleDisplayMode}
-            aria-label={
-              displayMode === 'standard'
-                ? 'Switch to Story Mode card deck'
-                : 'Switch to Standard comparison view'
-            }
-            className="animate-fab-enter fixed right-4 bottom-20 lg:bottom-6 lg:right-6 z-30 min-h-[48px] inline-flex items-center gap-2 rounded-full bg-slate-900 px-4 text-xs font-semibold text-white shadow-lg shadow-slate-900/20 hover:bg-slate-800 active:scale-[0.98] whitespace-nowrap transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] focus-visible:ring-offset-2"
-          >
-            {displayMode === 'standard' ? (
-              <>
-                <GalleryHorizontalEnd className="w-4 h-4 shrink-0 text-teal-300" aria-hidden="true" />
-                <span>Story Mode</span>
-              </>
-            ) : (
-              <>
-                <LayoutList className="w-4 h-4 shrink-0 text-teal-300" aria-hidden="true" />
-                <span>Standard</span>
-              </>
-            )}
-          </button>,
-          document.body
-        )}
     </div>
   );
 };

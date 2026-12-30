@@ -224,89 +224,53 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
 
   return (
     <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden flex flex-col">
-      {/* Layer filter toolbar: label above chip rail, separate clean action strip */}
-      <div className="px-3.5 py-3 border-b border-slate-100 space-y-2.5">
-        {evaluation && (
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-              Nearby Layers
+      {/* Compact layer filter strip (only shown when a unit is loaded) */}
+      {evaluation && (
+        <div className="px-3.5 py-2 border-b border-slate-100">
+          <div className="relative">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6">
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'transit', label: 'Transit' },
+                  { id: 'grocery', label: 'Grocery' },
+                  { id: 'convenience', label: '24/7' },
+                  { id: 'pharmacy', label: 'Pharmacy' },
+                  { id: 'hospital', label: 'Hospital' },
+                  { id: 'water', label: 'Water' },
+                  { id: 'laundry', label: 'Laundry' },
+                  { id: 'gym', label: 'Gym' },
+                  { id: 'park', label: 'Parks' },
+                ] as Array<{ id: LayerCategory; label: string }>
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveLayer(tab.id)}
+                  className={`min-h-[44px] px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    activeLayer === tab.id
+                      ? 'bg-[#0F766E] text-white'
+                      : 'bg-slate-100 text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
-            <div className="relative">
-              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pr-6 py-0.5">
-                {(
-                  [
-                    { id: 'all', label: 'All' },
-                    { id: 'transit', label: 'Transit' },
-                    { id: 'grocery', label: 'Grocery' },
-                    { id: 'convenience', label: '24/7' },
-                    { id: 'pharmacy', label: 'Pharmacy' },
-                    { id: 'hospital', label: 'Hospital' },
-                    { id: 'water', label: 'Water' },
-                    { id: 'laundry', label: 'Laundry' },
-                    { id: 'gym', label: 'Gym' },
-                    { id: 'park', label: 'Parks' },
-                  ] as Array<{ id: LayerCategory; label: string }>
-                ).map((tab) => (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveLayer(tab.id)}
-                    className={`min-h-[40px] px-3 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                      activeLayer === tab.id
-                        ? 'bg-[#0F766E] text-white'
-                        : 'bg-slate-100 text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    {tab.label}
-                  </button>
-                ))}
-              </div>
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white to-transparent"
-              />
-            </div>
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-white to-transparent"
+            />
           </div>
-        )}
-
-        {(nearestTransit || onMapClickEvaluate) && (
-          <div className="flex flex-wrap items-center gap-2 pt-0.5">
-            {nearestTransit && (
-              <button
-                type="button"
-                onClick={() => setShowTransitRoute((prev) => !prev)}
-                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                  showTransitRoute
-                    ? 'bg-slate-900 text-white'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Footprints className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{showTransitRoute ? 'Hide Walk Route' : 'Walk to Transit'}</span>
-              </button>
-            )}
-            {onMapClickEvaluate && (
-              <button
-                type="button"
-                onClick={() => setPinMode((prev) => !prev)}
-                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-                  pinMode
-                    ? 'bg-amber-600 text-white'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>{pinMode ? 'Tap Map to Score' : 'Drop Pin'}</span>
-              </button>
-            )}
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Explicit sized map container (CF2) */}
       <div
         className={`relative w-full ${
-          compact ? 'h-[360px] lg:h-[520px]' : 'h-[calc(100vh-15rem)] min-h-[420px] lg:h-[620px]'
+          compact
+            ? 'h-[380px] lg:h-[520px]'
+            : 'h-[calc(100dvh-13rem)] min-h-[480px] lg:h-[640px]'
         }`}
       >
         <GoogleMap
@@ -366,16 +330,58 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
           })}
         </GoogleMap>
 
+        {/* Floating map action controls (reclaims vertical height on mobile) */}
+        {(nearestTransit || onMapClickEvaluate) && (
+          <div className="absolute top-3 left-3 right-14 z-10 flex flex-wrap items-center gap-2 pointer-events-none">
+            {nearestTransit && (
+              <button
+                type="button"
+                onClick={() => setShowTransitRoute((prev) => !prev)}
+                className={`pointer-events-auto min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold shadow-sm backdrop-blur-sm whitespace-nowrap transition-colors cursor-pointer ${
+                  showTransitRoute
+                    ? 'bg-slate-900 text-white'
+                    : 'border border-slate-200 bg-white/95 text-slate-700 hover:bg-white'
+                }`}
+              >
+                <Footprints className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{showTransitRoute ? 'Hide Walk Route' : 'Walk to Transit'}</span>
+              </button>
+            )}
+            {onMapClickEvaluate && (
+              <button
+                type="button"
+                onClick={() => setPinMode((prev) => !prev)}
+                className={`pointer-events-auto min-h-[44px] inline-flex items-center gap-1.5 px-3.5 rounded-xl text-xs font-semibold shadow-sm backdrop-blur-sm whitespace-nowrap transition-colors cursor-pointer ${
+                  pinMode
+                    ? 'bg-amber-600 text-white'
+                    : 'border border-slate-200 bg-white/95 text-slate-700 hover:bg-white'
+                }`}
+              >
+                <Navigation className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{pinMode ? 'Tap Map to Score' : 'Drop Pin'}</span>
+              </button>
+            )}
+          </div>
+        )}
+
         {!evaluation && (
           <div className="pointer-events-none absolute bottom-3 left-3 right-3 sm:right-auto sm:max-w-xs bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl px-3.5 py-2.5 shadow-sm text-xs text-slate-600 leading-relaxed">
-            Search a condo in <strong className="text-slate-900">Evaluate</strong> or tap{' '}
-            <strong className="text-slate-900">Drop Pin</strong> to score any Metro Manila spot.
+            {compact ? (
+              <>
+                Search a condo above or tap <strong className="text-slate-900">Drop Pin</strong> to score any Metro Manila spot.
+              </>
+            ) : (
+              <>
+                Search a condo in <strong className="text-slate-900">Evaluate</strong> or tap{' '}
+                <strong className="text-slate-900">Drop Pin</strong> to score any Metro Manila spot.
+              </>
+            )}
           </div>
         )}
 
         {/* Walking route summary chip */}
         {routeMetrics && nearestTransit && (
-          <div className="absolute top-3 left-3 right-14 sm:right-auto bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl px-3.5 py-2 shadow-sm text-xs text-slate-700">
+          <div className="absolute top-16 left-3 right-14 sm:right-auto z-10 bg-white/95 backdrop-blur-sm border border-slate-200 rounded-xl px-3.5 py-2 shadow-sm text-xs text-slate-700">
             <span className="font-semibold text-slate-900">Walk to {nearestTransit.name}:</span>{' '}
             <span className="font-mono tabular-nums font-semibold text-[#0F766E]">
               {routeMetrics.durationMinutes} min ({(routeMetrics.distanceMeters / 1000).toFixed(2)} km)
@@ -385,12 +391,12 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
 
         {/* Selected anchor preview sheet inside map */}
         {selectedPlace && (
-          <div className="absolute bottom-3 left-3 right-3 sm:max-w-sm bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-3.5 shadow-lg flex items-start justify-between gap-3">
+          <div className="absolute bottom-3 left-3 right-3 sm:max-w-sm z-10 bg-white/95 backdrop-blur-md border border-slate-200 rounded-2xl p-3.5 shadow-lg flex items-start justify-between gap-3">
             <div className="min-w-0 space-y-1">
               <div className="text-[11px] font-medium text-slate-500 capitalize">
                 {CATEGORY_COLORS[selectedPlace.category]?.label || selectedPlace.category}
                 {selectedPlace.isOpen247 ? ' · Open 24/7' : ''}
-                {selectedPlace.priceLevel ? ` · ${'$'.repeat(selectedPlace.priceLevel)}` : ''}
+                {selectedPlace.priceLevel ? ` · ${'₱'.repeat(selectedPlace.priceLevel)}` : ''}
               </div>
               <div className="text-sm font-bold text-slate-900 leading-snug">{selectedPlace.name}</div>
               <div className="text-xs font-mono tabular-nums text-slate-600">
@@ -412,7 +418,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
               type="button"
               onClick={() => setSelectedPlace(null)}
               aria-label="Close place preview"
-              className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
+              className="min-h-[44px] min-w-[44px] -mt-1 -mr-1 flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 shrink-0"
             >
               <X className="w-4 h-4" />
             </button>
@@ -422,10 +428,12 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
 
       {/* Subtle legend footer */}
       <div className="px-4 py-2.5 bg-slate-50 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
-        <span>1 km dashed circle represents ~15-minute walkability radius.</span>
-        <span className="font-mono tabular-nums text-slate-500">
-          {filteredPlaces.length} nearby places shown
-        </span>
+        <span>1 km circle shows ~15-minute walkability radius.</span>
+        {evaluation && (
+          <span className="font-mono tabular-nums text-slate-500">
+            {filteredPlaces.length} nearby places shown
+          </span>
+        )}
       </div>
     </div>
   );

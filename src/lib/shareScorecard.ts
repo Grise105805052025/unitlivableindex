@@ -66,16 +66,18 @@ function formatFireLabel(tier?: string): string {
   }
 }
 
-function countWalkAnchors(unit: RentalEvaluation): number {
+export function countWalkAnchors(unit: RentalEvaluation): number {
   const sig = unit.rawSignals;
   const ov = unit.overrides || {};
+  const hasHospital = Boolean(ov.hasHospital2km ?? sig.hasHospital2km);
+  const hasClinic = Boolean(ov.hasUrgentClinic1km ?? sig.hasUrgentClinic1km);
   return [
-    ov.hasGrocery15Min ?? sig.hasGrocery15Min,
-    ov.hasConvenience15Min ?? sig.hasConvenience15Min,
-    ov.hasPharmacy15Min ?? sig.hasPharmacy15Min,
-    Boolean(ov.hasHospital2km ?? sig.hasHospital2km ?? ov.hasUrgentClinic1km ?? sig.hasUrgentClinic1km),
-    ov.hasWaterStation15Min ?? sig.hasWaterStation15Min ?? sig.hasLaundryWater15Min,
-    ov.hasLaundry15Min ?? sig.hasLaundry15Min ?? sig.hasLaundryWater15Min,
+    Boolean(ov.hasGrocery15Min ?? sig.hasGrocery15Min),
+    Boolean(ov.hasConvenience15Min ?? sig.hasConvenience15Min),
+    Boolean(ov.hasPharmacy15Min ?? sig.hasPharmacy15Min),
+    hasHospital || hasClinic,
+    Boolean(ov.hasWaterStation15Min ?? sig.hasWaterStation15Min ?? sig.hasLaundryWater15Min),
+    Boolean(ov.hasLaundry15Min ?? sig.hasLaundry15Min ?? sig.hasLaundryWater15Min),
     Boolean(ov.hasGym1km ?? sig.hasGym1km),
   ].filter(Boolean).length;
 }
@@ -137,7 +139,7 @@ export function formatSingleUnitShareText(
     `${unit.buildingName} — ${unit.barangay}`,
     `Persona: ${options.personaLabel} | Confidence: ${scorecard.confidence} (${scorecard.availablePillarCount}/6 pillars)`,
     '',
-    `Rent: PHP ${unit.monthlyRentPhp.toLocaleString()}/mo | ${unit.floorAreaSqm} sqm | PHP ${scorecard.pricePerSqm.toLocaleString()}/sqm (${scorecard.priceRatio.toFixed(2)}x area median)`,
+    `Rent: ₱${unit.monthlyRentPhp.toLocaleString()}/mo | ${unit.floorAreaSqm} sqm | ₱${scorecard.pricePerSqm.toLocaleString()}/sqm (${scorecard.priceRatio.toFixed(2)}x area median)`,
     `Commute (${cbd.shortName}): ${
       scorecard.trafficTaxMultiplier !== null
         ? `${scorecard.trafficTaxMultiplier.toFixed(2)}x rush Traffic Tax`
@@ -208,7 +210,7 @@ export function formatComparisonShareText(
       `${idx + 1}. ${unit.buildingName} (${unit.barangay}) — ${scorecard.livableIndex}/100 ${scorecard.tier}${isTop ? ' ★ Top Pick' : ''}`
     );
     lines.push(
-      `   Rent: PHP ${unit.monthlyRentPhp.toLocaleString()}/mo (${unit.floorAreaSqm} sqm · PHP ${scorecard.pricePerSqm.toLocaleString()}/sqm)`
+      `   Rent: ₱${unit.monthlyRentPhp.toLocaleString()}/mo (${unit.floorAreaSqm} sqm · ₱${scorecard.pricePerSqm.toLocaleString()}/sqm)`
     );
     lines.push(
       `   Pillars: S1 ${scorecard.pillars.S1.score ?? '—'} · S2 ${scorecard.pillars.S2.score ?? '—'} · S3 ${scorecard.pillars.S3.score ?? '—'} · S4 ${scorecard.pillars.S4.score ?? '—'} · S5 ${scorecard.pillars.S5.score ?? '—'} · S6 ${scorecard.pillars.S6.score ?? '—'}${overriddenCount > 0 ? ' [Field-verified]' : ''}`
@@ -244,12 +246,12 @@ function getTierHex(tier: ScoreTier): { main: string; tint: string; text: string
   switch (tier) {
     case 'Strong':
       return { main: '#059669', tint: '#D1FAE5', text: '#047857' };
-    case 'Fair':
+    case 'Good':
       return { main: '#0F766E', tint: '#CCFBF1', text: '#0F766E' };
-    case 'Caution':
+    case 'Fair':
       return { main: '#D97706', tint: '#FEF3C7', text: '#B45309' };
-    case 'High Risk':
-      return { main: '#DC2626', tint: '#FEE2E2', text: '#B91C1C' };
+    case 'Weak':
+      return { main: '#E11D48', tint: '#FFE4E6', text: '#BE123C' };
     default:
       return { main: '#64748B', tint: '#F1F5F9', text: '#475569' };
   }
@@ -470,7 +472,7 @@ export async function renderSingleUnitPng(
 
   ctx.fillStyle = '#0F172A';
   ctx.font = `700 20px ${MONO_FONT}`;
-  const rateLine = `PHP ${unit.monthlyRentPhp.toLocaleString()}/mo  ·  ${unit.floorAreaSqm} sqm  ·  PHP ${scorecard.pricePerSqm.toLocaleString()}/sqm`;
+  const rateLine = `₱${unit.monthlyRentPhp.toLocaleString()}/mo  ·  ${unit.floorAreaSqm} sqm  ·  ₱${scorecard.pricePerSqm.toLocaleString()}/sqm`;
   ctx.fillText(truncateTextToWidth(ctx, rateLine, leftMaxW), innerX, heroTop + 94);
 
   // Divider below hero
@@ -757,8 +759,8 @@ export async function renderComparisonPng(
     {
       label: 'Monthly Rent & Rate',
       cells: ranked.map((e) => ({
-        text: `PHP ${e.unit.monthlyRentPhp.toLocaleString()}/mo`,
-        sub: `${e.unit.floorAreaSqm} sqm · PHP ${e.scorecard.pricePerSqm.toLocaleString()}/sqm`,
+        text: `₱${e.unit.monthlyRentPhp.toLocaleString()}/mo`,
+        sub: `${e.unit.floorAreaSqm} sqm · ₱${e.scorecard.pricePerSqm.toLocaleString()}/sqm`,
         mono: true,
       })),
     },

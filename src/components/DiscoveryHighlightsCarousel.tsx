@@ -29,8 +29,8 @@ const SLIDES: HighlightSlide[] = [
     icon: Search,
     body: (
       <>
-        Searches live public listings on Rent.ph, DotProperty, Lamudi, Rentpad, and
-        Carousell—deduplicated with 48-hour feed caching and instant PHP/sqm value checks.
+        Searches live public listings on Rent.ph, DotProperty, Hoppler, and
+        FilipinoHomes—deduplicated with 48-hour feed caching and instant ₱/sqm value checks.
       </>
     ),
   },
@@ -42,21 +42,21 @@ const SLIDES: HighlightSlide[] = [
     body: (
       <>
         Found a condo on Facebook Marketplace or a Viber group? Tap{' '}
-        <strong className="font-semibold text-slate-900">Paste Facebook Listing</strong> to extract
+        <strong className="font-semibold text-slate-900">Paste FB Listing</strong> to extract
         rent, sqm, and condo tower with personal numbers automatically stripped.
       </>
     ),
   },
   {
-    id: 'five-pillar-audit',
+    id: 'six-pillar-audit',
     step: '03',
-    title: 'On-Demand 5-Pillar Audit',
+    title: 'On-Demand 6-Pillar Audit',
     icon: ShieldCheck,
     body: (
       <>
-        Tap <strong className="font-semibold text-slate-900">Score Livability</strong> on any unit
-        you like to run live Google Maps walkability, rush-hour Traffic Tax, UP NOAH flood,
-        PHIVOLCS fault, and building review checks.
+        Tap <strong className="font-semibold text-slate-900">View Scorecard</strong> on any unit
+        you like to run live walkability, rush-hour commute, UP NOAH flood,
+        PHIVOLCS fault, resident review, and fiber checks.
       </>
     ),
   },
@@ -279,9 +279,6 @@ export function DiscoveryHighlightsCarousel({
                         isHovered ? 'text-[#0F766E]' : 'text-slate-900'
                       }`}
                     >
-                      <span className="font-mono text-[11px] font-semibold text-slate-400 mr-1.5 tabular-nums">
-                        {slide.step}
-                      </span>
                       {slide.title}
                     </h3>
                   </div>
@@ -309,9 +306,9 @@ export function DiscoveryHighlightsCarousel({
                 aria-selected={isCurrent}
                 aria-label={`Show ${slide.title}`}
                 onClick={() => goToSlide(idx)}
-                className="group py-2 flex-1 cursor-pointer focus-visible:outline-none"
+                className="group min-h-[44px] flex items-center flex-1 cursor-pointer focus-visible:outline-none"
               >
-                <span className="block h-1 w-full rounded-full bg-slate-200 overflow-hidden">
+                <span className="block h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
                   {isCurrent ? (
                     <span
                       key={activeIndex}
@@ -337,7 +334,7 @@ export function DiscoveryHighlightsCarousel({
             type="button"
             onClick={() => goToSlide(activeIndex - 1)}
             aria-label="Previous highlight"
-            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]"
           >
             <ChevronLeft className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -345,7 +342,7 @@ export function DiscoveryHighlightsCarousel({
             type="button"
             onClick={() => goToSlide(activeIndex + 1)}
             aria-label="Next highlight"
-            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100/80 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]"
           >
             <ChevronRight className="w-4 h-4" aria-hidden="true" />
           </button>

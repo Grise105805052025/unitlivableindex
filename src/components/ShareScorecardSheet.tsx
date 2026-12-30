@@ -183,7 +183,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
             type="button"
             onClick={onClose}
             aria-label="Close share modal"
-            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 shrink-0"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
@@ -195,7 +195,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
             <button
               type="button"
               onClick={() => setActiveFormat('card')}
-              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 activeFormat === 'card'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -207,7 +207,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
             <button
               type="button"
               onClick={() => setActiveFormat('text')}
-              className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 activeFormat === 'text'
                   ? 'bg-white text-slate-900 shadow-xs'
                   : 'text-slate-600 hover:text-slate-900'
@@ -219,7 +219,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
           </div>
 
           {hasAnyNotes && (
-            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none min-h-[40px]">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer select-none min-h-[44px]">
               <input
                 type="checkbox"
                 checked={includeNotes}
@@ -263,7 +263,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
           )}
 
           <p className="text-[11px] text-slate-500">
-            Includes computed UN?T scores and field overrides. Raw reviewer quotes and personal contact numbers are excluded.
+            Includes computed <span className="whitespace-nowrap">UN?T</span> scores and field overrides. Raw reviewer quotes and personal contact numbers are excluded.
           </p>
         </div>
 

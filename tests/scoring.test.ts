@@ -4,11 +4,13 @@ import {
   computeLivableScorecard,
   computeSakayRouteCoverageScore,
   getScoreTier,
+  getTrafficTaxDotClass,
   normalizeWeights,
   PERSONA_PRESETS,
   type RawEvaluationSignals,
   type RentalEvaluation,
 } from '../src/lib/scoring';
+import { METRO_MANILA_BENCHMARKS } from '../src/lib/benchmarks';
 
 function createBaseSignals(overrides: Partial<RawEvaluationSignals> = {}): RawEvaluationSignals {
   return {
@@ -425,11 +427,41 @@ describe('Six-Pillar Scoring Engine (src/lib/scoring.ts)', () => {
     assert.equal(missingMinorS6.confidence, 'High');
   });
 
-  it('maps score thresholds to correct ScoreTier labels', () => {
+  it('maps score thresholds to unified 4-tier ScoreTier labels (Strong/Good/Fair/Weak)', () => {
     assert.equal(getScoreTier(85), 'Strong');
-    assert.equal(getScoreTier(65), 'Fair');
-    assert.equal(getScoreTier(45), 'Caution');
-    assert.equal(getScoreTier(25), 'High Risk');
+    assert.equal(getScoreTier(80), 'Strong');
+    assert.equal(getScoreTier(79), 'Good');
+    assert.equal(getScoreTier(65), 'Good');
+    assert.equal(getScoreTier(64), 'Fair');
+    assert.equal(getScoreTier(50), 'Fair');
+    assert.equal(getScoreTier(49), 'Weak');
+    assert.equal(getScoreTier(25), 'Weak');
     assert.equal(getScoreTier(null), 'No Data');
+  });
+
+  it('uses unified Traffic Tax dot thresholds and exposes S4 details.hasWater consistently', () => {
+    assert.equal(getTrafficTaxDotClass(null), 'bg-slate-300');
+    assert.equal(getTrafficTaxDotClass(1.25), 'bg-emerald-500');
+    assert.equal(getTrafficTaxDotClass(1.65), 'bg-amber-500');
+    assert.equal(getTrafficTaxDotClass(1.95), 'bg-rose-500');
+
+    const card = computeLivableScorecard(
+      createBaseEvaluation({
+        rawSignals: createBaseSignals({ hasWaterStation15Min: true }),
+      }),
+      PERSONA_PRESETS.balanced.weights
+    );
+    assert.equal(card.pillars.S4.details.hasWater, true);
+  });
+
+  it('keeps sample benchmarks free of pre-filled personal notes while retaining benchmarkSummary', () => {
+    assert.ok(METRO_MANILA_BENCHMARKS.length >= 3);
+    for (const bm of METRO_MANILA_BENCHMARKS) {
+      assert.equal(bm.notes, '', `Benchmark ${bm.id} should not pre-fill editable notes`);
+      assert.ok(
+        bm.benchmarkSummary && bm.benchmarkSummary.trim().length > 10,
+        `Benchmark ${bm.id} should include a read-only benchmarkSummary`
+      );
+    }
   });
 });

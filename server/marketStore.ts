@@ -602,6 +602,7 @@ export function attachLocalMediansAndCachedPreviews(
       title: cleaned.title,
       barangay: cleaned.barangay,
       city: cleaned.city,
+      floorAreaSqm: listing.floorAreaSqm ?? cleaned.extractedSqm,
       buildingKey,
       localMedianPhpPerSqm: localMedian.medianPhpPerSqm,
       localMedianArea: localMedian.displayArea,

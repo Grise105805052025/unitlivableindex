@@ -1,5 +1,5 @@
 import React from 'react';
-import type { ConfidenceLevel, ScoreTier } from '../lib/scoring';
+import { getScoreTier, type ConfidenceLevel, type ScoreTier } from '../lib/scoring';
 
 interface ScoreGaugeProps {
   score: number;
@@ -8,6 +8,7 @@ interface ScoreGaugeProps {
   availablePillars: number;
   totalPillars?: number;
   compact?: boolean;
+  personaLabel?: string;
 }
 
 export function getTierColorClasses(tier: ScoreTier) {
@@ -21,7 +22,7 @@ export function getTierColorClasses(tier: ScoreTier) {
         dot: 'bg-emerald-500',
         subtleBg: 'bg-emerald-50/70',
       };
-    case 'Fair':
+    case 'Good':
       return {
         stroke: '#0F766E',
         text: 'text-[#0F766E]',
@@ -30,7 +31,7 @@ export function getTierColorClasses(tier: ScoreTier) {
         dot: 'bg-[#0F766E]',
         subtleBg: 'bg-teal-50/70',
       };
-    case 'Caution':
+    case 'Fair':
       return {
         stroke: '#D97706',
         text: 'text-amber-700',
@@ -39,25 +40,29 @@ export function getTierColorClasses(tier: ScoreTier) {
         dot: 'bg-amber-500',
         subtleBg: 'bg-amber-50/70',
       };
-    case 'High Risk':
+    case 'Weak':
       return {
-        stroke: '#DC2626',
-        text: 'text-red-700',
-        bar: 'bg-red-600',
-        barFill: 'fill-red-600',
-        dot: 'bg-red-500',
-        subtleBg: 'bg-red-50/70',
+        stroke: '#E11D48',
+        text: 'text-rose-700',
+        bar: 'bg-rose-600',
+        barFill: 'fill-rose-600',
+        dot: 'bg-rose-500',
+        subtleBg: 'bg-rose-50/70',
       };
     default:
       return {
         stroke: '#94A3B8',
         text: 'text-slate-500',
         bar: 'bg-slate-400',
-        barFill: 'fill-slate-400',
+        barFill: 'fill-slate-300',
         dot: 'bg-slate-400',
         subtleBg: 'bg-slate-100',
       };
   }
+}
+
+export function getScoreBarFillClass(score: number | null): string {
+  return getTierColorClasses(getScoreTier(score)).barFill;
 }
 
 export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
@@ -67,6 +72,7 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
   availablePillars,
   totalPillars = 6,
   compact = false,
+  personaLabel,
 }) => {
   const viewSize = 120;
   const strokeWidth = compact ? 10 : 10;
@@ -123,7 +129,17 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
 
       {!compact && (
         <div className="space-y-1.5 min-w-0 flex-1">
-          <div className="text-xs font-medium text-slate-500">UN?T Score</div>
+          <div className="text-xs font-medium text-slate-500 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+            <span>
+              <span className="whitespace-nowrap">UN?T</span> Score
+            </span>
+            {personaLabel && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="font-semibold text-slate-700">{personaLabel}</span>
+              </>
+            )}
+          </div>
           <div className={`text-xl font-bold tracking-tight leading-tight ${colors.text}`}>
             {tier}
           </div>

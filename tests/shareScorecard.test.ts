@@ -9,6 +9,7 @@ import {
 import {
   buildComparisonShareFilename,
   buildSingleUnitShareFilename,
+  countWalkAnchors,
   formatComparisonShareText,
   formatSingleUnitShareText,
   slugifyFilename,
@@ -47,6 +48,8 @@ describe('One-Tap Shareable Scorecard Summary (src/lib/shareScorecard.ts)', () =
 
     assert.ok(text.includes(`UN?T SCORE: ${scorecard.livableIndex}/100 (${scorecard.tier})`));
     assert.ok(text.includes(unit.buildingName));
+    assert.ok(text.includes('₱'), 'Share text should use ₱ currency symbol');
+    assert.ok(!/\bPHP\b/.test(text), 'Share text should not mix PHP prefix with ₱');
     assert.match(text, /Persona: Balanced \| Confidence: High \(6\/6 pillars\)/);
     assert.match(text, /Sakay\.ph routes/);
     assert.match(text, /fire risk/i);
@@ -60,6 +63,25 @@ describe('One-Tap Shareable Scorecard Summary (src/lib/shareScorecard.ts)', () =
     assert.doesNotMatch(text, /Personal Note:/);
     assert.doesNotMatch(text, /Agent Maria/);
     assert.match(text, /Generated with UN\?T · Jun 15, 2026/);
+  });
+
+  it('evaluates Hospital/Urgent Clinic fallback properly in countWalkAnchors', () => {
+    const clinicOnlyUnit = makeTestUnit({
+      rawSignals: {
+        ...METRO_MANILA_BENCHMARKS[0].rawSignals,
+        hasGrocery15Min: true,
+        hasConvenience15Min: true,
+        hasPharmacy15Min: true,
+        hasHospital2km: false,
+        hasUrgentClinic1km: true,
+        hasWaterStation15Min: true,
+        hasLaundry15Min: false,
+        hasLaundryWater15Min: false,
+        hasGym1km: false,
+      },
+      overrides: {},
+    });
+    assert.equal(countWalkAnchors(clinicOnlyUnit), 5);
   });
 
   it('includes PII-redacted personal notes when opted in, truncates overly long notes, and never leaks raw Google reviews', () => {

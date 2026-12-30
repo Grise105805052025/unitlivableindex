@@ -197,7 +197,8 @@ export const METRO_MANILA_BENCHMARKS: RentalEvaluation[] = [
     floorAreaSqm: 30,
     areaMedianPricePerSqm: 780,
     targetCbdId: 'ortigas',
-    notes: 'Reference benchmark — run a live search above for real-time Google Maps Places & Routes data.',
+    notes: '',
+    benchmarkSummary: 'Reference benchmark — run a live search above for real-time Google Maps Places & Routes data.',
     isBenchmark: true,
     rawSignals: {
       nearestTransitName: 'MRT-3 Shaw Blvd Station',
@@ -280,7 +281,8 @@ export const METRO_MANILA_BENCHMARKS: RentalEvaluation[] = [
     floorAreaSqm: 32,
     areaMedianPricePerSqm: 1050,
     targetCbdId: 'ayala',
-    notes: 'Reference benchmark — walk-to-work Makati CBD lifestyle with premium grocery tier.',
+    notes: '',
+    benchmarkSummary: 'Reference benchmark — walk-to-work Makati CBD lifestyle with boutique grocery tier.',
     isBenchmark: true,
     rawSignals: {
       nearestTransitName: 'Ayala Triangle / Paseo Bus & UV Stops',
@@ -363,7 +365,8 @@ export const METRO_MANILA_BENCHMARKS: RentalEvaluation[] = [
     floorAreaSqm: 24,
     areaMedianPricePerSqm: 680,
     targetCbdId: 'ayala',
-    notes: 'Reference benchmark — strong budget value and LRT-1 access, offset by flood, fire, & elevator congestion flags.',
+    notes: '',
+    benchmarkSummary: 'Reference benchmark — strong budget value and LRT-1 access, offset by flood, fire, & elevator congestion flags.',
     isBenchmark: true,
     rawSignals: {
       nearestTransitName: 'LRT-1 Vito Cruz Station',

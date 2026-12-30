@@ -18,7 +18,7 @@ Standing workflow, documentation, and UX rules that apply across all future work
   - **`[Major] <Name of Feature>`** (`major_<feature_slug>.md`) — Plan created **before** implementing any major feature.
   - **`[Minor] <Name of Feature>`** (`minor_<feature_slug>.md`) — Plan created **before** implementing any minor feature.
   - **Test Proposal** (`test_proposal.md`) — Living specification used to define automated and manual tests moving forward.
-  - **Dated Audit Reports** (`<topic>_audit_YYYY-MM-DD.md`) — Point-in-time UX, layout, or quality audits dated so follow-up analyses can be tracked chronologically.
+  - **`[Audit] [YYYY-MM-DD] <Audit Topic>`** (`audit_YYYY-MM-DD_<topic>.md`) — Point-in-time UX, layout, or quality audit reports prefixed with `[Audit]` followed by `[YYYY-MM-DD]` so follow-up analyses sort chronologically.
 
 ## 3. Navigation, Motion & State Standards
 - **Peer Tabs vs. Nested Screens** *(Mobile & Tablet)*: Switching between root bottom tabs never displays a Back button. Display the mobile contextual Back button only when navigating into a nested screen inside a tab.
@@ -79,4 +79,10 @@ Viewport tiers referenced below:
   - Pair numeric inputs with `inputMode="numeric"` (or `"decimal"`) and inline unit adornments (`₱`, `sqm`, `/sqm`).
 - **Tailwind-Only Styling Discipline** *(All Screens)*:
   - Avoid inline `style` attributes; use Tailwind utilities and responsive SVG `viewBox` graphics for dynamic widths, bars, and markers.
+
+## 5. Reusable Project Workflows & Skills
+- **Full-App UI/UX Consistency Audit (`workflow_ui_ux_audit.md`)**:
+  - **Triggers**: *"run the UI/UX audit workflow"*, *"run `/ui-ux-audit`"*, or any request for a full QA + UI/UX Designer + Product Manager app crawl and review.
+  - **Required Procedure**: Read `/documents/workflow_ui_ux_audit.md` first, crawl all features across Mobile (`390×844`), Tablet Portrait (`768×1024`), Tablet Landscape (`1024×768`), and Desktop (`1280×800`), visually inspect all screenshots, delete temporary scratch screenshots immediately afterward, and hand off a synced `[Audit] [YYYY-MM-DD]` report (`audit_YYYY-MM-DD_<topic>.md`) + reviewable remediation plan (`RequestFeedback: true`) before making any code edits.
+
 

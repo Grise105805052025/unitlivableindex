@@ -619,7 +619,20 @@ export function sanitizeListingTitleAndLocation(input: {
   buildingName: string;
   barangay: string;
   city: string;
-}): { title: string; barangay: string; city: string } {
+}): { title: string; barangay: string; city: string; extractedSqm: number | null } {
+  const embeddedSqmRegex = /\s*(?:[—–\-|·,]\s*|\(\s*)(\d{1,3}(?:\.\d{1,2})?)\s*(?:sq\.?\s*m(?:eters?)?|sqm|m²|m2)\b\s*\)?/i;
+  let extractedSqm: number | null = null;
+  const brgySqmMatch = (input.barangay || '').match(embeddedSqmRegex);
+  const titleSqmMatch = (input.title || '').match(embeddedSqmRegex);
+  const rawSqmStr = brgySqmMatch?.[1] || titleSqmMatch?.[1] || null;
+  if (rawSqmStr) {
+    const parsed = Math.round(Number(rawSqmStr));
+    if (Number.isFinite(parsed) && parsed >= 10 && parsed <= 600) {
+      extractedSqm = parsed;
+    }
+  }
+
+  const strippedInputBarangay = (input.barangay || '').replace(embeddedSqmRegex, ' ').trim();
   const rawCity = (input.city || '').trim();
   const isGenericCity = !rawCity || /^metro\s+manila$/i.test(rawCity);
 
@@ -641,12 +654,13 @@ export function sanitizeListingTitleAndLocation(input: {
   }
   if (!resolvedCity) {
     resolvedCity =
-      inferMetroManilaCityFromText(`${input.barangay} ${input.title} ${input.buildingName}`) ||
+      inferMetroManilaCityFromText(`${strippedInputBarangay} ${input.title} ${input.buildingName}`) ||
       'Metro Manila';
   }
 
-  // Clean title: remove fused "Metro Manila <City>,", trailing "<City>, Metro Manila", bare ", Metro Manila", dangling punctuation
+  // Clean title: remove embedded sqm fragments, fused "Metro Manila <City>,", trailing "<City>, Metro Manila", bare ", Metro Manila", dangling punctuation
   let cleanTitle = (input.title || '')
+    .replace(embeddedSqmRegex, ' ')
     .replace(/\bfor\s+(?:sale\s+or\s+rent|rent\s+or\s+sale)\b/gi, 'for Rent')
     .replace(trailingFooterRegex, '')
     .replace(fusedRegionCityRegex, '')
@@ -662,10 +676,12 @@ export function sanitizeListingTitleAndLocation(input: {
     cleanTitle = input.buildingName || 'Rental Unit';
   }
 
-  // Clean barangay: remove redundant ", Metro Manila" and attach resolved NCR city cleanly
-  let cleanBrgy = (input.barangay || '')
+  // Clean barangay: remove embedded sqm clauses, redundant ", Metro Manila", and attach resolved NCR city cleanly
+  let cleanBrgy = strippedInputBarangay
     .replace(/,?\s*Metro\s+Manila\s*$/i, '')
+    .replace(/\s*,\s*,+/g, ', ')
     .replace(/[\s,\-–—|/:]+$/g, '')
+    .replace(/\s{2,}/g, ' ')
     .trim();
 
   if (!cleanBrgy || /^metro\s+manila$/i.test(cleanBrgy)) {
@@ -682,6 +698,7 @@ export function sanitizeListingTitleAndLocation(input: {
     title: cleanTitle.slice(0, 120),
     barangay: cleanBrgy.slice(0, 80),
     city: resolvedCity.slice(0, 60),
+    extractedSqm,
   };
 }
 

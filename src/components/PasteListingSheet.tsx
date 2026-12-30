@@ -35,7 +35,7 @@ interface PasteListingSheetProps {
 
 const SAMPLE_FB_POST = `FOR RENT: Sheridan Towers North Tower, Mandaluyong (near Greenfield District / Shaw)
 1BR with balcony, 28 sqm, semi-furnished with AC & shower heater
-PHP 18,500/month inclusive of assoc dues
+₱18,500/month inclusive of assoc dues
 Pet-friendly building. PM or Viber 0917-555-1234 for viewing.`;
 
 export function PasteListingSheet({
@@ -126,7 +126,7 @@ export function PasteListingSheet({
       return;
     }
     if (!monthlyRentPhp || monthlyRentPhp < 1000) {
-      setError('Enter a valid monthly rent in PHP.');
+      setError('Enter a valid monthly rent in ₱.');
       return;
     }
     if (!floorAreaSqm || floorAreaSqm < 6) {
@@ -202,13 +202,13 @@ export function PasteListingSheet({
             type="button"
             onClick={onClose}
             aria-label="Close paste importer"
-            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 shrink-0 cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="overflow-y-auto scrollbar-subtle px-5 py-4 space-y-4">
+        <div className="overflow-y-auto scrollbar-subtle px-5 py-4 space-y-4 flex-1 min-h-0">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="paste-raw-textarea" className="text-xs font-semibold text-slate-700">
@@ -220,7 +220,7 @@ export function PasteListingSheet({
                   setRawText(SAMPLE_FB_POST);
                   void handleParse(SAMPLE_FB_POST);
                 }}
-                className="text-xs font-semibold text-[#0F766E] hover:underline"
+                className="min-h-[44px] -my-2 px-1 inline-flex items-center text-xs font-semibold text-[#0F766E] hover:underline cursor-pointer"
               >
                 Try sample Facebook post
               </button>
@@ -238,7 +238,7 @@ export function PasteListingSheet({
               <div className="inline-flex items-center gap-1.5 text-[11px] text-slate-500">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
                 <span>
-                  Phone numbers &amp; emails are stripped automatically (RA 10173).
+                  Personal phone numbers &amp; emails are stripped automatically.
                   {piiRemovedCount > 0 ? ` Removed ${piiRemovedCount} contact item(s).` : ''}
                 </span>
               </div>
@@ -246,7 +246,7 @@ export function PasteListingSheet({
                 type="button"
                 disabled={parsing || rawText.trim().length < 6}
                 onClick={() => void handleParse()}
-                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-50"
+                className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 text-xs font-semibold text-white hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors cursor-pointer"
               >
                 {parsing ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -265,7 +265,11 @@ export function PasteListingSheet({
           )}
 
           {/* Editable Extracted Fields (always visible once parsed, or user can fill directly) */}
-          <form onSubmit={(e) => void handleLaunchScore(e)} className="space-y-3 pt-2 border-t border-slate-100">
+          <form
+            id="paste-listing-form"
+            onSubmit={(e) => void handleLaunchScore(e)}
+            className="space-y-3 pt-2 border-t border-slate-100"
+          >
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-800">
                 {parsedOnce ? 'Verify Extracted Details' : 'Or Enter Unit Details Directly'}
@@ -364,53 +368,65 @@ export function PasteListingSheet({
                 value={sourceUrl}
                 onChange={(e) => setSourceUrl(e.target.value)}
                 placeholder="https://www.facebook.com/marketplace/item/..."
-                className="w-full min-h-[40px] rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0F766E] focus:outline-none"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#0F766E] focus:outline-none"
               />
             </label>
+          </form>
+        </div>
 
-            {s1Preview && (
-              <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div>
-                  <span className="text-slate-500">Instant Value Check: </span>
-                  <strong className="font-mono tabular-nums text-slate-900">
-                    PHP {s1Preview.pricePerSqm.toLocaleString()}/sqm
-                  </strong>
+        {/* Sticky Footer: Live Value Check + Always-Reachable Primary CTA */}
+        <div className="border-t border-slate-100 bg-white px-5 py-3.5 space-y-2.5 shrink-0 pb-safe">
+          {s1Preview && (
+            <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span className="text-slate-500">Instant Value Check: </span>
+                <strong className="font-mono tabular-nums text-slate-900">
+                  ₱{s1Preview.pricePerSqm.toLocaleString()}/sqm
+                </strong>
+                {barangay.trim().length > 0 || parsedOnce ? (
                   <span className="text-slate-500">
-                    {' '}vs PHP {s1Preview.areaMedian.toLocaleString()}/sqm median
+                    {' '}vs ₱{s1Preview.areaMedian.toLocaleString()}/sqm median
                   </span>
-                </div>
+                ) : (
+                  <span className="text-slate-500"> · Enter area for local median</span>
+                )}
+              </div>
+              {(barangay.trim().length > 0 || parsedOnce) && (
                 <span
                   className={`font-semibold ${
-                    s1Preview.ratio <= 0.95
+                    s1Preview.estimatedS1Score >= 80
                       ? 'text-emerald-700'
-                      : s1Preview.ratio <= 1.08
-                        ? 'text-amber-700'
-                        : 'text-orange-700'
+                      : s1Preview.estimatedS1Score >= 65
+                        ? 'text-[#0F766E]'
+                        : s1Preview.estimatedS1Score >= 50
+                          ? 'text-amber-700'
+                          : 'text-rose-700'
                   }`}
                 >
                   {s1Preview.verdict} (Est. S1: {s1Preview.estimatedS1Score})
                 </span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={resolving || !buildingName.trim()}
-              className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#115E59] disabled:opacity-50 transition-colors"
-            >
-              {resolving ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
-                  <span>Locating Building &amp; Scoring...</span>
-                </>
-              ) : (
-                <>
-                  <span>Score Livability</span>
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                </>
               )}
-            </button>
-          </form>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            form="paste-listing-form"
+            disabled={resolving || !buildingName.trim()}
+            className="w-full min-h-[46px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#115E59] disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed transition-colors cursor-pointer"
+          >
+            {resolving ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                <span>Locating Building &amp; Scoring...</span>
+              </>
+            ) : (
+              <>
+                <span>Locate &amp; Score Livability</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
+              </>
+            )}
+          </button>
         </div>
       </div>
     </div>

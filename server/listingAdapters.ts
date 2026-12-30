@@ -989,7 +989,20 @@ export function parseFilipinoHomesHtml(
       ? stripPii(decodeHtmlEntities(subTextMatch[1].replace(/<[^>]+>/g, ' '))).cleaned
       : '';
 
-    const floorAreaSqm = areaMatch ? parsePositiveNum(areaMatch[1], 10, 600) : null;
+    const fallbackSqmMatch = `${titleClean} ${subText} ${barangay}`.match(
+      /\b(\d{1,3}(?:\.\d{1,2})?)\s*(?:sq\.?\s*m(?:eters?)?|sqm|m²|m2)\b/i
+    );
+    const sanitizedFh = sanitizeListingTitleAndLocation({
+      title: titleClean,
+      buildingName,
+      barangay,
+      city: cityInfo.displayCity,
+    });
+    const floorAreaSqm =
+      (areaMatch ? parsePositiveNum(areaMatch[1], 10, 600) : null) ??
+      sanitizedFh.extractedSqm ??
+      (fallbackSqmMatch ? parsePositiveNum(fallbackSqmMatch[1], 10, 600) : null);
+    barangay = sanitizedFh.barangay;
     const unitType = bedsMatch
       ? normalizeUnitType(`${bedsMatch[1]}br`)
       : normalizeUnitType(`${subText} ${titleClean}`);
@@ -1010,10 +1023,10 @@ export function parseFilipinoHomesHtml(
     const item: DiscoveredListing = {
       id: `fh_${dedupeKey}_${monthlyRentPhp}_${i}`,
       dedupeKey,
-      title: titleClean.slice(0, 120),
+      title: sanitizedFh.title.slice(0, 120),
       buildingName: buildingName.slice(0, 110),
       barangay: barangay.slice(0, 80),
-      city: cityInfo.displayCity,
+      city: sanitizedFh.city,
       monthlyRentPhp,
       previousRentPhp: null,
       priceChangedAt: null,

@@ -5,7 +5,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Minus,
-  Share2,
 } from 'lucide-react';
 import {
   type ComputedScorecard,
@@ -16,7 +15,7 @@ import {
   type RentalEvaluation,
 } from '../lib/scoring';
 import { getCbdById } from '../lib/benchmarks';
-import { getTierColorClasses } from './ScoreGauge';
+import { getScoreBarFillClass, getTierColorClasses } from './ScoreGauge';
 
 export interface ComparedRow {
   unit: RentalEvaluation;
@@ -28,15 +27,6 @@ interface CompareStoryDeckProps {
   personaLabel: string;
   isActive?: boolean;
   onSelectUnit: (unit: RentalEvaluation) => void;
-  onShareComparison: () => void;
-}
-
-function getScoreBarFill(score: number | null): string {
-  if (score === null) return 'fill-slate-300';
-  if (score >= 80) return 'fill-[#0F766E]';
-  if (score >= 65) return 'fill-amber-500';
-  if (score >= 50) return 'fill-orange-500';
-  return 'fill-red-600';
 }
 
 function formatWinnerHeadline(
@@ -106,7 +96,6 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
   personaLabel,
   isActive = true,
   onSelectUnit,
-  onShareComparison,
 }) => {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -193,7 +182,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
                         {isLeader && (
                           <span className="font-sans font-semibold text-[#0F766E]">Leader · </span>
                         )}
-                        wt {Math.round(p.effectiveWeight * 100)}%
+                        {Math.round(p.effectiveWeight * 100)}% wt
                       </div>
                     </div>
                   </div>
@@ -211,7 +200,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
                       width={barPct}
                       height="8"
                       rx="4"
-                      className={getScoreBarFill(p.score)}
+                      className={getScoreBarFillClass(p.score)}
                     />
                   </svg>
 
@@ -250,7 +239,9 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
                   {compositeWinners.map((w) => w.unit.buildingName).join(' & ')}
                 </div>
                 <div className="text-xs text-slate-300 leading-snug mt-0.5">
-                  {compositeWinners[0].unit.barangay} · Confidence: {compositeWinners[0].scorecard.confidence}
+                  {compositeWinners.length > 1
+                    ? `${compositeWinners.length} tied winners · Confidence: ${compositeWinners[0].scorecard.confidence}`
+                    : `${compositeWinners[0].unit.barangay} · Confidence: ${compositeWinners[0].scorecard.confidence}`}
                 </div>
               </div>
               <div className="text-right shrink-0">
@@ -310,7 +301,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
                       width={barPct}
                       height="6"
                       rx="3"
-                      className={getScoreBarFill(scorecard.livableIndex)}
+                      className={getScoreBarFillClass(scorecard.livableIndex)}
                     />
                   </svg>
                 </div>
@@ -326,12 +317,12 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
       kicker: 'Rent & Price per Sqm',
       headline: formatWinnerHeadline(
         rateWinners,
-        'offers the sharpest PHP/sqm',
-        'Equal PHP/sqm value across units'
+        'offers the sharpest ₱/sqm',
+        'Equal ₱/sqm value across units'
       ),
       subtitle:
         maxPhpPerSqm > lowestPhpPerSqm
-          ? `Saves PHP ${(maxPhpPerSqm - lowestPhpPerSqm).toLocaleString()}/sqm vs the priciest option.`
+          ? `Saves ₱${(maxPhpPerSqm - lowestPhpPerSqm).toLocaleString()}/sqm vs the priciest option.`
           : 'Compare monthly rent, usable floor area, and neighborhood median ratios.',
       renderBody: () => {
         const sortedByRate = [...rows].sort(
@@ -363,13 +354,13 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
                     </div>
                     <div className="text-right shrink-0 font-mono tabular-nums">
                       <div className="text-base font-bold text-slate-900">
-                        PHP {scorecard.pricePerSqm.toLocaleString()}
+                        ₱{scorecard.pricePerSqm.toLocaleString()}
                         <span className="text-xs font-normal text-slate-500">/sqm</span>
                       </div>
                       <div className="text-[11px] text-slate-500">
                         {isBestRate && (
                           <span className="font-sans font-semibold text-[#0F766E]">
-                            Best rate ·{' '}
+                            Best Rate ·{' '}
                           </span>
                         )}
                         {scorecard.priceRatio}x median
@@ -478,12 +469,9 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
           },
           {
             label: 'Hospital',
-            ok: Boolean(
-              unit.overrides?.hasHospital2km ??
-                unit.rawSignals.hasHospital2km ??
-                unit.overrides?.hasUrgentClinic1km ??
-                unit.rawSignals.hasUrgentClinic1km
-            ),
+            ok:
+              Boolean(unit.overrides?.hasHospital2km ?? unit.rawSignals.hasHospital2km) ||
+              Boolean(unit.overrides?.hasUrgentClinic1km ?? unit.rawSignals.hasUrgentClinic1km),
           },
           {
             label: 'Water',
@@ -556,47 +544,36 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
       headline:
         compositeWinners.length === 1
           ? `Ready to inspect ${compositeWinners[0].unit.buildingName}?`
-          : 'Ready to inspect your shortlist?',
+          : 'Ready to inspect your Saved list?',
       subtitle:
         'Open any condo to audit its evidence, log ocular field overrides, or share this comparison.',
       renderBody: () => (
-        <div className="space-y-3">
-          <div className="divide-y divide-slate-100">
-            {rankedOverall.map(({ unit, scorecard }) => {
-              const isWinner = scorecard.livableIndex === maxComposite;
-              return (
-                <button
-                  key={unit.id}
-                  type="button"
-                  onClick={() => onSelectUnit(unit)}
-                  className="w-full min-h-[56px] py-3 flex items-center justify-between gap-3 text-left group hover:bg-slate-50 px-3 -mx-3 rounded-xl transition-colors"
-                >
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] leading-snug">
-                      {unit.buildingName}
-                    </div>
-                    <div className="text-xs text-slate-500 leading-snug mt-0.5">
-                      {scorecard.livableIndex}/100 ({scorecard.tier})
-                      {isWinner ? ' · Top Pick' : ''} · Tap to open full audit
-                    </div>
+        <div className="divide-y divide-slate-100">
+          {rankedOverall.map(({ unit, scorecard }) => {
+            const isWinner = scorecard.livableIndex === maxComposite;
+            return (
+              <button
+                key={unit.id}
+                type="button"
+                onClick={() => onSelectUnit(unit)}
+                className="w-full min-h-[56px] py-3 flex items-center justify-between gap-3 text-left group hover:bg-slate-50 px-3 -mx-3 rounded-xl transition-colors"
+              >
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-slate-900 group-hover:text-[#0F766E] leading-snug">
+                    {unit.buildingName}
                   </div>
-                  <ArrowRight
-                    className="w-4 h-4 text-slate-400 group-hover:text-[#0F766E] shrink-0"
-                    aria-hidden="true"
-                  />
-                </button>
-              );
-            })}
-          </div>
-
-          <button
-            type="button"
-            onClick={onShareComparison}
-            className="w-full min-h-[48px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#0F766E] px-4 text-sm font-semibold text-white hover:bg-[#115E59] whitespace-nowrap transition-colors"
-          >
-            <Share2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Share This Comparison</span>
-          </button>
+                  <div className="text-xs text-slate-500 leading-snug mt-0.5">
+                    {scorecard.livableIndex}/100 ({scorecard.tier})
+                    {isWinner ? ' · Top Pick' : ''} · Tap to open full audit
+                  </div>
+                </div>
+                <ArrowRight
+                  className="w-4 h-4 text-slate-400 group-hover:text-[#0F766E] shrink-0"
+                  aria-hidden="true"
+                />
+              </button>
+            );
+          })}
         </div>
       ),
     };
@@ -612,7 +589,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
       s6Slide,
       wrapUpSlide,
     ];
-  }, [rows, personaLabel, onSelectUnit, onShareComparison]);
+  }, [rows, personaLabel, onSelectUnit]);
 
   const scrollToSlide = useCallback(
     (index: number) => {
@@ -700,7 +677,7 @@ export const CompareStoryDeck: React.FC<CompareStoryDeckProps> = ({
               aria-selected={isCurrent}
               aria-label={`Jump to ${slide.kicker}`}
               onClick={() => scrollToSlide(idx)}
-              className="py-2 -my-1.5 flex items-center cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] rounded"
+              className="min-h-[44px] -my-3 flex items-center cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] rounded"
             >
               <span
                 className={`block h-1.5 w-full rounded-full transition-colors ${

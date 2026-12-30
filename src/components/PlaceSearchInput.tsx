@@ -174,7 +174,7 @@ export const PlaceSearchInput: React.FC<PlaceSearchInputProps> = ({
             setInputValue(e.target.value);
             setIsOpen(true);
           }}
-          placeholder="Search condo, building, or street in Metro Manila..."
+          placeholder="Search condo, building, or street..."
           className="w-full min-h-[48px] pl-10 pr-10 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E] transition-colors"
           aria-label="Search condo, apartment, or street address"
         />

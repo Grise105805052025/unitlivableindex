@@ -22,36 +22,55 @@ export interface PillarWeights {
   w6: number; // Digital Connectivity (Minor Index: Fiber & Indoor Signal)
 }
 
+export const PILLAR_PALETTE: Record<
+  PillarKey,
+  { bgClass: string; dotClass: string; accentHex: string }
+> = {
+  S1: { bgClass: 'bg-[#0F766E]', dotClass: 'bg-[#0F766E]', accentHex: '#0F766E' },
+  S2: { bgClass: 'bg-sky-600', dotClass: 'bg-sky-600', accentHex: '#0284C7' },
+  S3: { bgClass: 'bg-amber-500', dotClass: 'bg-amber-500', accentHex: '#F59E0B' },
+  S4: { bgClass: 'bg-emerald-500', dotClass: 'bg-emerald-500', accentHex: '#10B981' },
+  S5: { bgClass: 'bg-violet-500', dotClass: 'bg-violet-500', accentHex: '#8B5CF6' },
+  S6: { bgClass: 'bg-cyan-500', dotClass: 'bg-cyan-500', accentHex: '#06B6D4' },
+};
+
+export function getTrafficTaxDotClass(mult: number | null): string {
+  if (mult === null || Number.isNaN(mult)) return 'bg-slate-300';
+  if (mult < 1.4) return 'bg-emerald-500';
+  if (mult < 1.9) return 'bg-amber-500';
+  return 'bg-rose-500';
+}
+
 export const PERSONA_PRESETS: Record<
   Exclude<PersonaId, 'custom'>,
   { id: Exclude<PersonaId, 'custom'>; label: string; shortLabel: string; description: string; weights: PillarWeights }
 > = {
   balanced: {
     id: 'balanced',
-    label: 'Balanced Default',
+    label: 'Balanced',
     shortLabel: 'Balanced',
     description: 'Even trade-off across rent value, mobility, hazards, daily errands, reviews, and fiber.',
     weights: { w1: 0.25, w2: 0.22, w3: 0.20, w4: 0.15, w5: 0.13, w6: 0.05 },
   },
   wfh: {
     id: 'wfh',
-    label: 'WFH / Remote',
+    label: 'WFH',
     shortLabel: 'WFH',
     description: 'Elevates fiber & signal reliability, quiet building health, and 15-min walkability.',
     weights: { w1: 0.20, w2: 0.10, w3: 0.15, w4: 0.20, w5: 0.20, w6: 0.15 },
   },
   commuter: {
     id: 'commuter',
-    label: 'Daily Commuter',
+    label: 'Commuter',
     shortLabel: 'Commuter',
     description: 'Heavily weights rail proximity, transit route coverage, and peak rush-hour Traffic Tax.',
     weights: { w1: 0.20, w2: 0.38, w3: 0.15, w4: 0.14, w5: 0.08, w6: 0.05 },
   },
   budget: {
     id: 'budget',
-    label: 'Budget / Value',
+    label: 'Budget',
     shortLabel: 'Budget',
-    description: 'Maximizes PHP/sqm rent value and budget-friendly daily grocery access.',
+    description: 'Maximizes ₱/sqm rent value and budget-friendly daily grocery access.',
     weights: { w1: 0.40, w2: 0.14, w3: 0.15, w4: 0.18, w5: 0.08, w6: 0.05 },
   },
 };
@@ -234,6 +253,7 @@ export interface RentalEvaluation {
   areaMedianPricePerSqm: number;
   targetCbdId: CbdId;
   notes: string;
+  benchmarkSummary?: string;
   rawSignals: RawEvaluationSignals;
   overrides: FieldOverrides;
   isBenchmark?: boolean;
@@ -245,7 +265,7 @@ export interface RentalEvaluation {
   updatedAt?: string;
 }
 
-export type ScoreTier = 'Strong' | 'Fair' | 'Caution' | 'High Risk' | 'No Data';
+export type ScoreTier = 'Strong' | 'Good' | 'Fair' | 'Weak' | 'No Data';
 export type ConfidenceLevel = 'High' | 'Medium' | 'Low';
 
 export interface PillarScoreResult {
@@ -308,9 +328,9 @@ export function computeS1ValueScore(priceRatio: number): number {
 export function getScoreTier(score: number | null): ScoreTier {
   if (score === null || Number.isNaN(score)) return 'No Data';
   if (score >= 80) return 'Strong';
-  if (score >= 60) return 'Fair';
-  if (score >= 40) return 'Caution';
-  return 'High Risk';
+  if (score >= 65) return 'Good';
+  if (score >= 50) return 'Fair';
+  return 'Weak';
 }
 
 export function normalizeWeights(weights: Partial<PillarWeights>): PillarWeights {
@@ -719,7 +739,7 @@ export function computeLivableScorecard(
       status: s1Status,
       formulaNote:
         s1Score !== null
-          ? `PHP ${Math.round(pricePerSqm).toLocaleString()}/sqm vs PHP ${Math.round(evaluation.areaMedianPricePerSqm).toLocaleString()}/sqm median (r = ${priceRatio.toFixed(2)})`
+          ? `₱${Math.round(pricePerSqm).toLocaleString()}/sqm vs ₱${Math.round(evaluation.areaMedianPricePerSqm).toLocaleString()}/sqm median (r = ${priceRatio.toFixed(2)})`
           : 'Rent or floor area missing — weight redistributed.',
       details: {
         pricePerSqm: Math.round(pricePerSqm),
