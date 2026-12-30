@@ -84,5 +84,12 @@ Viewport tiers referenced below:
 - **Full-App UI/UX Consistency Audit (`workflow_ui_ux_audit.md`)**:
   - **Triggers**: *"run the UI/UX audit workflow"*, *"run `/ui-ux-audit`"*, or any request for a full QA + UI/UX Designer + Product Manager app crawl and review.
   - **Required Procedure**: Read `/documents/workflow_ui_ux_audit.md` first, crawl all features across Mobile (`390×844`), Tablet Portrait (`768×1024`), Tablet Landscape (`1024×768`), and Desktop (`1280×800`), visually inspect all screenshots, delete temporary scratch screenshots immediately afterward, and hand off a synced `[Audit] [YYYY-MM-DD]` report (`audit_YYYY-MM-DD_<topic>.md`) + reviewable remediation plan (`RequestFeedback: true`) before making any code edits.
+- **README, Wiki & Walkthrough Media Refresh (`workflow_docs_and_wiki_sync.md`)**:
+  - **Triggers**: *"run `/update-wiki-videos`"*, *"update the README and wiki"*, or *"refresh the docs and walkthroughs"*.
+  - **Required Procedure**: Read `/documents/workflow_docs_and_wiki_sync.md` first, audit current codebase/scoring/roadmap/security specs, update `/README.md` and `/wiki/*.md` (keeping `/wiki` separate from `/documents`), refresh affected Desktop + Mobile Animated WebP walkthroughs via `workflow_feature_demo_capture.md` unless text-only is requested, and verify `.github/workflows/sync-wiki.yml`.
+- **Smooth Feature Demo & Looping Walkthrough Capture (`workflow_feature_demo_capture.md`)**:
+  - **Triggers**: *"run `/record-demo <feature>`"*, *"record a walkthrough of `<feature>`"*, or *"create a looping showcase for `<feature>`"*.
+  - **Required Procedure**: Read `/documents/workflow_feature_demo_capture.md` first, record continuous `18 fps` CDP screencast clips with runtime-injected eased cursor/touch gliding, teal tap ripples, and smooth scrolling (pausing across loading spinners), encode to lightweight Animated WebP (`libwebp_anim`), visually verify via temporary contact sheet, delete all temp files immediately, and return/embed Desktop + collapsible Mobile Markdown.
+
 
 
