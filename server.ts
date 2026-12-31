@@ -35,6 +35,7 @@ import {
   FilipinoHomesAdapter,
   FreeSearchIndexAdapter,
   HopplerAdapter,
+  PortalTransientUnavailableError,
   RentPhAdapter,
   SearchGroundedPortalAdapter,
   deduplicateListings,
@@ -159,6 +160,10 @@ const evalCache = new Map<string, { expiresAt: number; data: unknown }>();
 // Cooldown timestamp when Gemini Google Search grounding hits 429 (avoids 45s+ SDK retry stalls)
 let searchGroundingCooldownUntil = 0;
 const SEARCH_GROUNDING_COOLDOWN_MS = 10 * 60 * 1000;
+
+// Per-portal short cooldown when an upstream direct PH portal is in transient maintenance (502/503/504/429)
+const directPortalCooldownUntil = new Map<ListingPortal, number>();
+const DIRECT_PORTAL_COOLDOWN_MS = 5 * 60 * 1000;
 
 function raceWithTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -1465,26 +1470,39 @@ app.post('/api/listings/discover', async (req, res) => {
     portals: effectivePortals,
   };
 
+  const selectedDirectPortals = effectivePortals.filter(
+    (p): p is 'dotproperty' | 'rent_ph' | 'hoppler' | 'filipinohomes' =>
+      p === 'dotproperty' || p === 'rent_ph' || p === 'hoppler' || p === 'filipinohomes'
+  );
+  const nowMs = Date.now();
+  const nonCooledDirectPortals = selectedDirectPortals.filter(
+    (p) => nowMs >= (directPortalCooldownUntil.get(p) ?? 0)
+  );
+  const activeDirectPortals =
+    forceRefresh || nonCooledDirectPortals.length === 0
+      ? selectedDirectPortals
+      : nonCooledDirectPortals;
+
   const directTasks: Array<{ portal: ListingPortal; promise: Promise<import('./src/lib/listings').DiscoveredListing[]> }> = [];
-  if (effectivePortals.includes('dotproperty')) {
+  if (activeDirectPortals.includes('dotproperty')) {
     directTasks.push({
       portal: 'dotproperty',
       promise: new DotPropertyAdapter().searchListings(searchParams),
     });
   }
-  if (effectivePortals.includes('rent_ph')) {
+  if (activeDirectPortals.includes('rent_ph')) {
     directTasks.push({
       portal: 'rent_ph',
       promise: new RentPhAdapter().searchListings(searchParams),
     });
   }
-  if (effectivePortals.includes('hoppler')) {
+  if (activeDirectPortals.includes('hoppler')) {
     directTasks.push({
       portal: 'hoppler',
       promise: new HopplerAdapter().searchListings(searchParams),
     });
   }
-  if (effectivePortals.includes('filipinohomes')) {
+  if (activeDirectPortals.includes('filipinohomes')) {
     directTasks.push({
       portal: 'filipinohomes',
       promise: new FilipinoHomesAdapter().searchListings(searchParams),
@@ -1581,11 +1599,25 @@ app.post('/api/listings/discover', async (req, res) => {
   directSettled.forEach((outcome, idx) => {
     const portal = directTasks[idx].portal;
     if (outcome.status === 'fulfilled') {
+      directPortalCooldownUntil.delete(portal);
       succeededPortals.push(portal);
       combinedListings.push(...outcome.value);
     } else {
       directFailureCount += 1;
-      console.log(`[discover] Direct portal ${portal} failed: ${outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason)}`);
+      const reason = outcome.reason;
+      const isTransient =
+        reason instanceof PortalTransientUnavailableError ||
+        (reason instanceof Error && /timeout|aborted|network|fetch failed/i.test(reason.message));
+      if (isTransient) {
+        directPortalCooldownUntil.set(portal, Date.now() + DIRECT_PORTAL_COOLDOWN_MS);
+        console.log(
+          `[discover] ${PORTAL_LABELS[portal] || portal} temporarily unavailable (paused 5m); serving active portals.`
+        );
+      } else {
+        console.log(
+          `[discover] ${PORTAL_LABELS[portal] || portal} skipped for this query; serving active portals.`
+        );
+      }
     }
   });
 

@@ -178,7 +178,7 @@ export const CustomWeightsSheet: React.FC<CustomWeightsSheetProps> = ({
           </div>
         </div>
 
-        <div className="px-5 py-3.5 border-t border-slate-100 flex items-center justify-end gap-2 pb-safe shrink-0">
+        <div className="px-5 pt-3.5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-3.5 border-t border-slate-100 flex items-center justify-end gap-2 shrink-0">
           <button
             type="button"
             onClick={onClose}

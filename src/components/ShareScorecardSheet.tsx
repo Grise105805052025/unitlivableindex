@@ -268,7 +268,7 @@ export const ShareScorecardSheet: React.FC<ShareScorecardSheetProps> = ({
         </div>
 
         {/* Sticky Bottom CTA Bar */}
-        <div className="px-5 py-3.5 border-t border-slate-100 bg-white flex flex-wrap items-center gap-2.5">
+        <div className="px-5 pt-3.5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-3.5 border-t border-slate-100 bg-white flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={() => void handleCopyText()}

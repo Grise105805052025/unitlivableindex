@@ -375,7 +375,7 @@ export function PasteListingSheet({
         </div>
 
         {/* Sticky Footer: Live Value Check + Always-Reachable Primary CTA */}
-        <div className="border-t border-slate-100 bg-white px-5 py-3.5 space-y-2.5 shrink-0 pb-safe">
+        <div className="border-t border-slate-100 bg-white px-5 pt-3.5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-3.5 space-y-2.5 shrink-0">
           {s1Preview && (
             <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
               <div>

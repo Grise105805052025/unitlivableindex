@@ -1841,7 +1841,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
         </div>
 
         {/* Calmer Sticky Footer */}
-        <div className="px-5 py-3.5 border-t border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0 pb-safe">
+        <div className="px-5 pt-3.5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-3.5 border-t border-slate-100 bg-white flex items-center justify-between gap-3 shrink-0">
           {hasPillarEdits ? (
             <button
               type="button"

@@ -27,6 +27,21 @@ export interface ListingSourceAdapter {
   searchListings(params: ListingSearchParams): Promise<DiscoveredListing[]>;
 }
 
+export class PortalTransientUnavailableError extends Error {
+  constructor(
+    public readonly portal: ListingPortal,
+    public readonly statusCode: number,
+    public readonly isMaintenance = statusCode === 503
+  ) {
+    super(`${PORTAL_LABELS[portal] || portal} temporarily unavailable (${statusCode})`);
+    this.name = 'PortalTransientUnavailableError';
+  }
+}
+
+function isTransientPortalHttpStatus(status: number): boolean {
+  return status === 429 || status === 502 || status === 503 || status === 504;
+}
+
 const PORTAL_DOMAINS: Partial<Record<ListingPortal, string>> = {
   lamudi: 'lamudi.com.ph',
   rentpad: 'rentpad.com.ph',
@@ -447,6 +462,9 @@ export class DotPropertyAdapter implements ListingSourceAdapter {
     });
 
     if (!resp.ok) {
+      if (isTransientPortalHttpStatus(resp.status)) {
+        throw new PortalTransientUnavailableError('dotproperty', resp.status);
+      }
       throw new Error(`DotProperty returned HTTP ${resp.status}`);
     }
 
@@ -560,6 +578,9 @@ export class RentPhAdapter implements ListingSourceAdapter {
     });
 
     if (!resp.ok) {
+      if (isTransientPortalHttpStatus(resp.status)) {
+        throw new PortalTransientUnavailableError('rent_ph', resp.status);
+      }
       throw new Error(`Rent.ph returned HTTP ${resp.status}`);
     }
 
@@ -872,9 +893,15 @@ export class HopplerAdapter implements ListingSourceAdapter {
         signal: AbortSignal.timeout(8000),
       });
       if (!resp.ok) {
+        if (isTransientPortalHttpStatus(resp.status)) {
+          throw new PortalTransientUnavailableError('hoppler', resp.status);
+        }
         throw new Error(`Hoppler returned HTTP ${resp.status}`);
       }
       const html = await resp.text();
+      if (/undergoing a bit of scheduled maintenance/i.test(html)) {
+        throw new PortalTransientUnavailableError('hoppler', 503, true);
+      }
       return parseHopplerHtml(html, params, cityInfo);
     };
 
@@ -885,6 +912,9 @@ export class HopplerAdapter implements ListingSourceAdapter {
       }
       return await fetchPath(cityInfo.hopplerSlug);
     } catch (err) {
+      if (err instanceof PortalTransientUnavailableError) {
+        throw err;
+      }
       if (preferredPath !== cityInfo.hopplerSlug) {
         return await fetchPath(cityInfo.hopplerSlug);
       }
@@ -1074,6 +1104,9 @@ export class FilipinoHomesAdapter implements ListingSourceAdapter {
     });
 
     if (!resp.ok) {
+      if (isTransientPortalHttpStatus(resp.status)) {
+        throw new PortalTransientUnavailableError('filipinohomes', resp.status);
+      }
       throw new Error(`FilipinoHomes returned HTTP ${resp.status}`);
     }
 
