@@ -2,6 +2,8 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'fs';
 import path from 'path';
+import { isSafeHttpUrl } from '../src/lib/listings';
+import { deriveScopedEvaluationDocId, FIRESTORE_DOC_ID_REGEX } from '../src/lib/firebaseDocId';
 
 const BASE_URL = process.env.TEST_BASE_URL || 'http://localhost:3000';
 
@@ -217,5 +219,104 @@ describe('Backend API Integration & Security Hygiene Tests', () => {
         }
       }
     }
+  });
+
+  it('sets baseline HTTP security headers and hides X-Powered-By on /api/health', async () => {
+    const resp = await fetch(`${BASE_URL}/api/health`);
+    assert.equal(resp.status, 200);
+    assert.equal(resp.headers.get('x-powered-by'), null);
+    assert.equal(resp.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(resp.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    const permissions = resp.headers.get('permissions-policy') || '';
+    assert.ok(permissions.includes('camera=()'));
+    assert.ok(permissions.includes('microphone=()'));
+  });
+
+  it('rejects non-object JSON bodies, out-of-range coordinates, and invalid placeId values with 400', async () => {
+    const arrayResp = await fetch(`${BASE_URL}/api/maps/evaluate-location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify([]),
+    });
+    assert.equal(arrayResp.status, 400);
+
+    const outOfRangeResp = await fetch(`${BASE_URL}/api/maps/evaluate-location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat: 999, lng: 121.05 }),
+    });
+    assert.equal(outOfRangeResp.status, 400);
+
+    const badPlaceIdResp = await fetch(`${BASE_URL}/api/maps/evaluate-location`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lat: 14.5547, lng: 121.0244, placeId: '../bad/place' }),
+    });
+    assert.equal(badPlaceIdResp.status, 400);
+  });
+
+  it('blocks cross-origin browser requests to shared-cache mutation endpoints with 403', async () => {
+    const syncResp = await fetch(`${BASE_URL}/api/listings/sync-preview-cache`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://evil.example',
+      },
+      body: JSON.stringify({
+        buildingName: 'Test Condo',
+        barangay: 'Salcedo Village',
+        city: 'Makati',
+      }),
+    });
+    assert.equal(syncResp.status, 403);
+
+    const obsResp = await fetch(`${BASE_URL}/api/listings/record-observation`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://evil.example',
+      },
+      body: JSON.stringify({
+        buildingName: 'Test Condo',
+        barangay: 'Salcedo Village',
+        city: 'Makati',
+        monthlyRentPhp: 28000,
+        floorAreaSqm: 32,
+      }),
+    });
+    assert.equal(obsResp.status, 403);
+  });
+
+  it('enforces http/https link validation and rejects executable or local URL schemes', () => {
+    assert.equal(isSafeHttpUrl('https://www.hoppler.com.ph/listing/123'), true);
+    assert.equal(isSafeHttpUrl('http://maps.google.com/?q=14.55,121.02'), true);
+    assert.equal(isSafeHttpUrl('javascript:alert(1)'), false);
+    assert.equal(isSafeHttpUrl('JAVASCRIPT:alert(1)'), false);
+    assert.equal(isSafeHttpUrl('data:text/html,<script>alert(1)</script>'), false);
+    assert.equal(isSafeHttpUrl('vbscript:msgbox(1)'), false);
+    assert.equal(isSafeHttpUrl('file:///etc/passwd'), false);
+    assert.equal(isSafeHttpUrl(''), false);
+    assert.equal(isSafeHttpUrl(null), false);
+  });
+
+  it('derives distinct, rule-compliant user-scoped Firestore IDs for shared places', () => {
+    const sharedPlaceEvalId = 'eval_ChIJN1t_tDeuEmsRUsoyG83frY4';
+    const userA = deriveScopedEvaluationDocId('userAlphaUid123456', sharedPlaceEvalId);
+    const userB = deriveScopedEvaluationDocId('userBetaUid987654', sharedPlaceEvalId);
+
+    assert.notEqual(userA.scopedDocId, userB.scopedDocId);
+    assert.ok(userA.scopedDocId.length >= 1 && userA.scopedDocId.length <= 128);
+    assert.ok(userB.scopedDocId.length >= 1 && userB.scopedDocId.length <= 128);
+    assert.match(userA.scopedDocId, FIRESTORE_DOC_ID_REGEX);
+    assert.match(userB.scopedDocId, FIRESTORE_DOC_ID_REGEX);
+
+    // Re-saving an already-scoped ID must remain idempotent (no double prefixing)
+    const repeatA = deriveScopedEvaluationDocId('userAlphaUid123456', userA.scopedDocId);
+    assert.equal(repeatA.scopedDocId, userA.scopedDocId);
+
+    // Path traversal / oversized IDs are sanitized cleanly within Firestore rule limits
+    const adversarial = deriveScopedEvaluationDocId('uid/with..chars', `../${'x'.repeat(200)}`);
+    assert.ok(adversarial.scopedDocId.length >= 1 && adversarial.scopedDocId.length <= 128);
+    assert.match(adversarial.scopedDocId, FIRESTORE_DOC_ID_REGEX);
   });
 });

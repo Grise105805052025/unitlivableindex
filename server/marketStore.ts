@@ -36,6 +36,20 @@ const MIN_VALID_PHP_PER_SQM = 150;
 const MAX_VALID_PHP_PER_SQM = 3000;
 const MIN_VERIFIED_SAMPLE_SIZE = 8;
 const MIN_PRELIMINARY_SAMPLE_SIZE = 3;
+const MAX_PRICE_OBSERVATIONS = 2000;
+
+function getOwnRecord<T>(map: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : undefined;
+}
+
+function pruneMapToMaxSize<T>(map: Record<string, T>, maxEntries: number): void {
+  const keys = Object.keys(map);
+  if (keys.length <= maxEntries) return;
+  const excess = keys.length - maxEntries;
+  for (let i = 0; i < excess; i++) {
+    delete map[keys[i]];
+  }
+}
 
 export interface PriceObservationRecord {
   dedupeKey: string;
@@ -210,7 +224,7 @@ export function getCachedDiscovery(queryKey: string): {
   isSoftStale: boolean;
 } | null {
   ensureLoaded();
-  const rec = store.discoveryCache[queryKey];
+  const rec = getOwnRecord(store.discoveryCache, queryKey);
   if (!rec) return null;
   const now = Date.now();
   if (Date.parse(rec.expiresAt) <= now) {
@@ -247,7 +261,7 @@ export function recordDiscoveryResults(
   const ledgerExpiresIso = new Date(now + MARKET_LEDGER_TTL_MS).toISOString();
 
   const reconciledListings: DiscoveredListing[] = incomingListings.map((item) => {
-    const existingObs = store.priceObservations[item.dedupeKey];
+    const existingObs = getOwnRecord(store.priceObservations, item.dedupeKey);
     let previousRentPhp = item.previousRentPhp ?? null;
     let priceChangedAt = item.priceChangedAt ?? null;
 
@@ -299,11 +313,9 @@ export function recordDiscoveryResults(
     };
   });
 
-  // Bound cache size cleanly
-  const discKeys = Object.keys(store.discoveryCache);
-  if (discKeys.length > 60) {
-    delete store.discoveryCache[discKeys[0]];
-  }
+  // Bound cache sizes cleanly
+  pruneMapToMaxSize(store.priceObservations, MAX_PRICE_OBSERVATIONS);
+  pruneMapToMaxSize(store.discoveryCache, 60);
 
   const record: DiscoveryCacheRecord = {
     queryKey,
@@ -342,7 +354,7 @@ export function recordSinglePasteObservation(obs: {
   }
   const now = Date.now();
   const nowIso = new Date(now).toISOString();
-  const existing = store.priceObservations[obs.dedupeKey];
+  const existing = getOwnRecord(store.priceObservations, obs.dedupeKey);
   const previousRentPhp =
     existing && existing.monthlyRentPhp !== obs.monthlyRentPhp
       ? existing.monthlyRentPhp
@@ -366,6 +378,7 @@ export function recordSinglePasteObservation(obs: {
     observedAt: nowIso,
     expiresAt: new Date(now + MARKET_LEDGER_TTL_MS).toISOString(),
   };
+  pruneMapToMaxSize(store.priceObservations, MAX_PRICE_OBSERVATIONS);
   persistToDisk();
 }
 
@@ -461,7 +474,7 @@ export function computeBarangayMedian(
 
 export function getCachedHazardProfile(locationKey: string): HazardProfileCacheRecord | null {
   ensureLoaded();
-  const rec = store.hazardProfiles[locationKey];
+  const rec = getOwnRecord(store.hazardProfiles, locationKey);
   if (!rec) return null;
   if (Date.parse(rec.expiresAt) <= Date.now() || rec.filterVersion !== HAZARD_FILTER_VERSION) {
     delete store.hazardProfiles[locationKey];
@@ -495,7 +508,7 @@ export function saveHazardProfileCache(
 
 export function getCachedBuildingGeo(buildingKey: string): BuildingGeoCacheRecord | null {
   ensureLoaded();
-  const rec = store.buildingGeos[buildingKey];
+  const rec = getOwnRecord(store.buildingGeos, buildingKey);
   if (!rec) return null;
   if (Date.parse(rec.expiresAt) <= Date.now()) {
     delete store.buildingGeos[buildingKey];
@@ -526,7 +539,7 @@ export function saveBuildingGeoCache(
 
 export function getCachedBuildingPreview(buildingKey: string): BuildingPreviewProfile | null {
   ensureLoaded();
-  const rec = store.buildingPreviews[buildingKey];
+  const rec = getOwnRecord(store.buildingPreviews, buildingKey);
   if (!rec) return null;
   if (Date.parse(rec.expiresAt) <= Date.now() || rec.filterVersion !== HAZARD_FILTER_VERSION) {
     delete store.buildingPreviews[buildingKey];

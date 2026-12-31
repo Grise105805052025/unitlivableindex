@@ -23,6 +23,7 @@ import {
   DIRECT_ZERO_QUOTA_PORTALS,
   FURNISHING_LABELS,
   getSeverePillarWarnings,
+  isSafeHttpUrl,
   OPT_IN_WEB_INDEX_PORTALS,
   PORTAL_LABELS,
   sortDiscoverItems,
@@ -307,7 +308,7 @@ function DiscoverListingCard({
             </span>
           )}
           {listing.sources.map((src, idx) =>
-            src.url ? (
+            isSafeHttpUrl(src.url) ? (
               <a
                 key={`${src.portal}_${idx}`}
                 href={src.url}

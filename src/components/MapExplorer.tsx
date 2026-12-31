@@ -25,6 +25,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import type { NearbyPlaceItem, RentalEvaluation } from '../lib/scoring';
+import { isSafeHttpUrl } from '../lib/listings';
 import {
   clusterNearbyPlaces,
   computeCircleNorthLabelPosition,
@@ -827,7 +828,7 @@ export const MapExplorer: React.FC<MapExplorerProps> = ({
                 {selectedPlace.walkMinutes ?? Math.max(1, Math.round(selectedPlace.distanceMeters / 78))} min walk
                 {selectedPlace.distanceMeters > 1000 ? ' · 2 km hospital radius' : ''}
               </div>
-              {selectedPlace.googleMapsUri && (
+              {isSafeHttpUrl(selectedPlace.googleMapsUri) && (
                 <a
                   href={selectedPlace.googleMapsUri}
                   target="_blank"

@@ -2,9 +2,9 @@
 
 Living test specification used to define automated unit/integration tests and manual verification criteria for every new feature moving forward.
 
-## 1. Automated Test Suite (`npm test` — 67/67 Passing across 8 Suites)
+## 1. Automated Test Suite (`npm test` — 72/72 Passing across 8 Suites)
 
-### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 8 tests)
+### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 13 tests)
 1. Live discovery feed endpoint availability & zero-quota default response contract (no Search warnings).
 2. Listing search filtering and normalization.
 3. Market median lookup and fallback behavior.
@@ -13,6 +13,11 @@ Living test specification used to define automated unit/integration tests and ma
 6. `POST /api/intelligence/hazards-and-sentiment` validates required fields and responds cleanly.
 7. `POST /api/listings/record-observation` rejects invalid `buildingName`, `monthlyRentPhp < 1000`, or `floorAreaSqm < 6` (`400`) and updates anonymized barangay medians on valid input.
 8. Security hygiene: verifies `.gitignore`, `firestore.rules` ownership guards, share PII hygiene, and zero `GEMINI_API_KEY` leaks in `dist/`.
+9. HTTP security headers: verifies `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, and absence of `X-Powered-By` on `/api/health`.
+10. Input validation: verifies `400` rejection of non-object JSON bodies (`[]`), out-of-range coordinates (`lat: 999`), and invalid `placeId` characters (`../bad/place`).
+11. Cross-origin cache write protection: verifies `403` rejection of cross-origin `Origin: https://evil.example` requests to `POST /api/listings/sync-preview-cache` and `POST /api/listings/record-observation`.
+12. External link scheme validation: verifies `isSafeHttpUrl` blocks `javascript:`, `data:`, `vbscript:`, and `file:` schemes while accepting `http://` and `https://`.
+13. User-scoped Firestore document IDs: verifies `deriveScopedEvaluationDocId` generates distinct, idempotent, `firestore.rules`-compliant (`<= 128` chars, `^[a-zA-Z0-9_-]+$`) IDs for multiple users saving the same shared place.
 
 ### Suite 2: Listing Parser, PII Redaction & Deduplication (`tests/listings.test.ts` — 14 tests)
 1. Strips PH mobile numbers, Metro Manila landlines, emails, and contact handles.
@@ -94,5 +99,5 @@ Living test specification used to define automated unit/integration tests and ma
 - **Tablet & Desktop Navigation Parity**: 5-tab top navigation (`Discover`, `Evaluate`, `Map Explorer`, `Saved (n)`, `Compare (n)`) activates at `md:` (`>=768px`), hiding the mobile bottom navigation bar and mobile Back button cleanly; switching tabs auto-dismisses open sheets/modals.
 - **Unified Design Language**: Single 4-tier score scale (`Strong` 80–100 Emerald, `Good` 65–79 Teal, `Fair` 50–64 Amber, `Weak` 0–49 Rose), unified 6-pillar weight palette (`PILLAR_PALETTE`), consistent `₱` currency (zero `PHP` or `$`), consistent `Saved` terminology (zero `Shortlist`), and `>=44px` touch targets across controls.
 - **Screen-Specific Polish**: Evaluate auto-collapses unit parameters on mobile after loading a building/benchmark and uses a 2×2 input grid at `1024px` (`4-across` at `>=1280px`); S4 displays `✓ Water` accurately and dims `Urgent Clinic` as `Covered` when `Hospital` is active; Map Explorer reclaims `>=65%` mobile viewport height with floating `Drop Pin` / `Walk to Transit` chips; Saved separates `Your Saved Units` from `Metro Manila Reference Benchmarks`; Compare replaces the floating FAB with a header `Matrix | Story Mode` segmented switcher.
-- **PWA Installability & Build Hygiene**: Valid manifest, crisp PNG icons, `npm test` (67/67), `npm run lint` (`tsc --noEmit`), and `npm run build` succeed with zero errors.
+- **PWA Installability & Build Hygiene**: Valid manifest, crisp PNG icons, `npm test` (72/72), `npm run lint` (`tsc --noEmit`), and `npm run build` succeed with zero errors.
 

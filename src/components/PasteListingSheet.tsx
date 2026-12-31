@@ -3,6 +3,7 @@ import { ArrowRight, ClipboardPaste, Loader2, ShieldCheck, X } from 'lucide-reac
 import {
   buildBaselineMedianInfo,
   computeS1Preview,
+  isSafeHttpUrl,
   parsePastedListingDeterministically,
   PORTAL_LABELS,
   type BarangayMedianInfo,
@@ -157,6 +158,12 @@ export function PasteListingSheet({
       // Non-blocking — proceed with scoring even if observation logging fails
     }
 
+    const trimmedSourceUrl = sourceUrl.trim();
+    if (trimmedSourceUrl && !isSafeHttpUrl(trimmedSourceUrl)) {
+      setError('Original listing link must start with https:// or http://.');
+      return;
+    }
+
     await onSubmitForScoring({
       buildingName: buildingName.trim(),
       barangay: barangay.trim() || city,
@@ -166,7 +173,7 @@ export function PasteListingSheet({
       unitType,
       targetCbdId,
       sourcePortal,
-      sourceListingUrl: sourceUrl.trim() || null,
+      sourceListingUrl: isSafeHttpUrl(trimmedSourceUrl) ? trimmedSourceUrl : null,
       areaMedianPhpPerSqm: finalMedian.medianPhpPerSqm,
       medianSampleSize: finalMedian.sampleSize,
       medianConfidence: finalMedian.confidence,

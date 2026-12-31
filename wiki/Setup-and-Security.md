@@ -46,10 +46,10 @@ npm run dev
 | `npm run build` | Builds the production frontend bundle (`dist/`) |
 | `npm start` | Runs the production Node server (`server.ts`) |
 | `npm run lint` | Runs strict TypeScript validation (`tsc --noEmit`) |
-| `npm test` | Runs all **8 test suites (67 tests)** via `tsx --test tests/*.test.ts` |
+| `npm test` | Runs all **8 test suites (72 tests)** via `tsx --test tests/*.test.ts` |
 
 ### What `npm test` Covers
-1. Backend API integration & security hygiene (including verifying zero `GEMINI_API_KEY` leaks in `dist/` and Firestore rule ownership guards)
+1. Backend API integration & security hygiene (HTTP security headers, invalid coordinate/JSON rejection, cross-origin cache write blocking, safe URL scheme enforcement, user-scoped Firestore IDs, zero `GEMINI_API_KEY` leaks in `dist/`, and Firestore rule ownership guards)
 2. Listing parser, PII redaction, portal HTML adapters, and deduplication
 3. Split-TTL market store & barangay median sample guardrails
 4. Six-pillar scoring engine, asymptotic `S1` curve, Sakay.ph coverage, and unified 4-tier mapping
@@ -60,25 +60,27 @@ npm run dev
 
 ---
 
-## 4. Firestore Security Model
+## 4. Application, API & Firestore Security Model
 
 All cloud persistence is guarded by `firestore.rules` (documented in `security_spec.md`):
-* **Strict Ownership:** Every document in `/evaluations/{id}` and `/userPreferences/{uid}` enforces `ownerId == request.auth.uid` on read, list, create, update, and delete.
+* **Strict Ownership & User-Scoped IDs:** Every document in `/evaluations/{id}` and `/userPreferences/{uid}` enforces `ownerId == request.auth.uid` on read, list, create, update, and delete. New `/evaluations` documents use per-user scoped IDs (`u_<uidPrefix>_...`) so different users saving the same building never collide.
 * **Verified Accounts Only:** Writes require `request.auth.token.email_verified == true`.
 * **Schema Hardening:** Immutable `ownerId` and `createdAt`, server-enforced timestamps (`request.time`), strict key allowlists (`hasOnly` / `affectedKeys().hasOnly`), regex-validated document IDs, and numeric/string bounds to prevent injection and abuse.
+* **Express API & Client Hardening:** Disables `X-Powered-By`, sets `X-Content-Type-Options: nosniff`, `Referrer-Policy`, and `Permissions-Policy`, caps JSON bodies at `256 KB` with plain-object/coordinate/placeId validation, enforces per-IP sliding-window rate limiting and same-origin browser verification on shared-cache writes, bounds disk/in-memory caches, redacts token-like strings in logs, and validates all external URLs with `isSafeHttpUrl` (`http:` / `https:` only).
 
 ---
 
 ## 5. Moving from POC to Production (API Key & Billing Checklist)
 
-During early POC testing, `server.ts` can fall back to `VITE_GOOGLE_MAPS_API_KEY`. Before opening the app to public traffic or linking a billed Google Cloud project, complete these four steps:
+During early POC testing, `server.ts` can fall back to `VITE_GOOGLE_MAPS_API_KEY`. Before opening the app to public traffic or linking a billed Google Cloud project, complete these steps:
 
 1. **Create Two Separate Google Maps Keys:**
    * **Browser Key (`VITE_GOOGLE_MAPS_API_KEY`):** Restrict by **Websites (HTTP referrers)** to your exact production domain(s) + `http://localhost:3000/*`, and restrict APIs to **Maps JavaScript API** only.
    * **Server Key (`GOOGLE_MAPS_API_KEY`):** Never expose with a `VITE_` prefix; restrict APIs to **Places API (New)** and **Routes API** (and IP-restrict if deployed on a static egress IP).
-2. **Set Daily Quotas & Billing Alerts:** In Google Cloud Console, set conservative daily caps on Places & Routes APIs and configure email budget alerts (`50%`, `80%`, `100%`).
-3. **Never Commit Secrets:** Keep `.env` untracked (already listed in `.gitignore`) and manage production secrets through your hosting provider's environment vault.
-4. **Deploy Firestore Rules:** Ensure `firestore.rules` is deployed whenever schema or access rules change.
+2. **Restrict the Firebase Web API Key:** In Google Cloud Console, restrict the public browser API key from `firebase-applet-config.json` by **HTTP referrers** and allowed Firebase APIs (Identity Toolkit, Cloud Firestore, Token Service), and consider enabling **Firebase App Check** for high public traffic.
+3. **Set Daily Quotas & Billing Alerts:** In Google Cloud Console, set conservative daily caps on Places, Routes, and Gemini APIs and configure email budget alerts (`50%`, `80%`, `100%`).
+4. **Never Commit Secrets:** Keep `.env` untracked (already listed in `.gitignore`) and manage production secrets through your hosting provider's environment vault.
+5. **Review & Deploy Firestore Rules:** Review `firestore.rules` before sharing the app broadly and deploy rules whenever schema or access rules change.
 
 ---
 

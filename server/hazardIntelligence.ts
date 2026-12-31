@@ -646,6 +646,10 @@ export async function fetchGoogleNewsPhRss(
     if (!resp.ok) return [];
     const xml = await resp.text();
     const items = parseGoogleNewsRssXml(xml, maxAgeMonths).slice(0, 15);
+    if (rssCache.size >= 300) {
+      const oldestKey = rssCache.keys().next().value;
+      if (oldestKey) rssCache.delete(oldestKey);
+    }
     rssCache.set(key, { expiresAt: Date.now() + FEED_CACHE_TTL_MS, items });
     return items;
   } catch {
@@ -690,6 +694,10 @@ export async function fetchTxtfireHistoricalAlerts(
       )
       .slice(0, 5);
 
+    if (txtfireCache.size >= 200) {
+      const oldestKey = txtfireCache.keys().next().value;
+      if (oldestKey) txtfireCache.delete(oldestKey);
+    }
     txtfireCache.set(key, { expiresAt: Date.now() + FEED_CACHE_TTL_MS, items });
     return items;
   } catch {
@@ -1296,6 +1304,10 @@ export async function gatherDeepSpatialEvidence(params: {
     citations,
   };
 
+  if (deepSpatialCache.size >= 200) {
+    const oldestKey = deepSpatialCache.keys().next().value;
+    if (oldestKey) deepSpatialCache.delete(oldestKey);
+  }
   deepSpatialCache.set(cacheKey, {
     expiresAt: Date.now() + FEED_CACHE_TTL_MS,
     evidence,

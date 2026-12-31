@@ -14,6 +14,7 @@ import type {
   PillarScoreResult,
   RentalEvaluation,
 } from '../lib/scoring';
+import { isSafeHttpUrl } from '../lib/listings';
 import { getScoreTier } from '../lib/scoring';
 import { getTierColorClasses } from './ScoreGauge';
 
@@ -1567,7 +1568,7 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                     </div>
                   )}
 
-                  {sig.googleMapsPlaceUri && (
+                  {isSafeHttpUrl(sig.googleMapsPlaceUri) && (
                     <a
                       href={sig.googleMapsPlaceUri}
                       target="_blank"
@@ -1731,7 +1732,9 @@ export const PillarDetailSheet: React.FC<PillarDetailSheetProps> = ({
                   <div className="space-y-2 pt-1">
                     <div className="text-xs font-semibold text-slate-700">Sources</div>
                     <div className="space-y-2.5">
-                      {sig.hazardCitations.map((c) => {
+                      {sig.hazardCitations
+                        .filter((c) => isSafeHttpUrl(c.url))
+                        .map((c) => {
                         const parsed = parseCitationForDisplay(c);
                         const badge = parsed.category
                           ? CITATION_BADGE_META[parsed.category]

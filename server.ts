@@ -8,6 +8,7 @@ import { METRO_MANILA_CBDS, estimateAreaMedianRate } from './src/lib/benchmarks'
 import {
   computeDedupeKey,
   DIRECT_ZERO_QUOTA_PORTALS,
+  isSafeHttpUrl,
   normalizeBarangayKey,
   parsePastedListingDeterministically,
   PORTAL_LABELS,
@@ -66,7 +67,86 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
+// Baseline HTTP security headers (omit X-Frame-Options so AI Studio iframe preview works)
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
+  next();
+});
+
+app.use(express.json({ limit: '256kb' }));
+
+// Reject non-object JSON payloads cleanly on /api POST routes
+app.use('/api', (req, res, next) => {
+  if (req.method === 'POST' && (req.body === null || typeof req.body !== 'object' || Array.isArray(req.body))) {
+    res.status(400).json({ error: 'Request body must be a valid JSON object.' });
+    return;
+  }
+  next();
+});
+
+// Lightweight sliding-window per-IP rate limiter to protect Maps/Gemini quotas and server caches
+function createRateLimiter(maxRequests: number, windowMs: number) {
+  const hits = new Map<string, number[]>();
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const now = Date.now();
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
+    const recent = (hits.get(ip) || []).filter((ts) => now - ts < windowMs);
+    if (recent.length >= maxRequests) {
+      res.status(429).json({
+        error: 'Too many requests in a short period. Please wait a moment and try again.',
+        code: 'RATE_LIMITED',
+      });
+      return;
+    }
+    recent.push(now);
+    if (hits.size > 2000) {
+      const oldestKey = hits.keys().next().value;
+      if (oldestKey) hits.delete(oldestKey);
+    }
+    hits.set(ip, recent);
+    next();
+  };
+}
+
+// Prevent cross-site browser requests from mutating shared server caches
+function verifySameOriginIfBrowser(req: express.Request, res: express.Response, next: express.NextFunction) {
+  const originHeader = req.get('origin');
+  if (!originHeader) {
+    next();
+    return;
+  }
+  const expectedHost = (req.get('x-forwarded-host') || req.get('host') || '').split(',')[0].trim().toLowerCase();
+  if (!expectedHost) {
+    next();
+    return;
+  }
+  try {
+    const parsedOrigin = new URL(originHeader);
+    if (parsedOrigin.host.toLowerCase() !== expectedHost) {
+      res.status(403).json({ error: 'Cross-origin cache mutation is not permitted.' });
+      return;
+    }
+  } catch {
+    res.status(403).json({ error: 'Invalid request origin.' });
+    return;
+  }
+  next();
+}
+
+function redactSecretLikeTokens(raw: string): string {
+  return raw
+    .replace(/AIza[0-9A-Za-z_-]{20,}/g, '[REDACTED_KEY]')
+    .replace(/sk-[A-Za-z0-9_-]{16,}/g, '[REDACTED_KEY]');
+}
+
+const apiGeneralLimiter = createRateLimiter(90, 60 * 1000);
+const apiMutationLimiter = createRateLimiter(30, 60 * 1000);
+app.use('/api', apiGeneralLimiter);
 
 const PORT = Number(process.env.PORT || 3000);
 
@@ -347,12 +427,37 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       barangayHint?: string;
     };
 
-    if (typeof lat !== 'number' || typeof lng !== 'number' || Number.isNaN(lat) || Number.isNaN(lng)) {
+    if (
+      typeof lat !== 'number' ||
+      typeof lng !== 'number' ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng) ||
+      lat < -90 ||
+      lat > 90 ||
+      lng < -180 ||
+      lng > 180
+    ) {
       res.status(400).json({ error: 'Valid latitude and longitude coordinates are required.' });
       return;
     }
 
-    const cacheKey = `maps:${placeId || `${lat.toFixed(4)},${lng.toFixed(4)}`}:${targetCbdId}`;
+    let safePlaceId: string | undefined;
+    if (placeId !== undefined && placeId !== null && placeId !== '') {
+      const isStandardPlaceId =
+        typeof placeId === 'string' &&
+        placeId.length >= 4 &&
+        placeId.length <= 256 &&
+        /^[A-Za-z0-9_-]+$/.test(placeId);
+      const isPinPlaceId =
+        typeof placeId === 'string' && /^pin_-?\d+(?:\.\d+)?_-?\d+(?:\.\d+)?$/.test(placeId);
+      if (!isStandardPlaceId && !isPinPlaceId) {
+        res.status(400).json({ error: 'Invalid placeId format.' });
+        return;
+      }
+      safePlaceId = isStandardPlaceId ? placeId : undefined;
+    }
+
+    const cacheKey = `maps:${safePlaceId || `${lat.toFixed(4)},${lng.toFixed(4)}`}:${targetCbdId}`;
     const cached = getCached(cacheKey);
     if (cached) {
       res.json(cached);
@@ -370,9 +475,9 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
 
     // 1. Place Details (if real Google Place ID)
     let placeDetails: PlacesNewResult | null = null;
-    if (placeId && !placeId.startsWith('benchmark_') && !placeId.startsWith('pin_')) {
+    if (safePlaceId && !safePlaceId.startsWith('benchmark_') && !safePlaceId.startsWith('pin_')) {
       const detailResp = await fetch(
-        `https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`,
+        `https://places.googleapis.com/v1/places/${encodeURIComponent(safePlaceId)}`,
         {
           headers: {
             'X-Goog-Api-Key': apiKey,
@@ -674,7 +779,7 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
           priceLevel,
           isOpen247: open247,
           address: p.formattedAddress,
-          googleMapsUri: p.googleMapsUri,
+          googleMapsUri: isSafeHttpUrl(p.googleMapsUri) ? p.googleMapsUri : undefined,
         };
         mappedPlaces.push(item);
         if (category === 'transit') {
@@ -718,7 +823,7 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
           priceLevel,
           isOpen247: open247,
           address: hp.formattedAddress,
-          googleMapsUri: hp.googleMapsUri,
+          googleMapsUri: isSafeHttpUrl(hp.googleMapsUri) ? hp.googleMapsUri : undefined,
         });
       }
     }
@@ -743,7 +848,7 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
           priceLevel: 1,
           isOpen247: false,
           address: wp.formattedAddress,
-          googleMapsUri: wp.googleMapsUri,
+          googleMapsUri: isSafeHttpUrl(wp.googleMapsUri) ? wp.googleMapsUri : undefined,
         });
       }
     }
@@ -840,7 +945,7 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       airbnbDensityWarning: reviewStats.airbnbDensityWarning,
       riderFrictionWarning: reviewStats.riderFrictionWarning,
       sampleReviews: reviewStats.sampleReviews,
-      googleMapsPlaceUri: placeDetails?.googleMapsUri || null,
+      googleMapsPlaceUri: isSafeHttpUrl(placeDetails?.googleMapsUri) ? placeDetails.googleMapsUri : null,
     };
 
     const barangayMedian = computeBarangayMedian(
@@ -861,9 +966,9 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
     setCached(cacheKey, result);
     res.json(result);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Failed to evaluate location with Google Maps.';
+    const msg = err instanceof Error ? redactSecretLikeTokens(err.message) : 'Unknown error';
     console.warn(`[maps] /api/maps/evaluate-location failed: ${msg}`);
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: 'Unable to evaluate this location with Google Maps right now. Please try again.' });
   }
 });
 
@@ -971,14 +1076,36 @@ app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
       deepVerify?: boolean;
     };
 
-    if (!buildingName && !address) {
+    const cleanBuildingName = String(buildingName || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 160);
+    const cleanAddress = String(address || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 300);
+    const cleanBarangay = String(barangay || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 120);
+
+    if (!cleanBuildingName && !cleanAddress) {
       res.status(400).json({ error: 'buildingName or address is required.', code: 'UPSTREAM_ERROR' });
       return;
     }
 
-    const safeLat = typeof lat === 'number' && Number.isFinite(lat) ? lat : 14.5764;
-    const safeLng = typeof lng === 'number' && Number.isFinite(lng) ? lng : 121.0507;
-    const hazardKey = `hazard:v2:${normalizeBarangayKey(buildingName || address)}:${normalizeBarangayKey(barangay)}:${safeLat.toFixed(3)},${safeLng.toFixed(3)}`;
+    const safeLat =
+      typeof lat === 'number' && Number.isFinite(lat) && lat >= -90 && lat <= 90 ? lat : 14.5764;
+    const safeLng =
+      typeof lng === 'number' && Number.isFinite(lng) && lng >= -180 && lng <= 180 ? lng : 121.0507;
+    const boundedReviews: ReviewSignal[] = Array.isArray(sampleReviews)
+      ? sampleReviews.slice(0, 6).map((r) => ({
+          author: String(r?.author || 'Google Reviewer').slice(0, 80),
+          rating: typeof r?.rating === 'number' && Number.isFinite(r.rating) ? Math.min(5, Math.max(0, r.rating)) : 0,
+          relativeTime: String(r?.relativeTime || '').slice(0, 48),
+          publishedWithin12Months: Boolean(r?.publishedWithin12Months),
+          text: String(r?.text || '').replace(/[\r\n]+/g, ' ').slice(0, 320),
+          redFlagsMatched: Array.isArray(r?.redFlagsMatched)
+            ? r.redFlagsMatched.filter((x): x is string => typeof x === 'string').slice(0, 8)
+            : [],
+          greenFlagsMatched: Array.isArray(r?.greenFlagsMatched)
+            ? r.greenFlagsMatched.filter((x): x is string => typeof x === 'string').slice(0, 8)
+            : [],
+        }))
+      : [];
+
+    const hazardKey = `hazard:v2:${normalizeBarangayKey(cleanBuildingName || cleanAddress)}:${normalizeBarangayKey(cleanBarangay)}:${safeLat.toFixed(3)},${safeLng.toFixed(3)}`;
 
     if (!forceRefresh) {
       const persistedHazard = getCachedHazardProfile(hazardKey);
@@ -1001,14 +1128,14 @@ app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
 
     // PHASE A: Zero-Search-Quota Direct PH Fetchers (always runs first, parallel)
     const evidence = await gatherDirectPhHazardEvidence({
-      buildingName: buildingName || address,
-      address: address || barangay || '',
-      barangay: barangay || '',
+      buildingName: cleanBuildingName || cleanAddress,
+      address: cleanAddress || cleanBarangay || '',
+      barangay: cleanBarangay || '',
       lat: safeLat,
       lng: safeLng,
-      sampleReviews,
+      sampleReviews: boundedReviews,
     });
-    const baseline = buildDeterministicHazardProfile(evidence, sampleReviews);
+    const baseline = buildDeterministicHazardProfile(evidence, boundedReviews);
 
     const validFlood: FloodRiskTier[] = ['low', 'medium', 'high', 'unknown'];
     const validFault: FaultProximityTier[] = ['gt_1km', '200m_to_1km', 'lt_200m', 'unknown'];
@@ -1016,8 +1143,8 @@ app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
     const validSignal: IndoorSignalTier[] = ['strong', 'moderate', 'weak', 'unknown'];
 
     const reviewsBlock =
-      sampleReviews.length > 0
-        ? sampleReviews
+      boundedReviews.length > 0
+        ? boundedReviews
             .map(
               (r, i) =>
                 `Review ${i + 1} (${r.rating} stars, ${r.relativeTime || 'recent'}): ${r.text}`
@@ -1033,9 +1160,9 @@ app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
 
     if (deepVerify) {
       const spatialPromise = gatherDeepSpatialEvidence({
-        buildingName: buildingName || address,
-        barangay: barangay || '',
-        address: address || barangay || '',
+        buildingName: cleanBuildingName || cleanAddress,
+        barangay: cleanBarangay || '',
+        address: cleanAddress || cleanBarangay || '',
         lat: safeLat,
         lng: safeLng,
       });
@@ -1049,9 +1176,9 @@ app.post('/api/intelligence/hazards-and-sentiment', async (req, res) => {
             const deepPrompt = `Research this exact Metro Manila residential location using Google Search and analyze the provided Google Reviews snippets.
 
 Location:
-- Building / Place: ${buildingName}
-- Address: ${address}
-- Barangay / City: ${barangay}
+- Building / Place: ${cleanBuildingName}
+- Address: ${cleanAddress}
+- Barangay / City: ${cleanBarangay}
 - Coordinates: ${safeLat}, ${safeLng}
 - Computed PHIVOLCS West Valley Fault Distance: ${evidence.fault.distanceMeters} m (${evidence.fault.tier})
 - Direct PH Fiber Registry Baseline: ${evidence.fiber.fiberProviders.join(', ') || 'None'}
@@ -1123,7 +1250,7 @@ Return ONLY a single raw JSON object (no markdown fences) with these exact keys:
             for (const block of step.content ?? []) {
               if (block.type === 'text') {
                 for (const ann of block.annotations ?? []) {
-                  if (ann.type === 'url_citation' && ann.url && !citationMap.has(ann.url)) {
+                  if (ann.type === 'url_citation' && isSafeHttpUrl(ann.url) && !citationMap.has(ann.url)) {
                     try {
                       citationMap.set(ann.url, {
                         title: ann.title || new URL(ann.url).hostname,
@@ -1277,9 +1404,9 @@ Return ONLY a single raw JSON object (no markdown fences) with these exact keys:
         const synthesisPrompt = `You are synthesizing real, pre-fetched Metro Manila residential hazard data and Google Reviews into concise, honest summaries. Do NOT invent incidents or ISPs that are not in the provided evidence.
 
 Location:
-- Building / Place: ${buildingName}
-- Address: ${address}
-- Barangay / City: ${barangay}
+- Building / Place: ${cleanBuildingName}
+- Address: ${cleanAddress}
+- Barangay / City: ${cleanBarangay}
 - Computed PHIVOLCS West Valley Fault Distance: ${evidence.fault.distanceMeters} m (tier: ${evidence.fault.tier}, nearest segment: ${evidence.fault.nearestSegmentLabel})
 - UP NOAH Barangay Flood Baseline: ${evidence.floodBaseline.tier} (${evidence.floodBaseline.matchedArea}) — ${evidence.floodBaseline.summary}
 - Detected Fiber ISPs (Reviews + Condo Registry): ${workingBaseline.fiberProviders.join(', ') || 'None'}
@@ -1753,14 +1880,14 @@ app.post('/api/listings/previews', async (req, res) => {
 
     res.json({ previews });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Failed to compute building previews.';
+    const msg = err instanceof Error ? redactSecretLikeTokens(err.message) : 'Unknown error';
     console.warn(`[discover] /api/listings/previews failed: ${msg}`);
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: 'Unable to compute building previews right now.' });
   }
 });
 
 // Evaluate -> Discover cache write-back (strictly non-Google signals only; Google Maps ToS compliant)
-app.post('/api/listings/sync-preview-cache', (req, res) => {
+app.post('/api/listings/sync-preview-cache', verifySameOriginIfBrowser, apiMutationLimiter, (req, res) => {
   try {
     const body = req.body as {
       buildingName?: string;
@@ -1849,8 +1976,9 @@ app.post('/api/listings/sync-preview-cache', (req, res) => {
 
     res.json({ ok: true, previewProfile });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Failed to sync building preview cache.';
-    res.status(500).json({ error: msg });
+    const msg = err instanceof Error ? redactSecretLikeTokens(err.message) : 'Unknown error';
+    console.warn(`[discover] /api/listings/sync-preview-cache failed: ${msg}`);
+    res.status(500).json({ error: 'Unable to sync building preview cache right now.' });
   }
 });
 
@@ -1872,7 +2000,7 @@ app.post('/api/listings/parse-paste', (req, res) => {
 });
 
 // Record validated anonymized observation when user confirms a pasted listing (zero PII)
-app.post('/api/listings/record-observation', (req, res) => {
+app.post('/api/listings/record-observation', verifySameOriginIfBrowser, apiMutationLimiter, (req, res) => {
   const {
     buildingName = '',
     barangay = '',
@@ -2021,9 +2149,9 @@ app.post('/api/maps/resolve-listing', async (req, res) => {
     setCached(resolveCacheKey, resolvedPayload);
     res.json(resolvedPayload);
   } catch (err) {
-    const msg = err instanceof Error ? err.message : 'Failed to resolve listing location.';
+    const msg = err instanceof Error ? redactSecretLikeTokens(err.message) : 'Unknown error';
     console.warn(`[maps] /api/maps/resolve-listing failed: ${msg}`);
-    res.status(500).json({ error: msg });
+    res.status(500).json({ error: 'Unable to resolve this listing location right now.' });
   }
 });
 

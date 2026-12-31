@@ -31,6 +31,7 @@ import {
   type PillarWeights,
   type RentalEvaluation,
 } from './scoring';
+import { deriveScopedEvaluationDocId, sanitizeDocId } from './firebaseDocId';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -108,11 +109,6 @@ export async function signInWithGoogle(): Promise<User> {
 
 export async function signOutUser(): Promise<void> {
   await firebaseSignOut(auth);
-}
-
-function sanitizeDocId(raw: string): string {
-  const cleaned = raw.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
-  return cleaned || `eval_${Date.now()}`;
 }
 
 function truncateString(val: string | undefined | null, maxLen: number): string {
@@ -228,9 +224,7 @@ export async function saveEvaluationToCloud(
   uid: string,
   evaluation: RentalEvaluation
 ): Promise<RentalEvaluation> {
-  const docId = sanitizeDocId(evaluation.id || `eval_${Date.now()}`);
-  const path = `evaluations/${docId}`;
-  const ref = doc(db, 'evaluations', docId);
+  const { rawId, scopedDocId } = deriveScopedEvaluationDocId(uid, evaluation.id);
 
   const sanitizedRawSignals = stripUndefined({
     ...evaluation.rawSignals,
@@ -242,7 +236,7 @@ export async function saveEvaluationToCloud(
 
   const payload = {
     ownerId: uid,
-    placeId: truncateString(evaluation.placeId || docId, 256),
+    placeId: truncateString(evaluation.placeId || rawId, 256),
     buildingName: truncateString(evaluation.buildingName || 'Rental Unit', 160),
     address: truncateString(evaluation.address || 'Metro Manila', 300),
     barangay: truncateString(evaluation.barangay || '', 120),
@@ -256,6 +250,23 @@ export async function saveEvaluationToCloud(
     rawSignals: sanitizedRawSignals,
     overrides: sanitizedOverrides,
   };
+
+  // Preserve in-place updates for legacy unscoped docs owned by this user; use user-scoped ID for new saves or collisions
+  let targetDocId = scopedDocId;
+  if (rawId !== scopedDocId) {
+    try {
+      const legacySnap = await getDoc(doc(db, 'evaluations', rawId));
+      if (legacySnap.exists() && legacySnap.data()?.ownerId === uid) {
+        targetDocId = rawId;
+      }
+    } catch {
+      // Another user owns this legacy ID or read was denied — safely fall through to user-scoped ID
+      targetDocId = scopedDocId;
+    }
+  }
+
+  const path = `evaluations/${targetDocId}`;
+  const ref = doc(db, 'evaluations', targetDocId);
 
   try {
     const snap = await getDoc(ref);
@@ -282,7 +293,7 @@ export async function saveEvaluationToCloud(
     }
     return {
       ...evaluation,
-      id: docId,
+      id: targetDocId,
       updatedAt: new Date().toISOString(),
       createdAt: evaluation.createdAt || new Date().toISOString(),
     };

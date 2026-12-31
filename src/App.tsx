@@ -85,6 +85,7 @@ import { ShareScorecardSheet } from './components/ShareScorecardSheet';
 import type { ListingHandoffPayload } from './components/PasteListingSheet';
 import {
   computeBuildingPreviewKey,
+  isSafeHttpUrl,
   PORTAL_LABELS,
   type BuildingPreviewProfile,
   type ListingPortal,
@@ -1210,7 +1211,16 @@ export default function App() {
     if (user) {
       setSyncingCloud(true);
       try {
-        await saveEvaluationToCloud(user.uid, toSave);
+        const cloudSaved = await saveEvaluationToCloud(user.uid, toSave);
+        if (cloudSaved.id !== toSave.id) {
+          setActiveEval(cloudSaved);
+          setSavedUnits((prev) => {
+            const filtered = prev.filter((item) => item.id !== toSave.id && item.id !== cloudSaved.id);
+            const next = [cloudSaved, ...filtered];
+            writeLocalSaved(next);
+            return next;
+          });
+        }
         showToast('Saved to cloud');
       } catch (err) {
         console.error('Cloud save error:', err);
@@ -1843,7 +1853,7 @@ export default function App() {
                           ) : activeEval.medianConfidence === 'preliminary' && activeEval.medianSampleSize ? (
                             <span>Prelim Median ({activeEval.medianSampleSize})</span>
                           ) : null}
-                          {activeEval.sourceListingUrl && (
+                          {isSafeHttpUrl(activeEval.sourceListingUrl) && (
                             <a
                               href={activeEval.sourceListingUrl}
                               target="_blank"
