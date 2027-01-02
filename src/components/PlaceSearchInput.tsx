@@ -28,6 +28,7 @@ export const PlaceSearchInput: React.FC<PlaceSearchInputProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [retryCount, setRetryCount] = useState(0);
+  const [resolvingFallback, setResolvingFallback] = useState(false);
 
   const sessionTokenRef = useRef<google.maps.places.AutocompleteSessionToken | null>(null);
   const lastFetchedKeyRef = useRef<string | null>(null);
@@ -159,6 +160,42 @@ export const PlaceSearchInput: React.FC<PlaceSearchInputProps> = ({
     [placesLib, onSelect, retryCount]
   );
 
+  const handleZeroQuotaSearch = useCallback(async () => {
+    if (trimmed.length < 3 || resolvingFallback || disabled) return;
+    setResolvingFallback(true);
+    setError(null);
+    setIsOpen(false);
+    try {
+      const resp = await fetch('/api/maps/resolve-listing', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ buildingName: trimmed }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (data?.mapsQuotaExceeded) {
+        window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+      }
+      if (!resp.ok || typeof data.lat !== 'number' || typeof data.lng !== 'number') {
+        setError(data?.error || 'Could not locate that building right now.');
+        return;
+      }
+      const selected: SelectedLocation = {
+        placeId: data.placeId || `pin_${data.lat.toFixed(5)}_${data.lng.toFixed(5)}`,
+        buildingName: data.buildingName || trimmed,
+        address: data.address || trimmed,
+        lat: data.lat,
+        lng: data.lng,
+      };
+      setInputValue(selected.buildingName);
+      setSuggestions([]);
+      onSelect(selected);
+    } catch {
+      setError('Could not locate that building right now.');
+    } finally {
+      setResolvingFallback(false);
+    }
+  }, [trimmed, resolvingFallback, disabled, onSelect]);
+
   return (
     <div ref={containerRef} className="relative w-full">
       <div className="relative flex items-center">
@@ -174,11 +211,17 @@ export const PlaceSearchInput: React.FC<PlaceSearchInputProps> = ({
             setInputValue(e.target.value);
             setIsOpen(true);
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && trimmed.length >= 3 && (!placesLib || error || suggestions.length === 0)) {
+              e.preventDefault();
+              void handleZeroQuotaSearch();
+            }
+          }}
           placeholder="Search condo, building, or street..."
           className="w-full min-h-[48px] pl-10 pr-10 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E] transition-colors"
           aria-label="Search condo, apartment, or street address"
         />
-        {isLoading ? (
+        {isLoading || resolvingFallback ? (
           <Loader2 className="w-4 h-4 text-[#0F766E] animate-spin absolute right-3.5" aria-hidden="true" />
         ) : inputValue ? (
           <button
@@ -191,7 +234,7 @@ export const PlaceSearchInput: React.FC<PlaceSearchInputProps> = ({
               sessionTokenRef.current = null;
             }}
             aria-label="Clear search"
-            className="absolute right-1.5 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-lg"
+            className="absolute right-1.5 min-h-[40px] min-w-[40px] flex items-center justify-center text-slate-400 hover:text-slate-700 rounded-lg cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -199,18 +242,51 @@ export const PlaceSearchInput: React.FC<PlaceSearchInputProps> = ({
       </div>
 
       {error && (
-        <div role="alert" className="mt-2 flex items-center justify-between text-xs text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">
-          <span>{error}</span>
+        <div role="alert" className="mt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-950 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+          <span className="leading-relaxed">{error}</span>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {trimmed.length >= 3 && (
+              <button
+                type="button"
+                disabled={resolvingFallback || disabled}
+                onClick={() => void handleZeroQuotaSearch()}
+                className="min-h-[40px] inline-flex items-center rounded-lg bg-[#0F766E] px-3 text-xs font-semibold text-white hover:bg-[#115E59] disabled:opacity-50 cursor-pointer"
+              >
+                Use Zero-Quota Search
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                lastFetchedKeyRef.current = null;
+                setError(null);
+                setRetryCount((c) => c + 1);
+              }}
+              className="min-h-[40px] px-2 font-semibold text-amber-900 underline cursor-pointer"
+            >
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isOpen && !placesLib && trimmed.length >= 3 && !error && (
+        <div className="absolute left-0 right-0 mt-1.5 z-40 bg-white border border-slate-200 rounded-2xl shadow-lg p-2">
           <button
             type="button"
-            onClick={() => {
-              lastFetchedKeyRef.current = null;
-              setError(null);
-              setRetryCount((c) => c + 1);
-            }}
-            className="font-semibold underline ml-3 shrink-0"
+            disabled={resolvingFallback || disabled}
+            onClick={() => void handleZeroQuotaSearch()}
+            className="w-full min-h-[48px] px-3.5 py-2 text-left flex items-center gap-2.5 rounded-xl hover:bg-slate-50 transition-colors cursor-pointer"
           >
-            Retry
+            <MapPin className="w-4 h-4 text-[#0F766E] shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <div className="text-sm font-semibold text-slate-900 leading-snug">
+                Evaluate &ldquo;{trimmed}&rdquo;
+              </div>
+              <div className="text-xs text-slate-500 leading-snug">
+                Locate using Metro Manila zero-quota search (4/6 scorecard if Maps is busy)
+              </div>
+            </div>
           </button>
         </div>
       )}

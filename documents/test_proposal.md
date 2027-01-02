@@ -2,9 +2,9 @@
 
 Living test specification used to define automated unit/integration tests and manual verification criteria for every new feature moving forward.
 
-## 1. Automated Test Suite (`npm test` — 75/75 Passing across 8 Suites)
+## 1. Automated Test Suite (`npm test` — 79/79 Passing across 8 Suites)
 
-### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 16 tests)
+### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 19 tests)
 1. Live discovery feed endpoint availability & zero-quota default response contract (no Search warnings).
 2. Listing search filtering and normalization.
 3. Market median lookup and fallback behavior.
@@ -21,6 +21,9 @@ Living test specification used to define automated unit/integration tests and ma
 14. Trust manifest URL safety: verifies all attributed `TRUST_DATA_SOURCES` links use `https://` and pass `isSafeHttpUrl`.
 15. Trust manifest 6-pillar weight sync: verifies `TRUST_PILLAR_SUMMARIES` covers `S1`–`S6` in order with balanced weights summing to `100%`.
 16. Trust sheet iframe & Tailwind hygiene: verifies `TrustMethodologySheet.tsx` contains zero `window.alert`, `window.confirm`, `window.open`, and zero inline `style=` attributes.
+17. `GET /api/health` JSON readiness endpoint: verifies `200 application/json`, `Cache-Control: no-store`, `status === "ok"`, `distReady` boolean, and `capabilities` flags.
+18. Unknown `/api/*` JSON 404 catch-all: verifies unknown `/api/` routes return `404 application/json` (`{ error }`) instead of SPA HTML.
+19. Native Node 22 ESM import hygiene: verifies all 9 files in the `server.ts` import graph use explicit `.ts` extensions on relative imports so `NODE_ENV=production npm start` boots cleanly.
 
 ### Suite 2: Listing Parser, PII Redaction & Deduplication (`tests/listings.test.ts` — 14 tests)
 1. Strips PH mobile numbers, Metro Manila landlines, emails, and contact handles.
@@ -43,7 +46,7 @@ Living test specification used to define automated unit/integration tests and ma
 2. Enforces sample-size guardrails (`baseline` <3, `preliminary` 3–7, `verified` >=8) and rejects outliers/bedspaces.
 3. Caches non-Maps hazard profiles for 30 days and stores zero Google Maps Places/Routes data on disk.
 
-### Suite 4: Six-Pillar Scoring Engine (`tests/scoring.test.ts` — 13 tests)
+### Suite 4: Six-Pillar Scoring Engine (`tests/scoring.test.ts` — 14 tests)
 1. All persona presets sum cleanly to `1.00` across all six pillars (`w1`–`w6`).
 2. Uneven custom weights normalize proportionally, legacy 5-weight payloads auto-migrate with a `~5%` `w6` share, and all-zero falls back safely.
 3. S1 Value for Money asymptotic log-ratio curve anchored at `75` for exact median (`0.50x → 97`, `0.70x → 91`, `1.00x → 75`, `1.40x → 27`, invalid `<=0` → missing).
@@ -57,6 +60,7 @@ Living test specification used to define automated unit/integration tests and ma
 11. Maps score thresholds to unified 4-tier `ScoreTier` labels (`Strong` 80–100, `Good` 65–79, `Fair` 50–64, `Weak` 0–49).
 12. Uses unified Traffic Tax dot thresholds (`getTrafficTaxDotClass`) and exposes `S4.details.hasWater` consistently.
 13. Keeps sample benchmarks free of pre-filled personal notes (`notes === ''`) while retaining read-only `benchmarkSummary`.
+14. Zero-quota `S4` fallback handling: verifies `mapsWalkabilityUnavailable: true` marks `S4` as `missing` (`score: null`) until the renter adds an ocular walkability override (`overridden`).
 
 ### Suite 5: One-Tap Shareable Scorecard Summary (`tests/shareScorecard.test.ts` — 6 tests)
 1. Formats single-unit summary with 6 pillars, Sakay.ph routes, fire risk, `X/7` daily/health anchors, `₱` currency (zero `PHP`), and `[Field-verified]` overrides.
@@ -102,5 +106,5 @@ Living test specification used to define automated unit/integration tests and ma
 - **Tablet & Desktop Navigation Parity**: 5-tab top navigation (`Discover`, `Evaluate`, `Map Explorer`, `Saved (n)`, `Compare (n)`) activates at `md:` (`>=768px`), hiding the mobile bottom navigation bar and mobile Back button cleanly; switching tabs auto-dismisses open sheets/modals.
 - **Unified Design Language**: Single 4-tier score scale (`Strong` 80–100 Emerald, `Good` 65–79 Teal, `Fair` 50–64 Amber, `Weak` 0–49 Rose), unified 6-pillar weight palette (`PILLAR_PALETTE`), consistent `₱` currency (zero `PHP` or `$`), consistent `Saved` terminology (zero `Shortlist`), and `>=44px` touch targets across controls.
 - **Screen-Specific Polish**: Evaluate auto-collapses unit parameters on mobile after loading a building/benchmark and uses a 2×2 input grid at `1024px` (`4-across` at `>=1280px`); S4 displays `✓ Water` accurately and dims `Urgent Clinic` as `Covered` when `Hospital` is active; Map Explorer reclaims `>=65%` mobile viewport height with floating `Drop Pin` / `Walk to Transit` chips; Saved separates `Your Saved Units` from `Metro Manila Reference Benchmarks`; Compare replaces the floating FAB with a header `Matrix | Story Mode` segmented switcher.
-- **PWA Installability & Build Hygiene**: Valid manifest, crisp PNG icons, `npm test` (75/75), `npm run lint` (`tsc --noEmit`), and `npm run build` succeed with zero errors.
+- **PWA Installability & Build Hygiene**: Valid manifest, crisp PNG icons, `npm test` (79/79), `npm run lint` (`tsc --noEmit`), and `npm run build` succeed with zero errors.
 

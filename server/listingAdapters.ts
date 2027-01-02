@@ -12,8 +12,8 @@ import {
   type ListingPortal,
   type ListingSourceLink,
   type UnitType,
-} from '../src/lib/listings';
-import { ACTIVE_FEED_TTL_MS } from './marketStore';
+} from '../src/lib/listings.ts';
+import { ACTIVE_FEED_TTL_MS } from './marketStore.ts';
 
 export interface ListingSearchParams {
   location: string;
@@ -28,13 +28,20 @@ export interface ListingSourceAdapter {
 }
 
 export class PortalTransientUnavailableError extends Error {
+  readonly portal: ListingPortal;
+  readonly statusCode: number;
+  readonly isMaintenance: boolean;
+
   constructor(
-    public readonly portal: ListingPortal,
-    public readonly statusCode: number,
-    public readonly isMaintenance = statusCode === 503
+    portal: ListingPortal,
+    statusCode: number,
+    isMaintenance = statusCode === 503
   ) {
     super(`${PORTAL_LABELS[portal] || portal} temporarily unavailable (${statusCode})`);
     this.name = 'PortalTransientUnavailableError';
+    this.portal = portal;
+    this.statusCode = statusCode;
+    this.isMaintenance = isMaintenance;
   }
 }
 
@@ -1122,8 +1129,11 @@ export class FilipinoHomesAdapter implements ListingSourceAdapter {
  */
 export class FreeSearchIndexAdapter implements ListingSourceAdapter {
   readonly name = 'FreeSearchIndexAdapter';
+  private readonly apiKey: string;
 
-  constructor(private readonly apiKey: string) {}
+  constructor(apiKey: string) {
+    this.apiKey = apiKey;
+  }
 
   async searchListings(params: ListingSearchParams): Promise<DiscoveredListing[]> {
     const searchPortals: ListingPortal[] = params.portals.filter(
@@ -1238,8 +1248,11 @@ export class FreeSearchIndexAdapter implements ListingSourceAdapter {
  */
 export class SearchGroundedPortalAdapter implements ListingSourceAdapter {
   readonly name = 'SearchGroundedPortalAdapter';
+  private readonly ai: GoogleGenAI;
 
-  constructor(private readonly ai: GoogleGenAI) {}
+  constructor(ai: GoogleGenAI) {
+    this.ai = ai;
+  }
 
   async searchListings(params: ListingSearchParams): Promise<DiscoveredListing[]> {
     const searchPortals = params.portals.filter(

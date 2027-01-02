@@ -1,8 +1,8 @@
-import { lookupAreaCentroid } from '../src/lib/benchmarks';
+import { lookupAreaCentroid } from '../src/lib/benchmarks.ts';
 import {
   computeBuildingPreviewKey,
   type BuildingPreviewProfile,
-} from '../src/lib/listings';
+} from '../src/lib/listings.ts';
 import {
   clamp,
   computeSakayRouteCoverageScore,
@@ -10,21 +10,21 @@ import {
   type FireRiskTier,
   type FloodRiskTier,
   type IndoorSignalTier,
-} from '../src/lib/scoring';
+} from '../src/lib/scoring.ts';
 import {
   buildDeterministicHazardProfile,
   classifyElevationBasin,
   gatherDirectPhHazardEvidence,
   type ElevationBasinResult,
-} from './hazardIntelligence';
+} from './hazardIntelligence.ts';
 import {
   getCachedBuildingGeo,
   getCachedBuildingPreview,
   saveBuildingGeoCache,
   saveBuildingPreviewCache,
   type BuildingGeoCacheRecord,
-} from './marketStore';
-import { lookupSakayRouteCoverage } from './transitStore';
+} from './marketStore.ts';
+import { lookupSakayRouteCoverage } from './transitStore.ts';
 
 // Metro Manila bounding box guardrails so OSM geocoders never resolve outside NCR
 const MM_MIN_LAT = 14.3;

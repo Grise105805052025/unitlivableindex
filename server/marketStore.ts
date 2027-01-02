@@ -1,6 +1,6 @@
 import fs from 'fs';
 import path from 'path';
-import { estimateAreaMedianRate } from '../src/lib/benchmarks';
+import { estimateAreaMedianRate } from '../src/lib/benchmarks.ts';
 import {
   computeBuildingPreviewKey,
   normalizeBarangayKey,
@@ -10,7 +10,7 @@ import {
   type DiscoveredListing,
   type ListingPortal,
   type UnitType,
-} from '../src/lib/listings';
+} from '../src/lib/listings.ts';
 import type {
   CbdId,
   Citation,
@@ -18,7 +18,7 @@ import type {
   FireRiskTier,
   FloodRiskTier,
   IndoorSignalTier,
-} from '../src/lib/scoring';
+} from '../src/lib/scoring.ts';
 
 const CACHE_DIR = path.resolve(process.cwd(), '.cache');
 const STORE_PATH = path.join(CACHE_DIR, 'market-store.json');

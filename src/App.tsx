@@ -345,6 +345,10 @@ export default function App() {
   const [evalStage, setEvalStage] = useState<string | null>(null);
   const [evalError, setEvalError] = useState<string | null>(null);
   const [intelWarning, setIntelWarning] = useState<{ message: string; code?: string } | null>(null);
+  const [mapsFallbackInfo, setMapsFallbackInfo] = useState<{
+    reason: 'maps_quota_exceeded' | 'maps_unavailable';
+    buildingName: string;
+  } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [detailPillar, setDetailPillar] = useState<PillarKey | null>(null);
   const [shareMode, setShareMode] = useState<'single' | 'compare' | null>(null);
@@ -902,6 +906,7 @@ export default function App() {
     ) => {
       setEvalError(null);
       setIntelWarning(null);
+      setMapsFallbackInfo(null);
       setEvalStage('Checking Google Maps Places & rush-hour Traffic Tax...');
 
       try {
@@ -920,12 +925,28 @@ export default function App() {
         });
 
         const mapsJson = await mapsResp.json();
-        if (mapsResp.status === 429 || mapsJson?.error?.status === 'RESOURCE_EXHAUSTED') {
+        if (
+          mapsJson?.mapsQuotaExceeded ||
+          mapsResp.status === 429 ||
+          mapsJson?.error?.status === 'RESOURCE_EXHAUSTED'
+        ) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+        }
+        if (mapsResp.status === 429 || mapsJson?.error?.status === 'RESOURCE_EXHAUSTED') {
           throw new Error('Google Maps Platform daily quota reached.');
         }
         if (!mapsResp.ok) {
           throw new Error(mapsJson?.error || 'Could not retrieve Google Maps location metrics.');
+        }
+        const isZeroQuotaFallback = mapsJson?.fallbackMode === 'zero_quota_preview';
+        if (isZeroQuotaFallback) {
+          setMapsFallbackInfo({
+            reason:
+              mapsJson?.fallbackReason === 'maps_quota_exceeded'
+                ? 'maps_quota_exceeded'
+                : 'maps_unavailable',
+            buildingName: mapsJson.buildingName || loc.buildingName,
+          });
         }
 
         const baseSignals: RawEvaluationSignals = {
@@ -1032,7 +1053,9 @@ export default function App() {
           });
         }
         showToast(
-          intelRes.ok
+          isZeroQuotaFallback
+            ? `Zero-quota 4/6 scorecard ready for ${partialEval.buildingName}`
+            : intelRes.ok
             ? `Scored ${partialEval.buildingName}`
             : `Maps pillars scored for ${partialEval.buildingName}`
         );
@@ -1060,8 +1083,14 @@ export default function App() {
           }),
         });
         const data = await resp.json().catch(() => ({}));
-        if (resp.status === 429 || data?.error?.status === 'RESOURCE_EXHAUSTED') {
+        if (
+          data?.mapsQuotaExceeded ||
+          resp.status === 429 ||
+          data?.error?.status === 'RESOURCE_EXHAUSTED'
+        ) {
           window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+        }
+        if (resp.status === 429 || data?.error?.status === 'RESOURCE_EXHAUSTED') {
           setEvalError('Google Maps Platform daily quota reached.');
           navigateToTab('evaluate', { scrollTop: true });
           return;
@@ -1753,6 +1782,7 @@ export default function App() {
                                 }
                                 setEvalError(null);
                                 setIntelWarning(null);
+                                setMapsFallbackInfo(null);
                               }}
                               className={`min-h-[44px] px-3 rounded-xl text-xs font-medium transition-colors cursor-pointer ${
                                 selected
@@ -1810,6 +1840,63 @@ export default function App() {
                     className="rounded-2xl bg-red-50 border border-red-200 px-4 py-3 text-xs text-red-800"
                   >
                     {evalError}
+                  </div>
+                )}
+
+                {mapsFallbackInfo && activeEval && !activeEval.isBenchmark && (
+                  <div
+                    role="status"
+                    className="rounded-2xl bg-amber-50 border border-amber-200 px-4 py-3.5 text-xs text-amber-950 space-y-2.5"
+                  >
+                    <div className="space-y-1">
+                      <div className="font-bold text-amber-950 flex items-center gap-1.5">
+                        <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" aria-hidden="true" />
+                        <span>Zero-Quota 4/6 Scorecard Mode</span>
+                      </div>
+                      <p className="leading-relaxed text-amber-900">
+                        {mapsFallbackInfo.reason === 'maps_quota_exceeded'
+                          ? 'Live Google Maps walkability, rush-hour commute, and resident reviews are temporarily paused due to API quota. Showing your local rent median (S1), Sakay.ph transit routes (S2), PH hazard signals (S3), and Fiber registry (S6). Tap Pillar S4 or S5 anytime to record ocular viewing notes.'
+                          : 'Google Maps location signals are currently unavailable. Showing your Zero-Quota 4/6 Scorecard (S1, S2 routes, S3, S6) — tap Pillar S4 or S5 to add viewing notes manually.'}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={Boolean(evalStage)}
+                        onClick={() =>
+                          void runLiveEvaluation(
+                            {
+                              placeId: activeEval.placeId,
+                              buildingName: activeEval.buildingName,
+                              address: activeEval.address,
+                              lat: activeEval.lat,
+                              lng: activeEval.lng,
+                            },
+                            activeEval.monthlyRentPhp,
+                            activeEval.floorAreaSqm,
+                            activeEval.targetCbdId
+                          )
+                        }
+                        className="min-h-[44px] inline-flex items-center gap-1.5 rounded-xl bg-amber-900 px-3.5 text-xs font-semibold text-white hover:bg-amber-800 disabled:opacity-50 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>Retry Full 6/6 Check</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDetailPillar('S4')}
+                        className="min-h-[44px] inline-flex items-center rounded-xl border border-amber-300 bg-white px-3.5 text-xs font-semibold text-amber-950 hover:bg-amber-100/60 cursor-pointer"
+                      >
+                        Add S4 Viewing Notes
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMapsFallbackInfo(null)}
+                        className="min-h-[44px] inline-flex items-center rounded-xl px-2.5 text-xs font-medium text-amber-800 hover:bg-amber-100/60 cursor-pointer"
+                      >
+                        Dismiss
+                      </button>
+                    </div>
                   </div>
                 )}
 

@@ -1,4 +1,4 @@
-import type { NearbyPlaceItem } from './scoring';
+import type { NearbyPlaceItem } from './scoring.ts';
 
 export type NearbyCategory = NearbyPlaceItem['category'];
 

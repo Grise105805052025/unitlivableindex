@@ -1,4 +1,4 @@
-import { estimateAreaMedianRate } from './benchmarks';
+import { estimateAreaMedianRate } from './benchmarks.ts';
 import {
   clamp,
   computeS1ValueScore,
@@ -11,7 +11,7 @@ import {
   type IndoorSignalTier,
   type PillarWeights,
   type ScoreTier,
-} from './scoring';
+} from './scoring.ts';
 
 export type ListingPortal =
   | 'rent_ph'

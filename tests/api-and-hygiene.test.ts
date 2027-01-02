@@ -352,4 +352,64 @@ describe('Backend API Integration & Security Hygiene Tests', () => {
     assert.ok(!sheetSrc.includes('window.open('), 'Must not call window.open');
     assert.ok(!/\bstyle=\{/.test(sheetSrc), 'Must not use inline React style={{...}} attributes');
   });
+
+  it('serves a real JSON readiness response on GET /api/health without leaking secrets', async () => {
+    const resp = await fetch(`${BASE_URL}/api/health`);
+    assert.equal(resp.status, 200);
+    assert.ok(
+      (resp.headers.get('content-type') || '').includes('application/json'),
+      'Expected application/json from /api/health'
+    );
+    assert.equal(resp.headers.get('cache-control'), 'no-store');
+    const body = (await resp.json()) as {
+      status: string;
+      env: string;
+      uptimeSeconds: number;
+      distReady: boolean;
+      capabilities: { mapsConfigured: boolean; geminiConfigured: boolean };
+    };
+    assert.equal(body.status, 'ok');
+    assert.equal(typeof body.env, 'string');
+    assert.equal(typeof body.uptimeSeconds, 'number');
+    assert.equal(typeof body.distReady, 'boolean');
+    assert.equal(typeof body.capabilities?.mapsConfigured, 'boolean');
+    assert.equal(typeof body.capabilities?.geminiConfigured, 'boolean');
+    assert.ok(!JSON.stringify(body).includes('AIza'), '/api/health must never leak API keys');
+  });
+
+  it('returns JSON 404 for unmatched /api/* routes instead of SPA HTML fallback', async () => {
+    const resp = await fetch(`${BASE_URL}/api/does-not-exist-check`);
+    assert.equal(resp.status, 404);
+    assert.ok(
+      (resp.headers.get('content-type') || '').includes('application/json'),
+      'Expected JSON 404 for unknown /api/* route'
+    );
+    const body = (await resp.json()) as { error: string };
+    assert.ok(typeof body.error === 'string' && body.error.length > 0);
+  });
+
+  it('keeps explicit .ts extensions on all server import graph relative imports for native node server.ts', () => {
+    const root = process.cwd();
+    const serverGraphFiles = [
+      'server.ts',
+      'server/marketStore.ts',
+      'server/previewEngine.ts',
+      'server/listingAdapters.ts',
+      'server/transitStore.ts',
+      'server/hazardIntelligence.ts',
+      'src/lib/benchmarks.ts',
+      'src/lib/listings.ts',
+      'src/lib/mapUtils.ts',
+    ];
+    for (const relPath of serverGraphFiles) {
+      const content = fs.readFileSync(path.join(root, relPath), 'utf-8');
+      const relImports = content.match(/from\s+['"]\.\.?\/[^'"]+['"]/g) || [];
+      const missingExt = relImports.filter((imp) => !/\.(?:ts|js|json)['"]$/.test(imp));
+      assert.deepEqual(
+        missingExt,
+        [],
+        `${relPath} has extensionless relative imports that break native "node server.ts": ${missingExt.join(', ')}`
+      );
+    }
+  });
 });

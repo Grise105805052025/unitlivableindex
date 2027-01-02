@@ -183,6 +183,7 @@ export interface RawEvaluationSignals {
   distanceToHighwayOrMrtMeters: number | null;
   nearestNoiseSource: string | null;
   nearbyPlaces: NearbyPlaceItem[];
+  mapsWalkabilityUnavailable?: boolean;
 
   // S5: Building Sentiment
   googleRating: number | null;
@@ -631,7 +632,7 @@ export function computeLivableScorecard(
 
   let s4Score: number | null = null;
   let s4Status: 'verified' | 'overridden' | 'missing' = s4HasOverride ? 'overridden' : 'verified';
-  if (excluded.S4) {
+  if (excluded.S4 || (sig.mapsWalkabilityUnavailable && !s4HasOverride)) {
     s4Score = null;
     s4Status = 'missing';
   } else {

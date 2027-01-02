@@ -464,4 +464,48 @@ describe('Six-Pillar Scoring Engine (src/lib/scoring.ts)', () => {
       );
     }
   });
+
+  it('marks S4 missing during zero-quota fallback (mapsWalkabilityUnavailable) until user adds ocular overrides', () => {
+    const fallbackCard = computeLivableScorecard(
+      createBaseEvaluation({
+        rawSignals: createBaseSignals({
+          mapsWalkabilityUnavailable: true,
+          hasGrocery15Min: false,
+          hasConvenience15Min: false,
+          hasPharmacy15Min: false,
+          reviewCount: 0,
+          recencyWeightedRating: null,
+          googleRating: null,
+        }),
+      }),
+      PERSONA_PRESETS.balanced.weights
+    );
+    assert.equal(fallbackCard.pillars.S4.score, null);
+    assert.equal(fallbackCard.pillars.S4.status, 'missing');
+    assert.equal(fallbackCard.pillars.S5.score, null);
+    assert.equal(fallbackCard.availablePillarCount, 4);
+
+    // Adding an ocular walkability check immediately activates S4 as Field-verified (overridden)
+    const ocularRecovered = computeLivableScorecard(
+      createBaseEvaluation({
+        rawSignals: createBaseSignals({
+          mapsWalkabilityUnavailable: true,
+          hasGrocery15Min: false,
+          hasConvenience15Min: false,
+          hasPharmacy15Min: false,
+          reviewCount: 0,
+          recencyWeightedRating: null,
+          googleRating: null,
+        }),
+        overrides: {
+          hasGrocery15Min: true,
+          hasConvenience15Min: true,
+        },
+      }),
+      PERSONA_PRESETS.balanced.weights
+    );
+    assert.equal(ocularRecovered.pillars.S4.status, 'overridden');
+    assert.ok(typeof ocularRecovered.pillars.S4.score === 'number' && ocularRecovered.pillars.S4.score > 0);
+    assert.equal(ocularRecovered.availablePillarCount, 5);
+  });
 });

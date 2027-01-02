@@ -81,7 +81,14 @@ Viewport tiers referenced below:
 - **Tailwind-Only Styling Discipline** *(All Screens)*:
   - Avoid inline `style` attributes; use Tailwind utilities and responsive SVG `viewBox` graphics for dynamic widths, bars, and markers.
 
-## 5. Reusable Project Workflows & Skills
+## 5. Verification & Simulated App Crawl Standards
+- **Mandatory Simulated App Crawl for Planned Features**: Every time a `[Major]` or `[Minor]` feature based on an approved plan is implemented, run a real headless-browser **simulated app crawl** (Playwright) *in addition to* `npm run build`, `tsc --noEmit`, and `npm test` before marking the feature complete. Automated unit/API tests validate isolated logic and contracts, whereas a simulated crawl catches real user-facing regressions (CSS stacking/portal clipping, hidden-tab DOM collisions, modal scroll bleed, horizontal overflow, broken multi-screen state transitions, and responsive layout defects).
+  - **Viewport Coverage**: Crawl across **Mobile (`390×844`)**, **Tablet (`768×1024`)**, and **Desktop (`1280×800`)**.
+  - **Happy Path + Simulated Failure/Edge States**: Exercise the feature's real end-to-end user journeys—including simulated external failures or edge cases relevant to the feature (e.g., `429` quota exhaustion, API errors, empty states, recovery retries, tab-switching state preservation, and modal/sheet interactions)—plus smoke navigation across neighboring tabs (`Discover`, `Evaluate`, `Map Explorer`, `Saved`, `Compare`).
+  - **Required Runtime Assertions**: Verify zero uncaught page errors or unexpected console errors, `0px` horizontal overflow (`scrollWidth <= clientWidth`), `>=44px` tap targets on new/modified controls, unclipped modals/portals, and—whenever server or routing code changes—a real `NODE_ENV=production` boot & shutdown smoke check.
+  - **Scope & Hygiene**: Required for all planned `[Major]` and `[Minor]` features (pure doc-only updates or trivial text tweaks may skip it unless layout/UI is affected). Keep crawl scripts ephemeral and never leave temporary screenshots or scratch files in `/documents`, `/public`, or the artifacts folder.
+
+## 6. Reusable Project Workflows & Skills
 - **Full-App UI/UX Consistency Audit (`workflow_ui_ux_audit.md`)**:
   - **Triggers**: *"run the UI/UX audit workflow"*, *"run `/ui-ux-audit`"*, or any request for a full QA + UI/UX Designer + Product Manager app crawl and review.
   - **Required Procedure**: Read `/documents/workflow_ui_ux_audit.md` first, crawl all features across Mobile (`390×844`), Tablet Portrait (`768×1024`), Tablet Landscape (`1024×768`), and Desktop (`1280×800`), visually inspect all screenshots, delete temporary scratch screenshots immediately afterward, and hand off a synced `[Audit] [YYYY-MM-DD]` report (`audit_YYYY-MM-DD_<topic>.md`) + reviewable remediation plan (`RequestFeedback: true`) before making any code edits.
@@ -91,6 +98,7 @@ Viewport tiers referenced below:
 - **Smooth Feature Demo & Looping Walkthrough Capture (`workflow_feature_demo_capture.md`)**:
   - **Triggers**: *"run `/record-demo <feature>`"*, *"record a walkthrough of `<feature>`"*, or *"create a looping showcase for `<feature>`"*.
   - **Required Procedure**: Read `/documents/workflow_feature_demo_capture.md` first, record continuous `18 fps` CDP screencast clips with runtime-injected eased cursor/touch gliding, teal tap ripples, and smooth scrolling (pausing across loading spinners), encode to lightweight Animated WebP (`libwebp_anim`), visually verify via temporary contact sheet, delete all temp files immediately, and return/embed Desktop + collapsible Mobile Markdown.
+
 
 
 

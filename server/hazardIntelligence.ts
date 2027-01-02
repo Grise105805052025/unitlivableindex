@@ -6,7 +6,7 @@ import type {
   FloodRiskTier,
   IndoorSignalTier,
   ReviewSignal,
-} from '../src/lib/scoring';
+} from '../src/lib/scoring.ts';
 
 export type HazardDataSourceMode = 'direct_ph' | 'deep_spatial_verified' | 'deep_web_verified';
 

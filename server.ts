@@ -1,11 +1,13 @@
 import 'dotenv/config';
 import express from 'express';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI } from '@google/genai';
-import { METRO_MANILA_CBDS, estimateAreaMedianRate } from './src/lib/benchmarks';
+import { METRO_MANILA_CBDS, estimateAreaMedianRate } from './src/lib/benchmarks.ts';
 import {
+  computeBuildingPreviewKey,
   computeDedupeKey,
   DIRECT_ZERO_QUOTA_PORTALS,
   isSafeHttpUrl,
@@ -15,8 +17,8 @@ import {
   resolveCleanBarangayLabel,
   type ListingPortal,
   type UnitType,
-} from './src/lib/listings';
-import { selectBalancedNearbyPlaces } from './src/lib/mapUtils';
+} from './src/lib/listings.ts';
+import { selectBalancedNearbyPlaces } from './src/lib/mapUtils.ts';
 import {
   attachLocalMediansAndCachedPreviews,
   buildDiscoveryQueryKey,
@@ -26,11 +28,12 @@ import {
   recordDiscoveryResults,
   recordSinglePasteObservation,
   saveHazardProfileCache,
-} from './server/marketStore';
+} from './server/marketStore.ts';
 import {
   computeBuildingPreviewProfile,
+  geocodeBuildingFree,
   saveEvaluateRefreshToPreviewCache,
-} from './server/previewEngine';
+} from './server/previewEngine.ts';
 import {
   DotPropertyAdapter,
   FilipinoHomesAdapter,
@@ -40,8 +43,8 @@ import {
   RentPhAdapter,
   SearchGroundedPortalAdapter,
   deduplicateListings,
-} from './server/listingAdapters';
-import { lookupSakayRouteCoverage } from './server/transitStore';
+} from './server/listingAdapters.ts';
+import { lookupSakayRouteCoverage } from './server/transitStore.ts';
 import {
   applyDeepSpatialEvidenceToProfile,
   buildDeterministicHazardProfile,
@@ -49,7 +52,7 @@ import {
   gatherDirectPhHazardEvidence,
   type DeepSpatialEvidence,
   type DirectHazardProfileResult,
-} from './server/hazardIntelligence';
+} from './server/hazardIntelligence.ts';
 import type {
   AffordabilityTier,
   CbdId,
@@ -61,7 +64,7 @@ import type {
   NearbyPlaceItem,
   RawEvaluationSignals,
   ReviewSignal,
-} from './src/lib/scoring';
+} from './src/lib/scoring.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -76,6 +79,23 @@ app.use((_req, res, next) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(self)');
   next();
+});
+
+// Lightweight readiness & health endpoint (never exposes secrets or stack traces)
+app.get('/api/health', (_req, res) => {
+  const distPath = path.resolve(__dirname, 'dist');
+  const distReady = fs.existsSync(path.join(distPath, 'index.html'));
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    status: 'ok',
+    env: process.env.NODE_ENV || 'development',
+    uptimeSeconds: Math.round(process.uptime()),
+    distReady,
+    capabilities: {
+      mapsConfigured: Boolean(getMapsApiKey()),
+      geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    },
+  });
 });
 
 app.use(express.json({ limit: '256kb' }));
@@ -398,17 +418,92 @@ function analyzeReviewsDeterministically(reviews: PlacesNewResult['reviews'] = [
   };
 }
 
+async function buildZeroQuotaEvaluateFallback(params: {
+  lat: number;
+  lng: number;
+  targetCbdId: CbdId;
+  buildingName: string;
+  address: string;
+  barangayHint: string;
+  reason: 'maps_quota_exceeded' | 'maps_unavailable';
+  existingSakay?: Awaited<ReturnType<typeof lookupSakayRouteCoverage>> | null;
+}) {
+  const { lat, lng, targetCbdId, buildingName, address, barangayHint, reason, existingSakay } = params;
+  const sakayCoverage =
+    existingSakay !== undefined
+      ? existingSakay
+      : await lookupSakayRouteCoverage(lat, lng).catch(() => null);
+
+  const resolvedAddress = (address || barangayHint || `${lat.toFixed(4)}, ${lng.toFixed(4)}`).trim();
+  const resolvedName = (buildingName || resolvedAddress || 'Evaluated Location').trim();
+  const resolvedBarangay = resolveCleanBarangayLabel(
+    '',
+    '',
+    barangayHint,
+    resolvedAddress
+  );
+  const barangayMedian = computeBarangayMedian(
+    `${resolvedBarangay} ${resolvedAddress}`,
+    targetCbdId
+  );
+
+  const signals: Partial<RawEvaluationSignals> = {
+    nearestTransitName: null,
+    nearestTransitDistanceKm: null,
+    transitLinesWithin1km: 0,
+    transitLineNames: [],
+    sakayRoutesWithinWalk: sakayCoverage ? sakayCoverage.routesWithinWalk : null,
+    sakayRoutesInBarangay: sakayCoverage ? sakayCoverage.routesInBarangay : null,
+    sakayModesWithinWalk: sakayCoverage ? sakayCoverage.modesWithinWalk : null,
+    sakayRouteNames: sakayCoverage ? sakayCoverage.sampleRouteNames : [],
+    peakCommuteMinutes: null,
+    offPeakCommuteMinutes: null,
+    open247Within500m: 0,
+    hasGrocery15Min: false,
+    hasPharmacy15Min: false,
+    hasConvenience15Min: false,
+    hasWaterStation15Min: false,
+    hasLaundry15Min: false,
+    hasLaundryWater15Min: false,
+    hasHospital2km: false,
+    hasUrgentClinic1km: false,
+    hasGym1km: false,
+    groceryAffordabilityTier: null,
+    deliveryHubsWithin2km: 0,
+    hasParkWithin1km: false,
+    distanceToHighwayOrMrtMeters: null,
+    nearestNoiseSource: null,
+    nearbyPlaces: [],
+    mapsWalkabilityUnavailable: true,
+    googleRating: null,
+    recencyWeightedRating: null,
+    reviewCount: 0,
+    redFlagReviewPct: null,
+    redFlagBreakdown: {},
+    greenFlagHighlights: [],
+    airbnbDensityWarning: false,
+    riderFrictionWarning: false,
+    sampleReviews: [],
+    googleMapsPlaceUri: null,
+  };
+
+  return {
+    buildingName: resolvedName,
+    address: resolvedAddress,
+    barangay: resolvedBarangay,
+    estimatedMedianPhpPerSqm:
+      barangayMedian.medianPhpPerSqm ||
+      estimateAreaMedianRate(`${resolvedBarangay} ${resolvedAddress}`, targetCbdId),
+    barangayMedian,
+    fallbackMode: 'zero_quota_preview' as const,
+    mapsQuotaExceeded: reason === 'maps_quota_exceeded',
+    fallbackReason: reason,
+    signals,
+  };
+}
+
 app.post('/api/maps/evaluate-location', async (req, res) => {
   try {
-    const apiKey = getMapsApiKey();
-    if (!apiKey) {
-      res.status(503).json({
-        error: 'Google Maps API key is not configured on the server.',
-        status: 'CONFIG_MISSING',
-      });
-      return;
-    }
-
     const {
       placeId,
       lat,
@@ -457,6 +552,21 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
       safePlaceId = isStandardPlaceId ? placeId : undefined;
     }
 
+    const apiKey = getMapsApiKey();
+    if (!apiKey) {
+      const fallback = await buildZeroQuotaEvaluateFallback({
+        lat,
+        lng,
+        targetCbdId,
+        buildingName,
+        address,
+        barangayHint,
+        reason: 'maps_unavailable',
+      });
+      res.json(fallback);
+      return;
+    }
+
     const cacheKey = `maps:${safePlaceId || `${lat.toFixed(4)},${lng.toFixed(4)}`}:${targetCbdId}`;
     const cached = getCached(cacheKey);
     if (cached) {
@@ -494,9 +604,16 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
     }
 
     if (quotaExceeded) {
-      res.status(429).json({
-        error: { status: 'RESOURCE_EXHAUSTED', message: 'Google Maps Platform quota reached.' },
+      const fallback = await buildZeroQuotaEvaluateFallback({
+        lat,
+        lng,
+        targetCbdId,
+        buildingName,
+        address,
+        barangayHint,
+        reason: 'maps_quota_exceeded',
       });
+      res.json(fallback);
       return;
     }
 
@@ -678,9 +795,17 @@ app.post('/api/maps/evaluate-location', async (req, res) => {
     checkQuota(offPeakResp.status, offPeakText);
 
     if (quotaExceeded) {
-      res.status(429).json({
-        error: { status: 'RESOURCE_EXHAUSTED', message: 'Google Maps Platform quota reached.' },
+      const fallback = await buildZeroQuotaEvaluateFallback({
+        lat,
+        lng,
+        targetCbdId,
+        buildingName: placeDetails?.displayName?.text || buildingName,
+        address: placeDetails?.formattedAddress || address,
+        barangayHint,
+        reason: 'maps_quota_exceeded',
+        existingSakay: sakayCoverage,
       });
+      res.json(fallback);
       return;
     }
 
@@ -2054,26 +2179,50 @@ app.post('/api/listings/record-observation', verifySameOriginIfBrowser, apiMutat
 // On-demand Google Places Text Search (New) to geocode a selected listing into a real Place ID + lat/lng
 app.post('/api/maps/resolve-listing', async (req, res) => {
   try {
-    const apiKey = getMapsApiKey();
-    if (!apiKey) {
-      res.status(503).json({
-        error: 'Google Maps API key is not configured on the server.',
-        status: 'CONFIG_MISSING',
-      });
-      return;
-    }
-
     const { buildingName = '', barangay = '', city = '' } = req.body as {
       buildingName?: string;
       barangay?: string;
       city?: string;
     };
-    const userParts = [buildingName, barangay, city]
-      .map((s) => String(s || '').trim())
-      .filter(Boolean);
+    const cleanBuildingName = String(buildingName || '').trim().slice(0, 140);
+    const cleanBarangay = String(barangay || '').trim().slice(0, 100);
+    const cleanCity = String(city || '').trim().slice(0, 80);
+    const userParts = [cleanBuildingName, cleanBarangay, cleanCity].filter(Boolean);
 
     if (userParts.join(', ').length < 3) {
       res.status(400).json({ error: 'A building name or area is required to locate the unit.' });
+      return;
+    }
+
+    const resolveWithFreeGeocoder = async (reason: 'maps_quota_exceeded' | 'maps_unavailable') => {
+      const buildingKey = computeBuildingPreviewKey(
+        cleanBuildingName || cleanBarangay || cleanCity,
+        [cleanBarangay, cleanCity].filter(Boolean).join(', ') || 'Metro Manila'
+      );
+      const geo = await geocodeBuildingFree({
+        buildingKey,
+        buildingName: cleanBuildingName,
+        barangay: cleanBarangay,
+        city: cleanCity,
+      });
+      return {
+        placeId: `pin_${geo.lat.toFixed(5)}_${geo.lng.toFixed(5)}`,
+        buildingName: cleanBuildingName || geo.displayLabel || 'Metro Manila Unit',
+        address:
+          geo.displayLabel ||
+          [cleanBarangay, cleanCity].filter(Boolean).join(', ') ||
+          'Metro Manila',
+        lat: geo.lat,
+        lng: geo.lng,
+        fallbackMode: 'zero_quota_geocode' as const,
+        mapsQuotaExceeded: reason === 'maps_quota_exceeded',
+        fallbackReason: reason,
+      };
+    };
+
+    const apiKey = getMapsApiKey();
+    if (!apiKey) {
+      res.json(await resolveWithFreeGeocoder('maps_unavailable'));
       return;
     }
 
@@ -2111,14 +2260,12 @@ app.post('/api/maps/resolve-listing', async (req, res) => {
       bodyText.includes('RESOURCE_EXHAUSTED') ||
       bodyText.includes('OVER_QUERY_LIMIT')
     ) {
-      res.status(429).json({
-        error: { status: 'RESOURCE_EXHAUSTED', message: 'Google Maps Platform quota reached.' },
-      });
+      res.json(await resolveWithFreeGeocoder('maps_quota_exceeded'));
       return;
     }
 
     if (!resp.ok) {
-      res.status(502).json({ error: 'Could not locate this building on Google Maps right now.' });
+      res.json(await resolveWithFreeGeocoder('maps_unavailable'));
       return;
     }
 
@@ -2134,14 +2281,14 @@ app.post('/api/maps/resolve-listing', async (req, res) => {
     const match = parsed.places?.[0];
     if (!match?.id || typeof match.location?.latitude !== 'number' || typeof match.location?.longitude !== 'number') {
       res.status(404).json({
-        error: `Could not pinpoint "${buildingName}" on Google Maps. Try searching the street or tower name manually in Evaluate.`,
+        error: `Could not pinpoint "${cleanBuildingName || userParts[0]}" on Google Maps. Try searching the street or tower name manually in Evaluate.`,
       });
       return;
     }
 
     const resolvedPayload = {
       placeId: match.id,
-      buildingName: match.displayName?.text || buildingName,
+      buildingName: match.displayName?.text || cleanBuildingName,
       address: match.formattedAddress || textQuery,
       lat: match.location.latitude,
       lng: match.location.longitude,
@@ -2153,6 +2300,11 @@ app.post('/api/maps/resolve-listing', async (req, res) => {
     console.warn(`[maps] /api/maps/resolve-listing failed: ${msg}`);
     res.status(500).json({ error: 'Unable to resolve this listing location right now.' });
   }
+});
+
+// Return JSON 404 for any unmatched /api/* route instead of falling through to SPA index.html
+app.all('/api/*', (_req, res) => {
+  res.status(404).json({ error: 'API endpoint not found.' });
 });
 
 async function startServer() {
@@ -2171,15 +2323,72 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
-    app.use(express.static(distPath));
+    const indexHtmlPath = path.join(distPath, 'index.html');
+    if (!fs.existsSync(indexHtmlPath)) {
+      console.warn(
+        `[server] Production dist bundle not found at ${indexHtmlPath}. Run "npm run build" before starting in production mode.`
+      );
+    }
+
+    // Content-hashed Vite JS/CSS bundles are immutable for 1 year
+    app.use(
+      '/assets',
+      express.static(path.join(distPath, 'assets'), {
+        immutable: true,
+        maxAge: '1y',
+      })
+    );
+
+    // Root static files: force revalidation on HTML, service worker, and PWA manifest
+    app.use(
+      express.static(distPath, {
+        index: false,
+        setHeaders: (res, filePath) => {
+          const base = path.basename(filePath);
+          if (
+            base === 'index.html' ||
+            base === 'sw.js' ||
+            base === 'registerSW.js' ||
+            base === 'manifest.webmanifest' ||
+            base.startsWith('workbox-')
+          ) {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          } else {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+          }
+        },
+      })
+    );
+
     app.get('*', (_req, res) => {
-      res.sendFile(path.join(distPath, 'index.html'));
+      if (!fs.existsSync(indexHtmlPath)) {
+        res.status(503).type('text/plain').send('Application bundle is not built yet. Run npm run build.');
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.sendFile(indexHtmlPath);
     });
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`Livable Index server listening on http://0.0.0.0:${PORT}`);
   });
+
+  // Graceful shutdown for Cloud Run / container restarts
+  let shuttingDown = false;
+  const shutdown = (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`[server] Received ${signal}, shutting down gracefully...`);
+    const forceTimer = setTimeout(() => process.exit(0), 5000);
+    forceTimer.unref();
+    httpServer.close(() => {
+      clearTimeout(forceTimer);
+      process.exit(0);
+    });
+  };
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 void startServer();

@@ -1,4 +1,4 @@
-import type { CbdId, RentalEvaluation } from './scoring';
+import type { CbdId, RentalEvaluation } from './scoring.ts';
 
 export interface CbdDestination {
   id: CbdId;
