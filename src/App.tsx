@@ -2756,44 +2756,6 @@ export default function App() {
           )}
         </main>
 
-        {/* Quiet Launch Trust & Privacy Footer Strip */}
-        <footer
-          aria-label="Methodology, sources, and privacy"
-          className={`max-w-7xl w-full mx-auto px-4 sm:px-6 mt-8 pt-4 pb-3 border-t border-slate-200/80 ${
-            activeTab === 'map' ? 'hidden md:block' : ''
-          }`}
-        >
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-slate-500">
-            <p className="leading-relaxed">
-              Informational livability estimates for Metro Manila rentals — verify flood, lease, and
-              building terms in person.
-            </p>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => setTrustSheetTab('methodology')}
-                className="min-h-[44px] inline-flex items-center font-medium text-slate-600 hover:text-[#0F766E] transition-colors cursor-pointer"
-              >
-                Methodology
-              </button>
-              <button
-                type="button"
-                onClick={() => setTrustSheetTab('sources')}
-                className="min-h-[44px] inline-flex items-center font-medium text-slate-600 hover:text-[#0F766E] transition-colors cursor-pointer"
-              >
-                Data Sources &amp; Disclaimer
-              </button>
-              <button
-                type="button"
-                onClick={() => setTrustSheetTab('privacy')}
-                className="min-h-[44px] inline-flex items-center font-medium text-slate-600 hover:text-[#0F766E] transition-colors cursor-pointer"
-              >
-                Privacy &amp; My Data
-              </button>
-            </div>
-          </div>
-        </footer>
-
         {/* Mobile Fixed Bottom Navigation Bar (hidden at md+ where top nav takes over) */}
         <nav
           aria-label="Mobile navigation"
