@@ -1,6 +1,6 @@
 # Setup & Security
 
-This guide covers running **Livable Index** locally, configuring environment variables, running the automated test suite, and hardening API keys before moving from POC to production.
+This guide covers running **UN?T** (Livable Index) locally, configuring environment variables, running the automated test suite, and hardening API keys before moving from POC to production.
 
 ---
 
@@ -34,7 +34,7 @@ npm run dev
 | `GOOGLE_MAPS_API_KEY` | Recommended for Prod | Server-only | Dedicated backend key for Places API (New) & Routes API (`server.ts` automatically prioritizes this over `VITE_GOOGLE_MAPS_API_KEY` whenever set) |
 | `GEMINI_API_KEY` | Yes | Server-only | Server-side hazard & building review JSON synthesis and opt-in Deep Web Verify |
 | `BRAVE_SEARCH_API_KEY` | Optional | Server-only | Free-tier web search fallback for opt-in WAF-blocked portal queries |
-| `APP_URL` | Optional | Server | Public URL where the app is hosted |
+| `APP_URL` | Optional | Server | Public URL where the app is hosted (hydrates absolute canonical & OpenGraph URLs in production) |
 
 ---
 
@@ -46,10 +46,10 @@ npm run dev
 | `npm run build` | Builds the production frontend bundle (`dist/`) |
 | `npm start` | Runs the production Node server (`server.ts`) |
 | `npm run lint` | Runs strict TypeScript validation (`tsc --noEmit`) |
-| `npm test` | Runs all **8 test suites (72 tests)** via `tsx --test tests/*.test.ts` |
+| `npm test` | Runs all **8 test suites (82 tests)** via `tsx --test tests/*.test.ts` |
 
 ### What `npm test` Covers
-1. Backend API integration & security hygiene (HTTP security headers, invalid coordinate/JSON rejection, cross-origin cache write blocking, safe URL scheme enforcement, user-scoped Firestore IDs, zero `GEMINI_API_KEY` leaks in `dist/`, and Firestore rule ownership guards)
+1. Backend API integration, SEO/social metadata & security hygiene (HTTP security headers, JSON `/api/health` & `/api/*` 404, native Node 22 ESM imports, invalid coordinate/JSON rejection, cross-origin cache write blocking, safe URL scheme enforcement, user-scoped Firestore IDs, trust manifest URL/weight checks, SEO/OpenGraph/JSON-LD hygiene, zero `GEMINI_API_KEY` leaks in `dist/`, and Firestore rule ownership guards)
 2. Listing parser, PII redaction, portal HTML adapters, and deduplication
 3. Split-TTL market store & barangay median sample guardrails
 4. Six-pillar scoring engine, asymptotic `S1` curve, Sakay.ph coverage, and unified 4-tier mapping

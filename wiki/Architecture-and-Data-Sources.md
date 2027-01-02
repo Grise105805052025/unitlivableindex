@@ -1,6 +1,6 @@
 # Architecture & Data Sources
 
-**Livable Index** is built as a full-stack React + Express application designed to minimize metered API costs during discovery while delivering high-accuracy neighborhood intelligence when a renter evaluates a specific building.
+**UN?T** (powered by the **Livable Index**) is built as a full-stack React + Express application designed to minimize metered API costs during discovery while delivering high-accuracy neighborhood intelligence when a renter evaluates a specific building.
 
 ---
 
@@ -62,8 +62,8 @@ Browser (React 19 + Vite PWA + @vis.gl/react-google-maps)
   * `src/lib/listings.ts` — Portal detection, messy paste parser, PII redaction, and canonical deduplication.
   * `src/lib/mapUtils.ts` — Spatially diverse pin balancing and zoom-aware Web Mercator clustering.
   * `src/components/MapExplorer.tsx` — Auto-framed `1 km` / `2 km` map, category legend, and cluster picker sheet.
-* **Backend (`/server.ts` & `/server/`):** Express proxy, portal adapters, `marketStore.ts`, `transitStore.ts`, and `hazardIntelligence.ts`.
-* **Automated Tests (`/tests`):** Built-in `tsx --test` runner (**67 tests across 8 suites**).
+* **Backend (`/server.ts` & `/server/`):** Express proxy, portal adapters, `marketStore.ts`, `transitStore.ts`, `previewEngine.ts`, and `hazardIntelligence.ts` (including JSON `/api/health`, `/api/*` 404 handling, and graceful `4/6` Maps quota fallback).
+* **Automated Tests (`/tests`):** Built-in `tsx --test` runner (**82 tests across 8 suites**).
 
 ---
 

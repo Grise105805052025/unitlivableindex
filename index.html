@@ -3,18 +3,40 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>UN?T — Metro Manila Rental Evaluator</title>
+    <title>UN?T — Metro Manila Rental Livable Index</title>
     <meta
       name="description"
-      content="Transparent 0–100 rental evaluation app for Metro Manila combining live Google Maps walkability and commute traffic tax, hazard and utility resilience, and building review sentiment."
+      content="Discover and compare Metro Manila rentals with UN?T's 6-pillar Livable Index — scoring rent value, commute, hazards, walkability, reviews, and fiber."
     />
-    <meta property="og:title" content="UN?T — Metro Manila Rental Evaluator" />
+    <!-- canonical-url -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="UN?T" />
+    <meta property="og:locale" content="en_PH" />
+    <meta property="og:url" content="/" />
+    <meta property="og:title" content="UN?T — Metro Manila Rental Livable Index" />
     <meta
       property="og:description"
-      content="Score Metro Manila condos and apartments on real-world walkability, commute traffic tax, flood and fault resilience, and building review sentiment."
+      content="Discover and compare Metro Manila rentals with UN?T's 6-pillar Livable Index — scoring rent value, commute, hazards, walkability, reviews, and fiber."
     />
-    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/og-preview.png" />
+    <meta property="og:image:type" content="image/png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta
+      property="og:image:alt"
+      content="UN?T Livable Index — 6-pillar 0 to 100 scorecard preview for Metro Manila rentals"
+    />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="UN?T — Metro Manila Rental Livable Index" />
+    <meta
+      name="twitter:description"
+      content="Discover and compare Metro Manila rentals with UN?T's 6-pillar Livable Index — scoring rent value, commute, hazards, walkability, reviews, and fiber."
+    />
+    <meta name="twitter:image" content="/og-preview.png" />
+    <meta
+      name="twitter:image:alt"
+      content="UN?T Livable Index — 6-pillar 0 to 100 scorecard preview for Metro Manila rentals"
+    />
     <meta name="theme-color" content="#0F766E" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -28,6 +50,35 @@
       href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..600&family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
       rel="stylesheet"
     />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "UN?T",
+        "alternateName": "UN?T — Metro Manila Rental Livable Index",
+        "applicationCategory": "LifestyleApplication",
+        "operatingSystem": "All",
+        "inLanguage": "en-PH",
+        "description": "Discover and compare Metro Manila rentals with UN?T's 6-pillar Livable Index — scoring rent value, rush-hour commute, flood and fault hazards, 15-minute walkability, building reviews, and fiber connectivity.",
+        "areaServed": {
+          "@type": "AdministrativeArea",
+          "name": "Metro Manila, Philippines"
+        },
+        "offers": {
+          "@type": "Offer",
+          "price": "0",
+          "priceCurrency": "PHP"
+        },
+        "featureList": [
+          "6-pillar 0–100 Livable Index rental scorecard (S1–S6)",
+          "Zero-quota Metro Manila rental listing discovery and PII-redacting paste parser",
+          "Rush-hour Traffic Tax commute checks and Sakay.ph transit route coverage",
+          "PHIVOLCS West Valley Fault, UP NOAH flood, and local hazard intelligence",
+          "Interactive 1 km walkability and 2 km hospital Map Explorer",
+          "Side-by-side unit comparison and shareable PNG scorecard cards"
+        ]
+      }
+    </script>
   </head>
   <body class="bg-[#F8FAFC] text-slate-900 antialiased selection:bg-teal-100 selection:text-teal-900">
     <div id="root"></div>

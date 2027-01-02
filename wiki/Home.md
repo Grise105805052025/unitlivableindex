@@ -1,6 +1,6 @@
-# Livable Index Wiki
+# UN?T Wiki
 
-Welcome to the **Livable Index** documentation hub. **Livable Index** is a transparent 0–100 rental evaluation and discovery app for Metro Manila that turns messy listings into an objective, apples-to-apples scorecard.
+Welcome to the **UN?T** documentation hub. **UN?T** is a transparent 0–100 rental evaluation and discovery app for Metro Manila powered by the **Livable Index** — turning messy listings into an objective, apples-to-apples 6-pillar scorecard.
 
 > **Project Status:** Proof of Concept (POC) / Active Prototype
 

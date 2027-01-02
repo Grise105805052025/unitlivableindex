@@ -2,9 +2,9 @@
 
 Living test specification used to define automated unit/integration tests and manual verification criteria for every new feature moving forward.
 
-## 1. Automated Test Suite (`npm test` — 79/79 Passing across 8 Suites)
+## 1. Automated Test Suite (`npm test` — 82/82 Passing across 8 Suites)
 
-### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 19 tests)
+### Suite 1: Backend API Integration & Security Hygiene (`tests/api-and-hygiene.test.ts` — 22 tests)
 1. Live discovery feed endpoint availability & zero-quota default response contract (no Search warnings).
 2. Listing search filtering and normalization.
 3. Market median lookup and fallback behavior.
@@ -24,6 +24,9 @@ Living test specification used to define automated unit/integration tests and ma
 17. `GET /api/health` JSON readiness endpoint: verifies `200 application/json`, `Cache-Control: no-store`, `status === "ok"`, `distReady` boolean, and `capabilities` flags.
 18. Unknown `/api/*` JSON 404 catch-all: verifies unknown `/api/` routes return `404 application/json` (`{ error }`) instead of SPA HTML.
 19. Native Node 22 ESM import hygiene: verifies all 9 files in the `server.ts` import graph use explicit `.ts` extensions on relative imports so `NODE_ENV=production npm start` boots cleanly.
+20. SEO & social head metadata: verifies `index.html` `<title>` (30–60 chars with `UN?T` + `Livable Index`), meta description (120–160 chars), canonical link, OpenGraph/Twitter tags, and valid parseable `WebApplication` JSON-LD.
+21. Static social card & package metadata: verifies `public/og-preview.png` has valid PNG header and exact `1200×630` dimensions, `public/robots.txt` disallows `/api/`, and `package.json` replaces boilerplate `react-example` / `0.0.0`.
+22. Living docs accuracy hygiene: verifies `README.md` retains `Proof of Concept` status and zero stale `67`/`72` test counts or legacy 5-pillar / 8-slide references remain in `README.md`, `implementation_plan.md`, and `/wiki/`.
 
 ### Suite 2: Listing Parser, PII Redaction & Deduplication (`tests/listings.test.ts` — 14 tests)
 1. Strips PH mobile numbers, Metro Manila landlines, emails, and contact handles.
@@ -106,5 +109,5 @@ Living test specification used to define automated unit/integration tests and ma
 - **Tablet & Desktop Navigation Parity**: 5-tab top navigation (`Discover`, `Evaluate`, `Map Explorer`, `Saved (n)`, `Compare (n)`) activates at `md:` (`>=768px`), hiding the mobile bottom navigation bar and mobile Back button cleanly; switching tabs auto-dismisses open sheets/modals.
 - **Unified Design Language**: Single 4-tier score scale (`Strong` 80–100 Emerald, `Good` 65–79 Teal, `Fair` 50–64 Amber, `Weak` 0–49 Rose), unified 6-pillar weight palette (`PILLAR_PALETTE`), consistent `₱` currency (zero `PHP` or `$`), consistent `Saved` terminology (zero `Shortlist`), and `>=44px` touch targets across controls.
 - **Screen-Specific Polish**: Evaluate auto-collapses unit parameters on mobile after loading a building/benchmark and uses a 2×2 input grid at `1024px` (`4-across` at `>=1280px`); S4 displays `✓ Water` accurately and dims `Urgent Clinic` as `Covered` when `Hospital` is active; Map Explorer reclaims `>=65%` mobile viewport height with floating `Drop Pin` / `Walk to Transit` chips; Saved separates `Your Saved Units` from `Metro Manila Reference Benchmarks`; Compare replaces the floating FAB with a header `Matrix | Story Mode` segmented switcher.
-- **PWA Installability & Build Hygiene**: Valid manifest, crisp PNG icons, `npm test` (79/79), `npm run lint` (`tsc --noEmit`), and `npm run build` succeed with zero errors.
+- **PWA Installability & Build Hygiene**: Valid manifest, crisp PNG icons, `npm test` (82/82), `npm run lint` (`tsc --noEmit`), and `npm run build` succeed with zero errors.
 

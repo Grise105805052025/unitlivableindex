@@ -2360,18 +2360,43 @@ async function startServer() {
       })
     );
 
-    app.get('*', (_req, res) => {
+    const injectAbsoluteSeoUrls = (html: string, baseOrigin: string): string => {
+      const normalized = baseOrigin.replace(/\/+$/, '');
+      if (!/^https?:\/\/[^/\s"<>]+$/i.test(normalized)) return html;
+      const canonicalTag = `<link rel="canonical" href="${normalized}/" />`;
+      const withCanonical = html.includes('<!-- canonical-url -->')
+        ? html.replace('<!-- canonical-url -->', canonicalTag)
+        : html.replace('</head>', `  ${canonicalTag}\n  </head>`);
+      return withCanonical
+        .replace('<meta property="og:url" content="/" />', `<meta property="og:url" content="${normalized}/" />`)
+        .replace('<meta property="og:image" content="/og-preview.png" />', `<meta property="og:image" content="${normalized}/og-preview.png" />`)
+        .replace('<meta name="twitter:image" content="/og-preview.png" />', `<meta name="twitter:image" content="${normalized}/og-preview.png" />`);
+    };
+
+    app.get('*', (req, res) => {
       if (!fs.existsSync(indexHtmlPath)) {
         res.status(503).type('text/plain').send('Application bundle is not built yet. Run npm run build.');
         return;
       }
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      const envOrigin = (process.env.APP_URL || '').trim().replace(/\/+$/, '');
+      const reqHost = req.get('host');
+      const resolvedOrigin = envOrigin || (reqHost ? `${req.protocol}://${reqHost}` : '');
+      if (resolvedOrigin) {
+        try {
+          const rawHtml = fs.readFileSync(indexHtmlPath, 'utf-8');
+          res.type('text/html; charset=utf-8').send(injectAbsoluteSeoUrls(rawHtml, resolvedOrigin));
+          return;
+        } catch {
+          // Fallback to static file send below
+        }
+      }
       res.sendFile(indexHtmlPath);
     });
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Livable Index server listening on http://0.0.0.0:${PORT}`);
+    console.log(`UN?T (Livable Index) server listening on http://0.0.0.0:${PORT}`);
   });
 
   // Graceful shutdown for Cloud Run / container restarts

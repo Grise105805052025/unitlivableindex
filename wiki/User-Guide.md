@@ -1,6 +1,6 @@
 # User Guide
 
-**Livable Index** is organized around four core workflows so renters can go from browsing Metro Manila listings to comparing shortlisted condos and sharing decisions with roommates or partners.
+**UN?T** is organized around four core workflows so renters can go from browsing Metro Manila listings to scoring units with the **Livable Index**, comparing shortlisted condos, and sharing decisions with roommates or partners.
 
 ---
 

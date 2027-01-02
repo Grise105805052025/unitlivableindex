@@ -17,6 +17,28 @@ console.error = (...args: unknown[]) => {
   }
 };
 
+// Keep canonical URL and OpenGraph/Twitter image URLs aligned with the active deployment origin
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  const canonicalUrl = `${window.location.origin}${window.location.pathname}`;
+  let canonicalEl = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+  if (!canonicalEl) {
+    canonicalEl = document.createElement('link');
+    canonicalEl.rel = 'canonical';
+    document.head.appendChild(canonicalEl);
+  }
+  canonicalEl.href = canonicalUrl;
+  const ogUrlEl = document.querySelector<HTMLMetaElement>('meta[property="og:url"]');
+  if (ogUrlEl) ogUrlEl.content = canonicalUrl;
+  const ogImgEl = document.querySelector<HTMLMetaElement>('meta[property="og:image"]');
+  if (ogImgEl && ogImgEl.getAttribute('content')?.startsWith('/')) {
+    ogImgEl.content = `${window.location.origin}${ogImgEl.getAttribute('content')}`;
+  }
+  const twImgEl = document.querySelector<HTMLMetaElement>('meta[name="twitter:image"]');
+  if (twImgEl && twImgEl.getAttribute('content')?.startsWith('/')) {
+    twImgEl.content = `${window.location.origin}${twImgEl.getAttribute('content')}`;
+  }
+}
+
 interface ErrorBoundaryState {
   hasError: boolean;
   message: string;

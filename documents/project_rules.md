@@ -86,6 +86,7 @@ Viewport tiers referenced below:
   - **Viewport Coverage**: Crawl across **Mobile (`390×844`)**, **Tablet (`768×1024`)**, and **Desktop (`1280×800`)**.
   - **Happy Path + Simulated Failure/Edge States**: Exercise the feature's real end-to-end user journeys—including simulated external failures or edge cases relevant to the feature (e.g., `429` quota exhaustion, API errors, empty states, recovery retries, tab-switching state preservation, and modal/sheet interactions)—plus smoke navigation across neighboring tabs (`Discover`, `Evaluate`, `Map Explorer`, `Saved`, `Compare`).
   - **Required Runtime Assertions**: Verify zero uncaught page errors or unexpected console errors, `0px` horizontal overflow (`scrollWidth <= clientWidth`), `>=44px` tap targets on new/modified controls, unclipped modals/portals, and—whenever server or routing code changes—a real `NODE_ENV=production` boot & shutdown smoke check.
+  - **Always Summarize Crawl Results for the User**: Always include a brief, plain-language summary of the crawl results in **paragraph form** in the final response (covering viewports passed, key flows/edge cases verified, and any issues caught or fixed—no tables, bullet lists, or raw telemetry dumps).
   - **Scope & Hygiene**: Required for all planned `[Major]` and `[Minor]` features (pure doc-only updates or trivial text tweaks may skip it unless layout/UI is affected). Keep crawl scripts ephemeral and never leave temporary screenshots or scratch files in `/documents`, `/public`, or the artifacts folder.
 
 ## 6. Reusable Project Workflows & Skills

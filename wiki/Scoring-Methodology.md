@@ -1,6 +1,6 @@
 # Scoring Methodology
 
-Every unit in **Livable Index** receives a transparent **0–100** composite score computed deterministically in `src/lib/scoring.ts` from up to **six pillars (`S1`–`S6`)**.
+Every unit evaluated in **UN?T** receives a transparent **0–100 Livable Index** composite score computed deterministically in `src/lib/scoring.ts` from up to **six pillars (`S1`–`S6`)**.
 
 ---
 

@@ -21,9 +21,9 @@ export default defineConfig(() => {
         ],
         manifest: {
           id: '/',
-          name: 'UN?T — Metro Manila Rental Evaluator',
+          name: 'UN?T — Metro Manila Rental Livable Index',
           short_name: 'UN?T',
-          description: 'Transparent 0–100 rental evaluation app for Metro Manila with live Maps walkability, commute traffic tax, hazard checks, and building sentiment.',
+          description: 'Discover and compare Metro Manila rentals with UN?T’s 6-pillar Livable Index — rent value, rush-hour commute, hazards, walkability, reviews, and fiber.',
           theme_color: '#0F766E',
           background_color: '#F8FAFC',
           display: 'standalone',

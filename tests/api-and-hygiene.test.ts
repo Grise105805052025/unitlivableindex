@@ -412,4 +412,77 @@ describe('Backend API Integration & Security Hygiene Tests', () => {
       );
     }
   });
+
+  it('configures SEO title, description, OpenGraph, Twitter card, canonical, and valid WebApplication JSON-LD in index.html', () => {
+    const html = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf-8');
+    const titleMatch = html.match(/<title>([^<]+)<\/title>/i);
+    assert.ok(titleMatch, 'Missing <title> in index.html');
+    const title = titleMatch[1].trim();
+    assert.ok(title.includes('UN?T') && title.includes('Livable Index'), `Unexpected title: ${title}`);
+    assert.ok(title.length >= 30 && title.length <= 60, `Title length ${title.length} outside 30-60 chars`);
+
+    const descMatch = html.match(/<meta\s+name="description"\s+content="([^"]+)"/i);
+    assert.ok(descMatch, 'Missing meta description');
+    const desc = descMatch[1].trim();
+    assert.ok(desc.length >= 120 && desc.length <= 160, `Description length ${desc.length} outside 120-160 chars`);
+
+    assert.ok(
+      html.includes('<!-- canonical-url -->') || html.includes('rel="canonical"'),
+      'Missing canonical link or server hydration marker'
+    );
+    assert.ok(html.includes('property="og:site_name" content="UN?T"'), 'Missing og:site_name');
+    assert.ok(html.includes('property="og:image" content="/og-preview.png"'), 'Missing og:image');
+    assert.ok(html.includes('name="twitter:card" content="summary_large_image"'), 'Missing twitter:card');
+    assert.ok(html.includes('name="twitter:image" content="/og-preview.png"'), 'Missing twitter:image');
+
+    const jsonLdMatch = html.match(/<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/i);
+    assert.ok(jsonLdMatch, 'Missing application/ld+json structured data');
+    const schema = JSON.parse(jsonLdMatch[1]) as {
+      '@context': string;
+      '@type': string;
+      name: string;
+      offers?: { price: string; priceCurrency: string };
+    };
+    assert.equal(schema['@context'], 'https://schema.org');
+    assert.equal(schema['@type'], 'WebApplication');
+    assert.equal(schema.name, 'UN?T');
+    assert.equal(schema.offers?.price, '0');
+  });
+
+  it('ships crisp 1200x630 og-preview.png, robots.txt, and clean package.json metadata', () => {
+    const root = process.cwd();
+    const ogPng = fs.readFileSync(path.join(root, 'public', 'og-preview.png'));
+    // Verify PNG signature and IHDR width/height bytes (big-endian uint32 at offsets 16 and 20)
+    assert.equal(ogPng.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'Invalid PNG signature');
+    const width = ogPng.readUInt32BE(16);
+    const height = ogPng.readUInt32BE(20);
+    assert.equal(width, 1200, `Expected 1200px OG image width, got ${width}`);
+    assert.equal(height, 630, `Expected 630px OG image height, got ${height}`);
+
+    const robots = fs.readFileSync(path.join(root, 'public', 'robots.txt'), 'utf-8');
+    assert.ok(robots.includes('Disallow: /api/'), 'robots.txt should disallow /api/');
+
+    const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf-8')) as {
+      name: string;
+      version: string;
+    };
+    assert.notEqual(pkg.name, 'react-example');
+    assert.notEqual(pkg.version, '0.0.0');
+  });
+
+  it('keeps living docs free of stale 67/72 test counts and legacy 5-pillar / 8-slide references', () => {
+    const root = process.cwd();
+    const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf-8');
+    const implPlan = fs.readFileSync(path.join(root, 'documents', 'implementation_plan.md'), 'utf-8');
+    const setupWiki = fs.readFileSync(path.join(root, 'wiki', 'Setup-and-Security.md'), 'utf-8');
+    const archWiki = fs.readFileSync(path.join(root, 'wiki', 'Architecture-and-Data-Sources.md'), 'utf-8');
+
+    assert.ok(readme.includes('Proof of Concept'), 'README should retain Proof of Concept status');
+    assert.ok(!readme.includes('67 automated tests') && !readme.includes('`67` tests'), 'Stale 67 test count in README');
+    assert.ok(!setupWiki.includes('(72 tests)'), 'Stale 72 test count in wiki/Setup-and-Security.md');
+    assert.ok(!archWiki.includes('67 tests'), 'Stale 67 test count in wiki/Architecture-and-Data-Sources.md');
+    assert.ok(!implPlan.includes('five transparent'), 'Legacy 5-pillar copy in implementation_plan.md');
+    assert.ok(!implPlan.includes('8-slide'), 'Legacy 8-slide copy in implementation_plan.md');
+  });
 });
+
