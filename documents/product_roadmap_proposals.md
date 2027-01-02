@@ -1,59 +1,110 @@
 # Product Roadmap Proposals
 
-This document serves as our living to-do list moving forward. Before implementing any item below, we create a dedicated feature plan artifact using `[Major] <Name of Feature>` or `[Minor] <Name of Feature>`.
+This document serves as our living product backlog and release roadmap. Before implementing any item below, we create a dedicated feature plan artifact using `[Major] <Name of Feature>` or `[Minor] <Name of Feature>`.
 
-## Completed
-- [x] **[Major] Application Security Hardening — Phases 1–3 (Core Fixes, Regression Tests & Docs Sync)** — Completed the `2026-12-31` security assessment (`audit_2026-12-31_application_security.md`), remediated all 5 code-level findings (`isSafeHttpUrl` across server/client, per-user scoped Firestore `/evaluations` IDs in `src/lib/firebaseDocId.ts`, per-IP API rate limiting + same-origin cache checks + bounded caches + own-property lookups, 256 KB JSON/coordinate/placeId/prompt bounds, HTTP security headers + safe 500 errors + log redaction), added 5 automated security regression tests (`72/72` total), and synced `security_spec.md`, `/wiki/Setup-and-Security.md`, and `test_proposal.md`.
-- [x] **[Major] Map Explorer Coverage, Marker De-Cluttering & UX Overhaul** — Replaced the overloaded 13-type single `places:searchNearby` query (which starved out transit hubs and outer-ring anchors in dense Makati/BGC districts) with 5 category-isolated parallel queries (adding `train_station` for PNR stations and separating 2 km hospitals from restaurants) plus a spatially diverse per-category balancer (`selectBalancedNearbyPlaces`, up to 42 pins); overhauled `MapExplorer` with auto-fit 1 km camera bounds, symmetric `Recenter` button, zoom-aware clustering with unit-pin clearance and a multi-place picker sheet, universal Lucide marker icons inside `44×44px` tap targets, a built-in color-dot + live-count filter legend, inline `1 km · ~15m walk` ring label, optional 2 km hospital ring, and `clickableIcons={false}`.
-- [x] **[Minor] Discover Complete-State Sync, Zero-Quota Reopen & Barangay Hygiene** — Added 15-minute TTL `sessionStorage` sync (`livable_session_complete_evals_v1`, max 25 entries) so recently evaluated unsaved units stay `Complete · 6/6` on Discover across page reloads without permanent Google Maps disk persistence; routed `View Scorecard` clicks on already-complete (`6/6`) Discover cards directly into Evaluate with zero API calls when Target Work CBD is unchanged (and skipped `/api/maps/resolve-listing` when CBD changes); cached `POST /api/maps/resolve-listing` in the 15-minute `evalCache`; rejected Google Places stub sublocality tokens (`Brgy`, `District I`, etc.) while preserving clean barangay hints (`Bel-Air, Makati`); and expanded Makati/NCR canonical city-token matching.
-- [x] **[Major] App-Wide UI/UX Consistency & Quality Overhaul** — Fixed `S4` Water display mismatch, FilipinoHomes embedded `sqm` extraction, Saved empty-state compare counts, benchmark save provenance & clean notes, modal auto-dismissal on tab switch, and Hospital/Clinic fallback counts; unified the 4-tier score scale (`Strong`/`Good`/`Fair`/`Weak`), 6-pillar weight palette, `₱` currency, `Saved` terminology, and `>=44px` touch targets; upgraded responsive layouts across Mobile (`390×844`), Tablet (`768×1024` / `1024×768` 5-tab top nav & 2×2 Evaluate form), and Desktop (`1280×800`), including expanded mobile map height, auto-collapsing Evaluate inputs, separated Saved & Benchmarks sections, and the Compare header `Matrix | Story Mode` switcher.
-- [x] **[Minor] Discover Ranking Stability, DotProperty Location Hygiene & Card Polish** — Kept `Complete (6/6)` cards always live-sorted (restricting anti-jump scroll pins strictly to background-hydrating `Estimated` cards with a visible sticky re-sort pill), extracted actual NCR cities (`Taguig`, `Pasay`, etc.) and stripped fused city suffixes / dangling commas / `"for Sale or Rent"` noise on DotProperty broad searches and cached records, unified `₱` currency across Discover, and calmed `Complete` card borders while surfacing quiet inline alerts for severe `<40` pillar red flags.
-- [x] **[Minor] Hazard News Accuracy, Source Hygiene & S3 Sheet Polish** — Added 3-stage deterministic PH news verification gates (lifestyle/corporate blocklist, strict incident regexes, barangay/city geographic checks) with cache version `HAZARD_FILTER_VERSION = 2`, eliminated mid-word citation truncation and Chromium native scrollbar arrows, added top scroll-fade cues and inline penalty attribution notes, and replaced misleading `"Using verified data"` copy with honest provenance labels.
-- [x] **[Major] Progressive Discover Livability Preview** — Fixed per-listing Metro Manila barangay medians so outer-area listings never compare against an unrelated Target Work CBD, recalibrated `S1` across Evaluate & Discover to an asymptotic log-ratio curve anchored at **`75`** for exact area median (with calm teal `Fair` tier accents), added zero-quota progressive 4-of-6 building previews (`S1` Value + `S2` Sakay GTFS + `S3` PHIVOLCS/UP NOAH/Open-Meteo Elevation/PH RSS + `S6` Fiber) via `POST /api/listings/previews` with 30-day non-Google caching, added Evaluate cache write-back (`POST /api/listings/sync-preview-cache`), implemented visible-card split-flap digit animations (`FlipScoreBadge`) with an aligned 6-column stacked `S1`–`S6` bar/score strip (`PillarCoverageStrip`), distinct **Estimating**, **Estimated (`4/6`)**, and **Complete (`6/6`)** card states, and **Complete-first** default sorting (`Highest Score`) with hairline section separation and scroll anti-jump safeguard.
-- [x] **[Major] Zero-Search-Quota Portal & Combined Deep Verify Architecture** — Eliminated all default Gemini Search grounding quota usage by adding **Hoppler** and **FilipinoHomes** alongside **Rent.ph** and **DotProperty** as the 4 default zero-block direct feeds, upgrading cross-portal duplicate consolidation (developer-prefix normalization, `±2 sqm` & `±8%` rent matching, lowest-rent retention, and multi-portal badges), moving WAF-blocked portals (**Lamudi**, **Rentpad**, **Carousell**) to opt-in with optional free-tier `BRAVE_SEARCH_API_KEY` support and client-browser **Browse & Paste** links, and upgrading **Deep Verify** (`S3`/`S6`) to combine always-free **Open-Meteo Elevation** micro-basin analysis, **OSM Overpass** waterway/fire-station/road checks, and building-level **PH News RSS** with opportunistic Gemini Search grounding.
-- [x] **[Minor] Pillar Detail Sheet UI/UX Refinement** — Reordered all six pillar detail sheets (`S1`–`S6`) so primary controls appear immediately above the fold, replaced the top raw-math card with a compact visual Score Impact Strip and expandable formula disclosure, upgraded risk & tier pickers (`S3`/`S4`/`S6`) to sleek Interactive Stepped Risk Bar gauges with `Unknown` first and inline `Auto`/`Edited` provenance cues, enforced single-line form labels with inline units and horizontal steppers, updated Evaluate so Quick-Start Benchmarks start with no selection and a clean zero-state prompt, locked background scroll and hid scrollbar arrows to eliminate double scrollbars, replaced developer jargon with plain consumer copy, flipped the exclusion toggle into an *"Include in overall score"* switch, and replaced *"Reset Verified Data"* with a conditional *"Reset my edits"* footer action.
-- [x] **[Major] Direct Hazard & ISP Intelligence Pipeline** — Zero-Search-quota backend hazard & fiber engine combining deterministic PHIVOLCS West Valley Fault polyline distance, curated Metro Manila UP NOAH barangay flood index, live Google News PH RSS (fire, flood, outages, construction), historical `txtfire.net` archive logs, Google Reviews + Condo Fiber Registry (`S6`), plain Gemini JSON synthesis, and an opt-in **Deep Web Verify** button.
-- [x] **[Major] Six-Pillar Livability Index, Sakay.ph GTFS Route Coverage & Fire Risk** — Separated Digital Connectivity (`S6`) into a dedicated minor pillar with shifted persona weights, integrated zero-cost Sakay.ph GTFS spatial route coverage (`tRoutes`) in `S2`, added `txtfire.net` + PH news fire risk and ocular sprinkler/alley adjustments in `S3`, and upgraded `S4` to a 7-anchor 100-pt rubric (Grocery, 24/7 Convenience, Pharmacy, Hospital/Clinic, Water Station, Laundry, Gym) across Scorecard, Map, Compare, 9-slide Story Mode, and Shareable PNG/Text cards.
-- [x] **[Major] Rental Listing Discovery** — Area-first Metro Manila search, multi-portal adapters, messy listing paste parser with automatic PII redaction, split-TTL market cache, and instant zero-API-cost S1 Value Previews.
-- [x] **[Major] Shareable Scorecard Summary** — Branded 2x-DPI PNG cards and structured chat summaries for Viber/Messenger/WhatsApp with opt-in PII-redacted notes and native Web Share.
-- [x] **[Major] Mobile Portrait Compare & Story Mode Deck** — Zero-horizontal-scroll portrait comparison and a 9-slide swipeable category-by-category Story Mode recap with persistent view toggle.
-- [x] **[Minor] Installable PWA, Tab State Preservation & Nested Page Transitions** — Custom logo/icons, preserved tab state and scroll offsets, hardware Back support, and synchronized directional push/pop transitions.
-- [x] **[Minor] Discovery Highlights Carousel** — Compact auto-advancing, swipeable zero-state carousel in Discover with hover highlight and pause-on-hover.
+*Last Cross-Functional Review: `2027-01-02` (Product Owner, Portfolio Manager, Engineering Lead, UI/UX Designer, QA & Security Lead — scoped for public launch readiness).*
 
 ---
 
-## To-Do List (Prioritized Backlog)
+## Completed Foundations
+- [x] **[Major] Application Security Hardening — Phases 1–3 (Core Fixes, Regression Tests & Docs Sync)** — Completed the `2026-12-31` security assessment (`audit_2026-12-31_application_security.md`), remediated all 5 code-level findings (`isSafeHttpUrl` across server/client, per-user scoped Firestore `/evaluations` IDs in `src/lib/firebaseDocId.ts`, per-IP API rate limiting + same-origin cache checks + bounded caches + own-property lookups, 256 KB JSON/coordinate/placeId/prompt bounds, HTTP security headers + safe 500 errors + log redaction), added 5 automated security regression tests (`72/72` total), and synced `security_spec.md`, `/wiki/Setup-and-Security.md`, and `test_proposal.md`.
+- [x] **[Major] Map Explorer Coverage, Marker De-Cluttering & UX Overhaul** — Replaced the overloaded 13-type single `places:searchNearby` query with 5 category-isolated parallel queries (adding `train_station` for PNR stations and separating 2 km hospitals from restaurants) plus a spatially diverse per-category balancer (`selectBalancedNearbyPlaces`, up to 42 pins); overhauled `MapExplorer` with auto-fit 1 km camera bounds, symmetric `Recenter` button, zoom-aware clustering with unit-pin clearance and a multi-place picker sheet, universal Lucide marker icons inside `44×44px` tap targets, a built-in color-dot + live-count filter legend, inline `1 km · ~15m walk` ring label, optional 2 km hospital ring, and `clickableIcons={false}`.
+- [x] **[Minor] Discover Complete-State Sync, Zero-Quota Reopen & Barangay Hygiene** — Added 15-minute TTL `sessionStorage` sync (`livable_session_complete_evals_v1`, max 25 entries) so recently evaluated unsaved units stay `Complete · 6/6` on Discover across page reloads; routed `View Scorecard` clicks on already-complete (`6/6`) Discover cards directly into Evaluate with zero API calls when Target Work CBD is unchanged; cached `POST /api/maps/resolve-listing`; rejected Google Places stub sublocality tokens (`Brgy`, `District I`, etc.); and expanded Makati/NCR canonical city-token matching.
+- [x] **[Major] App-Wide UI/UX Consistency & Quality Overhaul** — Fixed `S4` Water display mismatch, FilipinoHomes embedded `sqm` extraction, Saved empty-state compare counts, benchmark save provenance & clean notes, modal auto-dismissal on tab switch, and Hospital/Clinic fallback counts; unified the 4-tier score scale (`Strong`/`Good`/`Fair`/`Weak`), 6-pillar weight palette, `₱` currency, `Saved` terminology, and `>=44px` touch targets; upgraded responsive layouts across Mobile (`390×844`), Tablet (`768×1024` / `1024×768`), and Desktop (`1280×800`).
+- [x] **[Minor] Discover Ranking Stability, DotProperty Location Hygiene & Card Polish** — Kept `Complete (6/6)` cards always live-sorted, cleaned DotProperty NCR city/title parsing, unified `₱` currency across Discover, and surfaced quiet inline alerts for severe `<40` pillar red flags.
+- [x] **[Minor] Hazard News Accuracy, Source Hygiene & S3 Sheet Polish** — Added 3-stage deterministic PH news verification gates (`HAZARD_FILTER_VERSION = 2`), eliminated mid-word citation truncation, and replaced misleading `"Using verified data"` copy with honest provenance labels.
+- [x] **[Major] Progressive Discover Livability Preview** — Fixed per-listing Metro Manila barangay medians, recalibrated `S1` to an asymptotic log-ratio curve anchored at `75`, added zero-quota progressive 4-of-6 building previews with 30-day non-Google caching, split-flap score animations, and aligned 6-column `PillarCoverageStrip`.
+- [x] **[Major] Zero-Search-Quota Portal & Combined Deep Verify Architecture** — Added Hoppler & FilipinoHomes alongside Rent.ph & DotProperty as 4 default zero-block feeds, upgraded cross-portal duplicate consolidation, moved WAF-blocked portals to opt-in Browse & Paste, and combined Open-Meteo Elevation, OSM Overpass, and PH News RSS in Deep Verify.
+- [x] **[Minor] Pillar Detail Sheet UI/UX Refinement** — Above-the-fold controls across `S1`–`S6`, Score Impact Strip, stepped risk bar gauges, single-line inline-unit inputs, zero-state Evaluate launch, and conditional `"Reset my edits"` action.
+- [x] **[Major] Direct Hazard & ISP Intelligence Pipeline** — Deterministic PHIVOLCS West Valley Fault distance, UP NOAH flood baselines, Google News PH RSS, `txtfire.net`, Condo Fiber Registry, and opt-in Deep Web Verify.
+- [x] **[Major] Six-Pillar Livability Index, Sakay.ph GTFS Route Coverage & Fire Risk** — Separated `S6` Digital Connectivity, integrated Sakay.ph GTFS route coverage in `S2`, added fire risk + ocular sprinkler/alley adjustments in `S3`, and upgraded `S4` to a 7-anchor 100-pt rubric.
+- [x] **[Major] Rental Listing Discovery** — Area-first Metro Manila search, multi-portal adapters, messy listing paste parser with automatic PII redaction, split-TTL market cache, and instant zero-API-cost `S1` previews.
+- [x] **[Major] Shareable Scorecard Summary** — Branded 2x-DPI PNG cards and structured chat summaries for Viber/Messenger/WhatsApp with opt-in PII-redacted notes and native Web Share.
+- [x] **[Major] Mobile Portrait Compare & Story Mode Deck** — Zero-horizontal-scroll portrait comparison and 9-slide swipeable Story Mode recap with persistent view switcher.
+- [x] **[Minor] Installable PWA, Tab State Preservation & Nested Page Transitions** — Custom logo/icons, preserved tab state and scroll offsets, hardware Back support, and synchronized directional push/pop transitions.
+- [x] **[Minor] Discovery Highlights Carousel** — Compact auto-advancing, swipeable zero-state carousel in Discover with pause-on-hover.
 
-### High Priority
+---
+
+## Release 1.0 Launch Scope (Must-Have Before Public Launch)
+
+Disciplined release cut designed to ship a rock-solid, trustworthy public launch without destabilizing the calibrated 6-pillar scoring engine.
+
+### Track A — Launch-Blocking Engineering, Trust & Production Polish *(Code)*
+- [ ] **[Minor] Public Launch Trust, Methodology & Privacy Sheet** *(NEW — Release Blocker)*
+  - Add an accessible in-app **Methodology, Data Sources & Privacy** modal (reachable from the header/footer across all viewports) presenting:
+    1. Plain-language 6-pillar (`S1`–`S6`) methodology summary and score-tier legend.
+    2. Transparent attribution for all external datasets (PHIVOLCS, UP NOAH, Sakay.ph GTFS, Open-Meteo, OpenStreetMap, Google Maps Platform, and Philippine rental portals).
+    3. Clear decision-support disclaimer (*"Estimates aid rental research — always verify lease terms and inspect units in person"*).
+    4. Concise privacy summary (what stays on-device vs. synced to Firestore) plus a **Delete All My Cloud Data** account control for signed-in users.
+- [ ] **[Minor] Graceful Quota Fallback & Production Server Readiness** *(NEW — Release Blocker)*
+  - Ensure that if Google Maps Platform hits a temporary quota limit (`429`), Evaluate smoothly falls back to a **Zero-Quota 4/6 Preview + Manual Ocular Audit** mode with a calm explanatory banner instead of dead-ending the user.
+  - Verify `NODE_ENV=production` static serving (`dist/` cache-control headers, SPA fallback, `GET /api/health` readiness check) and `npm start` behavior end-to-end.
+- [ ] **[Minor] Brand, SEO, Social Share Metadata & Living Docs Alignment** *(NEW — Release Blocker)*
+  - Align `index.html` titles/meta tags (`Livable Index` vs. legacy `UN?T`), add a crisp OpenGraph/Twitter social preview image and `WebApplication` JSON-LD structured data, and update `package.json` metadata (`name`, release version).
+  - Sync stale living docs (`README.md` status & `72` tests, `implementation_plan.md` 6-pillar architecture & 9-slide Story Mode, and `/wiki/Roadmap-and-Limitations.md`).
+
+### Track B — Signature Launch Feature *(High-ROI Renter Value, Zero Scoring Risk)*
+- [ ] **[Major] True Monthly Cost Calculator ("All-In Rent")** *(Kept & Expanded — Absorbs Opt-In Parking Cost)*
+  - Expandable All-In Monthly Budget panel inside Evaluate and Compare capturing **Association Dues** (`Included` vs. `Monthly Dues ₱`) and optional **Parking Slot** (`No vehicle` vs. `Monthly Parking ₱`), with a clear toggle in `S1` between **Sticker Rent** and **All-In Rent** so renters see the true monthly outlay without penalizing car-free users.
+
+### Track C — Release Gate & Manual Cloud Cutover *(Ops & QA)*
+- [ ] **[Minor] Pre-Launch Final QA & 3-Device Smoke Verification** *(NEW — Release Gate)*
+  - Execute a final pre-launch smoke crawl across Mobile (`390×844`), Tablet (`768×1024` / `1024×768`), and Desktop (`1280×800`) verifying Guest Mode, Google Sign-In + Cloud Sync + Delete, Discover → Evaluate → Map → Saved → Compare → Share, PWA installability, and clean `npm test` + `npm run lint` + `npm run build`.
 - [ ] **[Major] Application Security Hardening — Phase 4 (Manual Pre-Launch Cloud Checklist)** *(Plan: `major_application_security_hardening.md`)*
-  - Before public launch, configure separate restricted Google Maps browser/server keys, restrict the Firebase web API key in Google Cloud Console, review `firestore.rules`, set API daily quotas & billing alerts (`50%`, `80%`, `100%`), and evaluate Firebase App Check.
-- [ ] **[Major] Guided Ocular Visit Checklist & Photo Notes**
-  - Nested ocular mode launched from Evaluate to guide 15-minute condo viewings (water pressure, indoor cell signal, elevator wait time, hallway noise, sub-metering), store compressed photo reminders, and map findings directly into S3/S5/S6 field overrides.
-- [ ] **[Major] True Monthly Cost Calculator ("All-In Rent")** *(Realtor Metric #1)*
-  - Expandable All-In Monthly Budget breakdown inside Evaluate and Compare incorporating condo association dues (`Dues Included?` + `Monthly Assoc Dues PHP`), parking slot fees, fiber internet, utility estimates, and daily commute cost, with an S1 toggle between *Sticker Rent* and *True Monthly Cost*.
+  - Before opening to public traffic: provision separate restricted `VITE_GOOGLE_MAPS_API_KEY` (HTTP referrers, Maps JS only) and server-only `GOOGLE_MAPS_API_KEY` (Places New + Routes), restrict the Firebase web API key in Google Cloud Console, review `firestore.rules`, set daily API quotas & billing alerts (`50%`, `80%`, `100%`), and evaluate Firebase App Check.
 
-### Medium Priority
-- [ ] **[Minor] Lease Negotiation & Red-Flag Brief**
-  - Generate a tailored, shareable broker question & lease checklist (PDC rules, deposit return terms, aircon maintenance, pet/visitor policies) automatically derived from the unit's weakest pillars and ocular overrides.
-- [ ] **[Major] Saved Area Watchlist & Price-Drop Alerts**
-  - Pin favorite barangays/buildings in Discover and surface price-drop badges powered by `marketStore.ts` `dedupeKey` price history.
+---
 
-### Deferred Realtor-Proposed Livability Metrics (Next Scoring Batch)
-- [ ] **[Minor] Backup Power & Water Supply Resilience (`S3`)** *(Realtor Metric #2)*
-  - Optional ocular/building resilience tiers (`Full 100% Unit Backup Generator` `+5`, `Common-Area Only` `0`, `No Backup Power` `-10`) plus dual cistern/overhead water tank check for Metro Manila brownouts and Maynilad/Manila Water rotational interruptions.
-- [ ] **[Minor] Elevator Congestion & Peak Wait Indicator (`S5` / Ocular)** *(Realtor Metric #3)*
-  - Dedicated Gemini sentiment extraction for elevator wait/breakdown complaints paired with an ocular peak-wait tag (`< 1 min`, `1–3 min`, `> 3 min`).
-- [ ] **[Minor] Developer & PMO Track Record (`S5`)** *(Realtor Metric #4)*
-  - Surface a dedicated PMO/Admin responsiveness red-flag rate (leaks, pest control, parcel receiving, security discipline) alongside general Google review ratings.
-- [ ] **[Minor] Unit Orientation ("Afternoon Sun / *Hapon Araw*") & Acoustic Exposure (`S4` / Ocular)** *(Realtor Metric #5)*
-  - Quick ocular tags (`Morning Sun / East`, `Afternoon Sun / West`, `Quiet Interior`, `Faces Highway / Active Construction`) with an estimated cooling/comfort warning badge.
-- [ ] **[Minor] Opt-In Parking Availability & Rates (`S2`)** *(Realtor Metric #6)*
-  - Activated only when a renter toggles *"I have a car / motorcycle"* so car-free renters are never penalized while car owners can factor slot availability and `₱5,000–₱8,000/mo` parking costs.
-- [ ] **[Minor] Security Posture & Street Lighting (`S3`)** *(Realtor Metric #7)*
-  - Pair the 24/7 store proxy with an ocular access-control tier (`24/7 Guard + RFID Lobby`, `Gated / Basic Guard`, `Open Walk-Up / Dim Street`).
-- [ ] **[Minor] Lease Terms & Cash-Out Friction Badges (Non-Scoring)** *(Realtor Metric #8)*
+## Fast-Follow Enhancements (Post-Launch Wave 1)
+
+High-value renter features intentionally deferred past initial launch to protect release velocity and keep the first release lean.
+
+- [ ] **[Minor] Lightweight Guided Ocular Visit Checklist (No Photos)** *(Re-scoped from Guided Ocular + Photo Notes)*
+  - Focused 15-minute condo viewing mode launched from Evaluate (water pressure, indoor 5G signal, elevator peak wait, hallway noise, sub-metering, sprinkler/exit check) mapping taps directly into existing `S3`/`S5`/`S6` `[Field-verified]` overrides without introducing binary photo storage complexity.
+- [ ] **[Minor] Lease Negotiation & Red-Flag Brief** *(Kept)*
+  - Generates a tailored, shareable broker question & lease checklist (PDC rules, deposit return terms, aircon maintenance, pet/visitor policies) automatically derived from a unit's weakest pillars and ocular overrides.
+- [ ] **[Minor] Lease Terms & Cash-Out Friction Badges (Non-Scoring)** *(Realtor Metric #8 — Promoted to Wave 1)*
   - Structured informational deal badges on Evaluate and Compare for upfront cash-out (`2+1` / `2+2`), PDC vs. bank transfer requirements, pet-friendly policy, and minimum lease lock-in (`6` vs. `12` months).
+- [ ] **[Minor] Shareable Scorecard Deep Links & Local JSON Backup** *(NEW)*
+  - Encode lightweight shareable comparison/evaluation links (or one-tap JSON shortlist export/import for guest users who prefer not to sign in).
 
-### Differentiators & Future Explorations
+---
+
+## Scoring & Intelligence Expansion (Post-Launch Wave 2)
+
+Requires deliberate scoring calibration, updated unit tests, and living spec updates (`livability_index_calculation.md`) — bundled together rather than shipped piecemeal.
+
+- [ ] **[Major] Building Resilience & Ocular Scoring Batch** *(Consolidated from Realtor Metrics #2, #3, #4, #5 & #7)*
+  - Single cohesive calibration update introducing:
+    - **Backup Power & Water Supply Resilience (`S3`)**: Optional ocular/building tiers (`100% Unit Generator`, `Common-Area Only`, `None`) + dual cistern/overhead water tank check.
+    - **Elevator Congestion & Peak Wait (`S5` / Ocular)**: Dedicated review sentiment extraction for elevator breakdowns paired with ocular wait tags (`< 1 min`, `1–3 min`, `> 3 min`).
+    - **Developer & PMO Track Record (`S5`)**: PMO responsiveness red-flag tracking (leaks, pests, parcel receiving, security discipline).
+    - **Unit Orientation ("Afternoon Sun / *Hapon Araw*") & Acoustic Exposure (`S4` / Ocular)**: Quick East/West/Interior/Highway tags.
+    - **Security Posture & Street Lighting (`S3`)**: Ocular access-control tier (`24/7 Guard + RFID`, `Gated / Basic Guard`, `Open Walk-Up / Dim Street`).
+- [ ] **[Major] Saved Area Watchlist, Price-Drop Alerts & Ocular Photo Notes** *(Deferred — Requires Cloud Storage / Background Jobs)*
+  - Pin favorite barangays/buildings in Discover with verified recurring price-drop alerts (backed by persistent cloud storage/scheduled jobs) and optional compressed ocular viewing photos (backed by Firebase Storage with per-user security rules).
+
+---
+
+## Future Explorations
+
 - [ ] **[Minor] Commute Multi-Stop & Partner Split Mode**
-  - Select a secondary target CBD in Evaluate so S2 computes combined/balanced rush-hour Traffic Tax for couples or roommates commuting to two different business districts.
+  - Select a secondary target CBD in Evaluate so `S2` computes combined/balanced rush-hour Traffic Tax for couples or roommates commuting to two different business districts.
+
+---
+
+## Roadmap Re-Evaluation Log (`2027-01-02`)
+
+| Item | Previous Placement | New Placement | Team Rationale |
+| :--- | :--- | :--- | :--- |
+| **Trust, Methodology & Privacy Sheet** | *Missing* | **Release 1.0 (Must-Have)** | Public renters need transparent PH data attribution, disclaimers, and a "Delete My Cloud Data" control before launch. |
+| **Graceful Quota Fallback & Prod Server Check** | *Missing* | **Release 1.0 (Must-Have)** | Prevents Google Maps `429` or portal hiccups from feeling like hard outages during public traffic. |
+| **Brand, SEO, OG Image & Docs Alignment** | *Missing* | **Release 1.0 (Must-Have)** | Resolves `UN?T` vs. `Livable Index` metadata drift, adds social preview cards, and removes stale POC copy. |
+| **Pre-Launch Final QA Smoke Gate** | *Missing* | **Release 1.0 (Release Gate)** | Structured final 3-device verification before tagging release. |
+| **Security Hardening — Phase 4** | High Priority | **Release 1.0 (Release Gate)** | Non-negotiable cloud key restriction, quota, and billing safety gate before public launch. |
+| **True Monthly Cost ("All-In Rent")** | High Priority | **Release 1.0 (Signature Feature)** | Highest practical value for Metro Manila renters; absorbs *Opt-In Parking (#6)* cleanly into one toggle. |
+| **Guided Ocular Checklist & Photo Notes** | High Priority | **Split: Checklist → Wave 1; Photos → Wave 2** | Existing `PillarDetailSheet` already supports ocular overrides; removing photo storage eliminates Firebase Storage scope risk for launch. |
+| **Realtor Metrics #2, #3, #4, #5, #7** | 5 separate tickets | **Consolidated → Wave 2 Batch** | Avoids destabilizing calibrated 6-pillar math right before launch; ships together as one tested calibration release. |
+| **Realtor Metric #8 (Lease Terms Badges)** | Deferred Batch | **Promoted → Wave 1** | Zero scoring impact; high practical clarity for renters comparing deal terms. |
+| **Saved Area Watchlist & Price-Drop Alerts** | Medium Priority | **Deferred → Wave 2** | Needs persistent cloud history + scheduled background jobs beyond current single-instance `.cache/` architecture. |
