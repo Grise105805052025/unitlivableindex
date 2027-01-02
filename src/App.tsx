@@ -20,6 +20,7 @@ import {
   ExternalLink,
   Flame,
   Hospital,
+  Info,
   Loader2,
   LogIn,
   LogOut,
@@ -64,6 +65,7 @@ import {
 } from './lib/benchmarks';
 import {
   auth,
+  deleteAllUserCloudData,
   deleteEvaluationFromCloud,
   loadSavedEvaluations,
   loadUserPreferences,
@@ -82,6 +84,8 @@ import { MapExplorer } from './components/MapExplorer';
 import { CompareView } from './components/CompareView';
 import { DiscoverView, type CompleteEvaluationEntry } from './components/DiscoverView';
 import { ShareScorecardSheet } from './components/ShareScorecardSheet';
+import { TrustMethodologySheet } from './components/TrustMethodologySheet';
+import type { TrustSheetSection } from './lib/trustManifest';
 import type { ListingHandoffPayload } from './components/PasteListingSheet';
 import {
   computeBuildingPreviewKey,
@@ -344,6 +348,7 @@ export default function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [detailPillar, setDetailPillar] = useState<PillarKey | null>(null);
   const [shareMode, setShareMode] = useState<'single' | 'compare' | null>(null);
+  const [trustSheetTab, setTrustSheetTab] = useState<TrustSheetSection | null>(null);
   const [showEvalInputs, setShowEvalInputs] = useState(true);
   const [expandedSavedNotes, setExpandedSavedNotes] = useState<Record<string, boolean>>({});
 
@@ -355,11 +360,13 @@ export default function App() {
   }, []);
 
   const overlayStateRef = useRef({
+    hasTrust: false,
     hasShare: false,
     hasDetail: false,
     hasWeights: false,
   });
   overlayStateRef.current = {
+    hasTrust: trustSheetTab !== null,
     hasShare: shareMode !== null,
     hasDetail: detailPillar !== null,
     hasWeights: showCustomWeights,
@@ -400,6 +407,7 @@ export default function App() {
       setDetailPillar(null);
       setShowCustomWeights(false);
       setShareMode(null);
+      setTrustSheetTab(null);
 
       const prev = tabHistoryRef.current;
       const current = prev[prev.length - 1];
@@ -447,6 +455,7 @@ export default function App() {
     setDetailPillar(null);
     setShowCustomWeights(false);
     setShareMode(null);
+    setTrustSheetTab(null);
 
     const prev = tabHistoryRef.current;
     const current = prev[prev.length - 1];
@@ -465,7 +474,8 @@ export default function App() {
   // Push a lightweight history entry whenever a modal/bottom sheet opens so hardware/swipe Back dismisses it first
   const hadAnyOverlayRef = useRef(false);
   useEffect(() => {
-    const anyOpen = shareMode !== null || detailPillar !== null || showCustomWeights;
+    const anyOpen =
+      trustSheetTab !== null || shareMode !== null || detailPillar !== null || showCustomWeights;
     if (anyOpen && !hadAnyOverlayRef.current) {
       try {
         window.history.pushState({ livableSheet: true, livableTab: activeTab }, '');
@@ -474,7 +484,7 @@ export default function App() {
       }
     }
     hadAnyOverlayRef.current = anyOpen;
-  }, [shareMode, detailPillar, showCustomWeights, activeTab]);
+  }, [trustSheetTab, shareMode, detailPillar, showCustomWeights, activeTab]);
 
   // Seed initial history entry & support Android/iOS hardware/swipe Back button
   useEffect(() => {
@@ -485,6 +495,10 @@ export default function App() {
     }
     const onPopState = () => {
       const overlays = overlayStateRef.current;
+      if (overlays.hasTrust) {
+        setTrustSheetTab(null);
+        return;
+      }
       if (overlays.hasShare) {
         setShareMode(null);
         return;
@@ -1318,6 +1332,44 @@ export default function App() {
     }
   };
 
+  const resetLocalBrowserStorage = useCallback(() => {
+    try {
+      localStorage.removeItem(LOCAL_SAVED_KEY);
+      localStorage.removeItem(LOCAL_PREFS_KEY);
+      sessionStorage.removeItem(SESSION_COMPLETE_EVALS_KEY);
+    } catch {
+      // Ignore storage access errors in restricted browsing modes
+    }
+    setSavedUnits([]);
+    setCompareIds([]);
+    setSessionCompleteEvals([]);
+    setRefreshedPreviews({});
+    setActivePersona('balanced');
+    setCustomWeights(PERSONA_PRESETS.balanced.weights);
+    setDraftTargetCbdId('bgc');
+  }, []);
+
+  const handleClearLocalData = useCallback(() => {
+    resetLocalBrowserStorage();
+    showToast('Local browser data cleared');
+  }, [resetLocalBrowserStorage, showToast]);
+
+  const handleDeleteAllCloudData = useCallback(async () => {
+    if (!user) {
+      throw new Error('Sign in with Google first to delete cloud-synced data.');
+    }
+    const summary = await deleteAllUserCloudData(user.uid);
+    resetLocalBrowserStorage();
+    showToast(
+      summary.deletedEvaluations > 0
+        ? `Deleted ${summary.deletedEvaluations} synced ${
+            summary.deletedEvaluations === 1 ? 'unit' : 'units'
+          } and preferences`
+        : 'Deleted cloud-synced preferences and cleared local cache'
+    );
+    return summary;
+  }, [user, resetLocalBrowserStorage, showToast]);
+
   const pillarList = scorecard
     ? [
         scorecard.pillars.S1,
@@ -1428,8 +1480,17 @@ export default function App() {
               ))}
             </nav>
 
-            {/* Zone 3: Primary action area (PWA Install + Cloud Sync Auth) */}
-            <div className="flex items-center gap-2 shrink-0">
+            {/* Zone 3: Primary action area (Trust Info + PWA Install + Cloud Sync Auth) */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTrustSheetTab('methodology')}
+                aria-label="Methodology, data sources, and privacy"
+                title="Methodology, data sources & privacy"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:text-[#0F766E] hover:bg-slate-50 transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]"
+              >
+                <Info className="w-4 h-4" aria-hidden="true" />
+              </button>
               <PWAInstallButton />
               {user ? (
                 <button
@@ -2695,6 +2756,44 @@ export default function App() {
           )}
         </main>
 
+        {/* Quiet Launch Trust & Privacy Footer Strip */}
+        <footer
+          aria-label="Methodology, sources, and privacy"
+          className={`max-w-7xl w-full mx-auto px-4 sm:px-6 mt-8 pt-4 pb-3 border-t border-slate-200/80 ${
+            activeTab === 'map' ? 'hidden md:block' : ''
+          }`}
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-slate-500">
+            <p className="leading-relaxed">
+              Informational livability estimates for Metro Manila rentals — verify flood, lease, and
+              building terms in person.
+            </p>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => setTrustSheetTab('methodology')}
+                className="min-h-[44px] inline-flex items-center font-medium text-slate-600 hover:text-[#0F766E] transition-colors cursor-pointer"
+              >
+                Methodology
+              </button>
+              <button
+                type="button"
+                onClick={() => setTrustSheetTab('sources')}
+                className="min-h-[44px] inline-flex items-center font-medium text-slate-600 hover:text-[#0F766E] transition-colors cursor-pointer"
+              >
+                Data Sources &amp; Disclaimer
+              </button>
+              <button
+                type="button"
+                onClick={() => setTrustSheetTab('privacy')}
+                className="min-h-[44px] inline-flex items-center font-medium text-slate-600 hover:text-[#0F766E] transition-colors cursor-pointer"
+              >
+                Privacy &amp; My Data
+              </button>
+            </div>
+          </div>
+        </footer>
+
         {/* Mobile Fixed Bottom Navigation Bar (hidden at md+ where top nav takes over) */}
         <nav
           aria-label="Mobile navigation"
@@ -2803,6 +2902,19 @@ export default function App() {
             personaLabel={activePersonaLabel}
             onClose={() => setShareMode(null)}
             onToast={showToast}
+          />
+        )}
+
+        {/* Public Launch Trust, Methodology & Privacy Sheet */}
+        {trustSheetTab && (
+          <TrustMethodologySheet
+            initialSection={trustSheetTab}
+            signedInEmail={user?.email || null}
+            savedCount={savedUnits.length}
+            onClearLocalData={handleClearLocalData}
+            onDeleteAllCloudData={handleDeleteAllCloudData}
+            onSignOut={handleSignOut}
+            onClose={() => setTrustSheetTab(null)}
           />
         )}
 

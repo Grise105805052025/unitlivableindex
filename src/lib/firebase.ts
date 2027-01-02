@@ -21,6 +21,7 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import {
@@ -310,4 +311,46 @@ export async function deleteEvaluationFromCloud(evaluationId: string): Promise<v
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
+}
+
+export async function deleteAllUserCloudData(uid: string): Promise<{
+  deletedEvaluations: number;
+  deletedPreferences: boolean;
+}> {
+  let deletedEvaluations = 0;
+  const maxPages = 20;
+
+  try {
+    for (let page = 0; page < maxPages; page += 1) {
+      const q = query(collection(db, 'evaluations'), where('ownerId', '==', uid), limit(50));
+      const snap = await getDocs(q);
+      if (snap.empty) break;
+
+      const batch = writeBatch(db);
+      for (const docSnap of snap.docs) {
+        batch.delete(docSnap.ref);
+      }
+      await batch.commit();
+      deletedEvaluations += snap.size;
+      if (snap.size < 50) break;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, 'evaluations');
+  }
+
+  let deletedPreferences = false;
+  const prefDocId = sanitizeDocId(uid);
+  const prefPath = `userPreferences/${prefDocId}`;
+  try {
+    const prefRef = doc(db, 'userPreferences', prefDocId);
+    const prefSnap = await getDoc(prefRef);
+    if (prefSnap.exists()) {
+      await deleteDoc(prefRef);
+      deletedPreferences = true;
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, prefPath);
+  }
+
+  return { deletedEvaluations, deletedPreferences };
 }

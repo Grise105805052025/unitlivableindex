@@ -4,6 +4,7 @@ import fs from 'fs';
 import path from 'path';
 import { isSafeHttpUrl } from '../src/lib/listings';
 import { deriveScopedEvaluationDocId, FIRESTORE_DOC_ID_REGEX } from '../src/lib/firebaseDocId';
+import { TRUST_DATA_SOURCES, TRUST_PILLAR_SUMMARIES } from '../src/lib/trustManifest';
 
 const BASE_URL = process.env.TEST_BASE_URL || 'http://localhost:3000';
 
@@ -318,5 +319,37 @@ describe('Backend API Integration & Security Hygiene Tests', () => {
     const adversarial = deriveScopedEvaluationDocId('uid/with..chars', `../${'x'.repeat(200)}`);
     assert.ok(adversarial.scopedDocId.length >= 1 && adversarial.scopedDocId.length <= 128);
     assert.match(adversarial.scopedDocId, FIRESTORE_DOC_ID_REGEX);
+  });
+
+  it('validates all attributed external data source URLs in trustManifest pass isSafeHttpUrl', () => {
+    assert.ok(TRUST_DATA_SOURCES.length >= 6, 'Expected at least 6 attributed data sources');
+    for (const src of TRUST_DATA_SOURCES) {
+      assert.equal(
+        isSafeHttpUrl(src.url),
+        true,
+        `Unsafe or invalid URL in TRUST_DATA_SOURCES (${src.id}): ${src.url}`
+      );
+      assert.ok(src.url.startsWith('https://'), `Expected https:// for ${src.id}`);
+    }
+  });
+
+  it('keeps TRUST_PILLAR_SUMMARIES synced to all 6 pillars (S1-S6) with balanced weights summing to 100%', () => {
+    assert.deepEqual(
+      TRUST_PILLAR_SUMMARIES.map((p) => p.key),
+      ['S1', 'S2', 'S3', 'S4', 'S5', 'S6']
+    );
+    const totalPct = TRUST_PILLAR_SUMMARIES.reduce((sum, p) => sum + p.balancedWeightPct, 0);
+    assert.equal(totalPct, 100);
+  });
+
+  it('enforces iframe-safe and Tailwind-only hygiene in TrustMethodologySheet.tsx', () => {
+    const sheetSrc = fs.readFileSync(
+      path.join(process.cwd(), 'src', 'components', 'TrustMethodologySheet.tsx'),
+      'utf-8'
+    );
+    assert.ok(!sheetSrc.includes('window.alert('), 'Must not call window.alert');
+    assert.ok(!sheetSrc.includes('window.confirm('), 'Must not call window.confirm');
+    assert.ok(!sheetSrc.includes('window.open('), 'Must not call window.open');
+    assert.ok(!/\bstyle=\{/.test(sheetSrc), 'Must not use inline React style={{...}} attributes');
   });
 });
