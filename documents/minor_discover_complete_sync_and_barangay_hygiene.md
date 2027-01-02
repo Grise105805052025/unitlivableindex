@@ -1,5 +1,7 @@
 # [Minor] Discover Complete-State Sync, Zero-Quota Reopen & Barangay Hygiene
 
+> **Status: Implemented** — 15-minute `sessionStorage` Complete-state sync, zero-quota scorecard reopen, `resolve-listing` caching, and Makati/NCR barangay hygiene are live and verified.
+
 **Triggered by:** Live forensic crawl of **Salcedo Village → The Lerato** (`2026-12-30`).  
 **Scope:** Keep Discover's `Complete (6/6)` state aligned with recently evaluated units across page reloads, eliminate redundant Google Places calls when opening already-complete cards, and clean up `"Brgy, Makati"` / Makati barangay lookup mismatches—without changing any core Livability Index scoring math.
 

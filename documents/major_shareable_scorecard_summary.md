@@ -1,5 +1,7 @@
 # [Major] Shareable Scorecard Summary
 
+> **Status: Implemented** — Branded 2x-DPI PNG export, structured chat summary, opt-in PII-redacted personal notes, and native Web Share are live in Evaluate and Compare (updated to cover all 6 pillars `S1`–`S6` and `₱` currency).
+
 ## 1. Objective
 Enable renters to share a clear, visual or text-based evaluation summary of a single condo—or a ranked 2–3 unit comparison—directly to partners, roommates, or family on Messenger, Viber, WhatsApp, or SMS in one tap, without leaking sensitive PII or raw third-party reviews.
 

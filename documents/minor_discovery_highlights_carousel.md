@@ -1,5 +1,7 @@
 # [Minor] Discovery Highlights Carousel
 
+> **Status: Implemented** — Compact auto-advancing, swipeable `DiscoveryHighlightsCarousel` with hover/focus pause and reduced-motion support is live in the Discover zero-state.
+
 ## 1. Problem
 Before the user runs their first search in the `Discover` tab, three stacked guidance cards (*Multi-Portal Public Discovery*, *Facebook Marketplace Bridge*, and *On-Demand 5-Pillar Audit*) occupy too much vertical space and visually clutter the launchpad—especially on mobile screens.
 

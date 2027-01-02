@@ -1,5 +1,7 @@
 # [Major] Rental Listing Discovery
 
+> **Status: Implemented** — Area-first Discover launchpad, multi-portal adapters, messy listing paste parser with automatic PII redaction, split-TTL market store, and instant zero-API-cost `S1` previews are live in production (expanded to 6-pillar scoring and 4 zero-quota PH portals).
+
 ## 1. Objective
 Give Metro Manila renters a fast, low-cost discovery launchpad (`Discover` tab) where they can browse curated/aggregated rental listings by area and budget, paste messy listings from Facebook Marketplace or Viber groups, preview immediate **S1 Value for Money** verdicts at zero Maps/LLM API cost, and promote any candidate into a full 5-pillar livability audit.
 

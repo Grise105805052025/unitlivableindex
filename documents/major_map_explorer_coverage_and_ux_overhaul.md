@@ -1,5 +1,7 @@
 # [Major] Map Explorer Coverage, Marker De-Cluttering & UX Overhaul
 
+> **Status: Implemented** — Category-isolated 5-query nearby search, balanced pin selection (`selectBalancedNearbyPlaces`), zoom-aware clustering, Lucide markers, live filter legend, and 1 km/2 km walkability rings are live and verified.
+
 Phased remediation plan addressing every P0–P2 finding from `[Audit] [2026-12-30] Map Explorer UX & Nearby Place Coverage Analysis`.
 
 ---

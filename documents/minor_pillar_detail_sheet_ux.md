@@ -1,5 +1,7 @@
 # [Minor] Pillar Detail Sheet UI/UX Refinement
 
+> **Status: Implemented** — Above-the-fold factor controls, Score Impact Strip, background scroll lock, tactile switches, and conditional "Reset my edits" action are live across `S1`–`S6`.
+
 ## Summary
 
 Redesign the mobile and desktop **Pillar Detail Sheet** across all six livability pillars (`S1`–`S6`) to resolve eight visual, ergonomic, and copy weaknesses observed on mobile viewports. By promoting primary pillar factors immediately above the fold, replacing the heavy raw-math card with a compact visual **Score Impact Strip**, locking background scroll to eliminate double scrollbars, translating internal developer jargon into renter-friendly language, flipping the double-negative exclusion control into a tactile switch, and conditionally showing a clearer **"Reset my edits"** action, renters can understand *why* a pillar scored as it did and adjust key factors within one second—without fighting nested gray boxes or scrolling past three administrative blocks first.

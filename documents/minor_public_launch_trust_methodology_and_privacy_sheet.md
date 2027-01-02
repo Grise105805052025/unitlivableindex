@@ -1,5 +1,7 @@
 # [Minor] Public Launch Trust, Methodology & Privacy Sheet
 
+> **Status: Implemented** — Responsive 3-tab `TrustMethodologySheet` (`Methodology`, `Data Sources`, `Privacy & Data`) with independent per-tab scroll memory, persistent header `Info` trigger, two-step local/cloud data deletion (`deleteAllUserCloudData`), and automated hygiene tests (`75/75` total) are live and verified.
+
 Implementation plan for the first Release 1.0 launch-readiness item from `product_roadmap_proposals.md`: giving Metro Manila renters an accessible, transparent in-app **Methodology, Data Sources & Privacy** experience with self-service local and cloud data deletion.
 
 ---
@@ -25,12 +27,8 @@ Implementation plan for the first Release 1.0 launch-readiness item from `produc
 - Add a clean, low-noise `Info` icon button (`min-h-[44px] min-w-[44px]`, `aria-label="Methodology, data sources & privacy"`, `title="Methodology, data sources & privacy"`) beside the `PWAInstallButton` and `Sync` / User button in the sticky top header.
 - Keeps Zone 3 uncluttered on `390px` mobile (icon-only, matching existing `44×44` icon controls) while making trust disclosures 1 tap away from every tab (`Discover`, `Evaluate`, `Map`, `Saved`, `Compare`).
 
-### B. Compact App Footer Strip (`src/App.tsx` — below `<main>`)
-- Render a quiet, single-band footer at the bottom of the workspace (hidden on full-viewport Map mode on mobile if needed, and padded clear of the fixed `h-16` mobile bottom nav via existing `pb-24 md:pb-8` container spacing) with three direct shortcut buttons (`min-h-[44px]`):
-  - **Methodology** → opens sheet on `methodology` tab
-  - **Data Sources & Disclaimer** → opens sheet on `sources` tab
-  - **Privacy & My Data** → opens sheet on `privacy` tab
-- Displays a concise one-line attribution note (`Metro Manila rental research estimates · Always inspect units in person`).
+### B. Footer Strip Decision *(Removed Post-Review)*
+- A separate bottom footer strip was initially prototyped and then intentionally removed during review as redundant—the persistent top-header `Info` button keeps all three tabs (`Methodology`, `Data Sources`, `Privacy & Data`) one tap away on every screen without adding extra page chrome.
 
 ### C. Modal Lifecycle & Accessibility
 - State in `src/App.tsx`: `trustSheetTab: TrustSheetSection | null` (`'methodology' | 'sources' | 'privacy' | null`).
@@ -42,7 +40,7 @@ Implementation plan for the first Release 1.0 launch-readiness item from `produc
 ## 3. Sheet Component Architecture (`src/components/TrustMethodologySheet.tsx`)
 
 Follows the exact bottom-sheet / centered-modal design language of `PillarDetailSheet` and `CustomWeightsSheet`:
-- **Container**: Bottom sheet on `<sm` (`rounded-t-3xl max-h-[90vh]` with top grab handle) and centered dialog on `sm+` (`sm:max-w-xl sm:rounded-2xl`), scrollable body using `.scrollbar-subtle`, and sticky bottom bar with safe-area padding (`px-5 pt-3.5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-3.5`) so the **Done** button never crowds mobile browser chrome.
+- **Container**: Bottom sheet on `<sm` (`rounded-t-3xl max-h-[90vh]` with top grab handle) and centered dialog on `sm+` (`sm:max-w-xl sm:rounded-2xl`), scrollable body using `.scrollbar-subtle` with **independent per-tab scroll position memory** (`scrollPositionsRef` restored via `useLayoutEffect`), and sticky bottom bar with safe-area padding (`px-5 pt-3.5 pb-[calc(1.25rem+env(safe-area-inset-bottom,0px))] sm:pb-3.5`) so the **Done** button never crowds mobile browser chrome.
 - **Header + Section Switcher**:
   - Clean title (`About, Methodology & Privacy`) + `44×44` close (`X`) button on row 1.
   - Unified Maps-style 3-tab chip rail below (`Methodology`, `Sources`, `Privacy & Data`), `min-h-[44px] rounded-xl`, active `bg-[#0F766E] text-white`, inactive `bg-slate-100 text-slate-600`.
